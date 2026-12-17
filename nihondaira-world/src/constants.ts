@@ -1,6 +1,5 @@
 export const WORLD_CONFIG = {
   terrainSize: 120,
-  terrainDepth: 2.4,
   roadWidth: 4.6,
 } as const
 

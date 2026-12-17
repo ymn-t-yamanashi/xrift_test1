@@ -71,6 +71,39 @@ const createRoadGeometry = (points: readonly RoutePoint[], width: number) => {
   return geometry
 }
 
+const createTerrainGeometry = (size: number) => {
+  const cells = 24
+  const vertices: number[] = []
+  const indices: number[] = []
+  const halfSize = size / 2
+
+  for (let zIndex = 0; zIndex <= cells; zIndex += 1) {
+    for (let xIndex = 0; xIndex <= cells; xIndex += 1) {
+      const x = (xIndex / cells) * size - halfSize + 16
+      const z = (zIndex / cells) * size - halfSize
+      const ridge = Math.exp(-(((x - 18) ** 2) / 900 + ((z + 4) ** 2) / 1300)) * 0.95
+      const shoulder = Math.exp(-(((x - 42) ** 2) / 500 + ((z - 18) ** 2) / 900)) * 0.55
+      const rolling = Math.sin(x * 0.13) * 0.12 + Math.cos(z * 0.11) * 0.1
+      const y = -1.75 + ridge + shoulder + rolling
+      vertices.push(x, y, z)
+    }
+  }
+
+  for (let zIndex = 0; zIndex < cells; zIndex += 1) {
+    for (let xIndex = 0; xIndex < cells; xIndex += 1) {
+      const current = zIndex * (cells + 1) + xIndex
+      const nextRow = current + cells + 1
+      indices.push(current, nextRow, current + 1, current + 1, nextRow, nextRow + 1)
+    }
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 const Tree = ({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) => (
   <group position={position} scale={scale}>
     <mesh position={[0, 0.8, 0]} castShadow>
@@ -236,6 +269,18 @@ const ViewpointDeck = ({ point, previousPoint }: { point: RoutePoint; previousPo
   </group>
 )
 
+const Terrain = () => {
+  const geometry = useMemo(() => createTerrainGeometry(WORLD_CONFIG.terrainSize), [])
+
+  return (
+    <RigidBody type="fixed" colliders="trimesh" restitution={0} friction={1}>
+      <mesh geometry={geometry} receiveShadow>
+        <meshStandardMaterial color={COLORS.terrain} roughness={1} flatShading />
+      </mesh>
+    </RigidBody>
+  )
+}
+
 const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
   <group>
     {points.filter((_, index) => index % 2 === 0).flatMap((point, index) => {
@@ -276,17 +321,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
       shadow-camera-bottom={-70}
     />
 
-    <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={1}>
-      <mesh
-        position={[16, -WORLD_CONFIG.terrainDepth / 2, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[WORLD_CONFIG.terrainSize, WORLD_CONFIG.terrainSize]} />
-        <meshStandardMaterial color={COLORS.terrain} roughness={1} />
-      </mesh>
-    </RigidBody>
-
+    <Terrain />
     <Road points={ROUTE_POINTS} />
     <Forest points={ROUTE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
