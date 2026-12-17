@@ -1,0 +1,15 @@
+日本平パークウェイ（静岡側） 技術検証ワールド
+
+このワールドは、静岡側代表区間のグレーボックス検証用です。最終公開版では、各データの利用条件と配布方式を確定してから使用します。
+
+参照データ
+- OpenStreetMap contributors: https://www.openstreetmap.org/copyright
+  Open Database License (ODbL) 1.0。道路中心線の参照に使用。
+- OSRM: https://project-osrm.org/
+  OpenStreetMapデータに基づく暫定経路の参照に使用。
+- 国土地理院「地理院タイル一覧」: https://maps.gsi.go.jp/development/ichiran.html
+  基盤地図情報数値標高モデル由来のDEM5A標高タイルを標高サンプルの参照に使用。
+
+注意
+- OSM/OSRMおよび国土地理院データの静的メッシュ化・再配布条件は確認中です。
+- 権利条件が確定するまで、写真・音源・フォント・ロゴ・実在施設モデルは含めません。
