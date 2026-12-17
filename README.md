@@ -14,6 +14,8 @@ npm install
 npm run typecheck
 npm run build
 npx --yes @xrift/cli@0.27.0 check
+# XRiftへのアップロードを行わないローカル総合確認
+cd .. && scripts/verify-local.sh
 ```
 
 XRift開発環境は、`npm run dev:vr -- --host 127.0.0.1` でHTTPS起動します。地理データの出所・利用条件・未解決事項は [ルート・データ台帳](docs/nihondaira-route-data-ledger.md) に記録しています。
