@@ -331,6 +331,47 @@ const RouteSign = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePo
   )
 }
 
+const GuidanceBoard = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
+  const textures = useMemo(
+    () => [
+      makeSignTexture(['基本操作', '徒歩でゆっくり移動']),
+      makeSignTexture(['運転する', '前後・左右で操作']),
+      makeSignTexture(['安全案内', '酔ったら停止・休憩']),
+    ],
+    [],
+  )
+  const dx = nextPoint.x - point.x
+  const dz = nextPoint.z - point.z
+  const length = Math.hypot(dx, dz) || 1
+  const normal = { x: -dz / length, z: dx / length }
+
+  return (
+    <group
+      position={[point.x - normal.x * 4.6, point.y, point.z - normal.z * 4.6]}
+      rotation={[0, Math.atan2(dx, dz), 0]}
+    >
+      <mesh position={[0, 2.0, 0]} castShadow>
+        <boxGeometry args={[9.4, 2.4, 0.14]} />
+        <meshStandardMaterial color={COLORS.roadLine} roughness={0.85} />
+      </mesh>
+      {[-4.1, 4.1].map((x) => (
+        <mesh key={`guidance-post-${x}`} position={[x, 1.0, 0]} castShadow>
+          <boxGeometry args={[0.18, 2.0, 0.18]} />
+          <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.8} />
+        </mesh>
+      ))}
+      {textures.map((texture, index) =>
+        texture ? (
+          <mesh key={`guidance-panel-${index}`} position={[(index - 1) * 3.05, 2.0, -0.081]} rotation={[0, Math.PI, 0]}>
+            <planeGeometry args={[2.8, 1.3]} />
+            <meshBasicMaterial map={texture} side={DoubleSide} />
+          </mesh>
+        ) : null,
+      )}
+    </group>
+  )
+}
+
 const FinishMarker = ({ point, previousPoint }: { point: RoutePoint; previousPoint: RoutePoint }) => {
   const texture = useMemo(
     () => makeSignTexture(['日本平山頂・展望地点', 'ここで一旦停止']),
@@ -535,6 +576,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <Forest points={ROUTE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
+    <GuidanceBoard point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <ParkwayVehicle point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <FinishMarker
       point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
