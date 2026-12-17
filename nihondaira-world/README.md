@@ -48,6 +48,8 @@ curl -fsSI http://127.0.0.1:5173/src/World.tsx
 | `npm run build` | `dist/` を生成して終了 | 成功、Vite build完了 |
 | `/` | HTMLを返す | HTTP 200、`src/dev.tsx`を含むHTMLを取得 |
 | `/src/World.tsx` | JavaScriptモジュールを返す | HTTP 200、`Content-Type: text/javascript` |
+| `npm run dev:vr` の `/` | HTTPSでHTMLを返す | 自己署名証明書を許容したCLI確認でHTTP 200 |
+| `npm run dev:vr` の `/src/World.tsx` | HTTPSでJavaScriptを返す | 自己署名証明書を許容したCLI確認でHTTP 200 |
 
 ### 未確認事項・外部依存・人の操作待ち
 
