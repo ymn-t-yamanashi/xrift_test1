@@ -1,5 +1,5 @@
 import { RigidBody } from '@react-three/rapier'
-import { SpawnPoint } from '@xrift/world-components'
+import { Seat, SpawnPoint, Vehicle } from '@xrift/world-components'
 import { useMemo } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
 import { Skybox } from './components/Skybox'
@@ -331,6 +331,59 @@ const RouteSign = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePo
   )
 }
 
+const ParkwayVehicle = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
+  const rotation = Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z) + Math.PI
+
+  return (
+    <Vehicle
+      id="nihondaira-shuttle"
+      position={[point.x, point.y + 0.55, point.z]}
+      rotation={[0, rotation, 0]}
+      onDrive={(input, delta, vehicle) => {
+        const frameDelta = Math.min(delta, 0.05)
+        const speed = input.forward >= 0 ? 5.2 : 2.2
+        vehicle.rotateY(-input.right * 0.95 * frameDelta)
+        vehicle.translateZ(-input.forward * speed * frameDelta)
+      }}
+    >
+      <mesh position={[0, 0, 0]} castShadow>
+        <boxGeometry args={[1.8, 0.45, 3.4]} />
+        <meshStandardMaterial color="#45535b" metalness={0.35} roughness={0.7} />
+      </mesh>
+      <mesh position={[0, 0.43, 0.25]} castShadow>
+        <boxGeometry args={[1.45, 0.52, 1.55]} />
+        <meshStandardMaterial color="#71818a" metalness={0.2} roughness={0.65} />
+      </mesh>
+      {[-0.98, 0.98].map((x) =>
+        [-1.08, 1.08].map((z) => (
+          <mesh key={`wheel-${x}-${z}`} position={[x, -0.25, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.34, 0.34, 0.16, 12]} />
+            <meshStandardMaterial color="#202326" roughness={0.95} />
+          </mesh>
+        )),
+      )}
+      {[-0.6, 0.6].map((x) => (
+        <mesh key={`lamp-${x}`} position={[x, 0.05, -1.73]}>
+          <boxGeometry args={[0.28, 0.13, 0.05]} />
+          <meshStandardMaterial color="#f5e7a2" emissive="#6b5c25" emissiveIntensity={0.3} />
+        </mesh>
+      ))}
+      <Seat
+        id="nihondaira-shuttle-driver"
+        driver
+        position={[0, 0.76, 0.28]}
+        exitOffset={{ forward: 0.8, right: 1.2, up: 0.1 }}
+        interactionText="運転する"
+      >
+        <mesh position={[0, -0.34, 0.1]}>
+          <boxGeometry args={[0.85, 0.12, 0.75]} />
+          <meshStandardMaterial color="#2f3d43" roughness={0.85} />
+        </mesh>
+      </Seat>
+    </Vehicle>
+  )
+}
+
 const Terrain = () => {
   const geometry = useMemo(() => createTerrainGeometry(WORLD_CONFIG.terrainSize), [])
 
@@ -388,6 +441,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <Forest points={ROUTE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
+    <ParkwayVehicle point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <ViewpointDeck
       point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
       previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
