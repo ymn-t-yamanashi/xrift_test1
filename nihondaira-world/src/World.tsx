@@ -327,6 +327,93 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const UtilityWire = ({
+  from,
+  to,
+}: {
+  from: [number, number, number]
+  to: [number, number, number]
+}) => {
+  const dx = to[0] - from[0]
+  const dy = to[1] - from[1]
+  const dz = to[2] - from[2]
+  const horizontalLength = Math.hypot(dx, dz) || 1
+  const length = Math.hypot(horizontalLength, dy)
+  const yaw = Math.atan2(dx, dz)
+  const pitch = Math.atan2(horizontalLength, dy)
+
+  return (
+    <mesh
+      position={[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2]}
+      rotation={[pitch, yaw, 0]}
+    >
+      <cylinderGeometry args={[0.025, 0.025, length, 5]} />
+      <meshStandardMaterial color="#303735" roughness={0.75} metalness={0.15} />
+    </mesh>
+  )
+}
+
+const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
+  const poles = useMemo(
+    () => points
+      .filter((point) => point.distanceMeters >= 100 && point.distanceMeters <= 2100 && point.distanceMeters % 400 === 100)
+      .map((point) => {
+        const sourceIndex = points.indexOf(point)
+        const normal = getNormal(points, sourceIndex)
+        const next = points[Math.min(points.length - 1, sourceIndex + 1)]
+        const previous = points[Math.max(0, sourceIndex - 1)]
+        const heading = Math.atan2(next.x - previous.x, next.z - previous.z)
+        const side = 1
+        const offset = WORLD_CONFIG.roadWidth / 2 + 3.2
+        const base: [number, number, number] = [
+          point.x + normal.x * offset * side,
+          point.y - 0.35,
+          point.z + normal.z * offset * side,
+        ]
+        const crossarmHalfWidth = 0.7
+        const leftTop: [number, number, number] = [
+          base[0] + normal.x * crossarmHalfWidth,
+          base[1] + 8.2,
+          base[2] + normal.z * crossarmHalfWidth,
+        ]
+        const rightTop: [number, number, number] = [
+          base[0] - normal.x * crossarmHalfWidth,
+          base[1] + 8.2,
+          base[2] - normal.z * crossarmHalfWidth,
+        ]
+        return { point, base, leftTop, rightTop, heading }
+      }),
+    [points],
+  )
+
+  return (
+    <group>
+      {poles.map((pole, index) => (
+        <group key={`utility-pole-${pole.point.distanceMeters}`}>
+          <mesh position={[pole.base[0], pole.base[1] + 4.1, pole.base[2]]} castShadow>
+            <cylinderGeometry args={[0.1, 0.14, 8.2, 7]} />
+            <meshStandardMaterial color="#5b5148" roughness={0.9} />
+          </mesh>
+          <mesh
+            position={[pole.base[0], pole.base[1] + 7.7, pole.base[2]]}
+            rotation={[0, pole.heading, 0]}
+            castShadow
+          >
+            <boxGeometry args={[1.65, 0.12, 0.12]} />
+            <meshStandardMaterial color="#5b5148" roughness={0.9} />
+          </mesh>
+          {index > 0 && (
+            <>
+              <UtilityWire from={poles[index - 1].leftTop} to={pole.leftTop} />
+              <UtilityWire from={poles[index - 1].rightTop} to={pole.rightTop} />
+            </>
+          )}
+        </group>
+      ))}
+    </group>
+  )
+}
+
 const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const roadGeometry = useMemo(
     () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
@@ -812,6 +899,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <TeaField />
     <Road points={ROAD_CENTERLINE_POINTS} />
     <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
+    <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
     <Forest points={ROAD_CENTERLINE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
