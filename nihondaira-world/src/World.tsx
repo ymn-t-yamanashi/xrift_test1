@@ -1,6 +1,6 @@
 import { RigidBody } from '@react-three/rapier'
-import { Seat, SpawnPoint, Vehicle } from '@xrift/world-components'
-import { useMemo } from 'react'
+import { Seat, SpawnPoint, useWorldAudio, Vehicle } from '@xrift/world-components'
+import { useEffect, useMemo } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
@@ -366,6 +366,64 @@ const FinishMarker = ({ point, previousPoint }: { point: RoutePoint; previousPoi
   )
 }
 
+const AmbientSound = () => {
+  const { getContext, getDestination } = useWorldAudio()
+
+  useEffect(() => {
+    let active = true
+    let windSource: AudioBufferSourceNode | null = null
+    let windFilter: BiquadFilterNode | null = null
+    let windGain: GainNode | null = null
+
+    const start = () => {
+      if (windSource) return
+
+      const context = getContext()
+      const createWind = () => {
+        if (!active || windSource) return
+
+        const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate)
+        const samples = buffer.getChannelData(0)
+        for (let index = 0; index < samples.length; index += 1) {
+          samples[index] = (Math.random() * 2 - 1) * 0.28
+        }
+
+        windSource = context.createBufferSource()
+        windSource.buffer = buffer
+        windSource.loop = true
+        windFilter = context.createBiquadFilter()
+        windFilter.type = 'lowpass'
+        windFilter.frequency.setValueAtTime(850, context.currentTime)
+        windGain = context.createGain()
+        windGain.gain.setValueAtTime(0.035, context.currentTime)
+        windSource.connect(windFilter).connect(windGain).connect(getDestination())
+        windSource.start()
+      }
+
+      if (context.state === 'suspended') {
+        void context.resume().then(createWind).catch(() => undefined)
+      } else {
+        createWind()
+      }
+    }
+
+    window.addEventListener('pointerdown', start, { passive: true })
+    window.addEventListener('keydown', start)
+
+    return () => {
+      active = false
+      window.removeEventListener('pointerdown', start)
+      window.removeEventListener('keydown', start)
+      windSource?.stop()
+      windSource?.disconnect()
+      windFilter?.disconnect()
+      windGain?.disconnect()
+    }
+  }, [getContext, getDestination])
+
+  return null
+}
+
 const ParkwayVehicle = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
   const rotation = Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z) + Math.PI
 
@@ -457,6 +515,7 @@ const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
   <group position={position} scale={scale}>
     <Skybox radius={500} />
+    <AmbientSound />
     <ambientLight intensity={0.45} />
     <directionalLight
       position={[30, 45, 20]}
