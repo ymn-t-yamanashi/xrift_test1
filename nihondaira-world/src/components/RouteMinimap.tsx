@@ -133,6 +133,33 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           <circle cx={end.x} cy={end.y} r="3.5" fill="#326ca8" stroke="#fff" strokeWidth="1.5" />
           <circle ref={markerRef} cx={start.x} cy={start.y} r="5" fill="#dc3545" stroke="#fff" strokeWidth="2" />
         </svg>
+        <footer
+          style={{
+            display: 'grid',
+            gap: '3px',
+            padding: '6px 2px 0',
+            color: '#34495e',
+            fontSize: '9px',
+            lineHeight: 1.25,
+          }}
+        >
+          <a
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'inherit', pointerEvents: 'auto' }}
+          >
+            © OpenStreetMap contributors · ODbL 1.0
+          </a>
+          <a
+            href="https://maps.gsi.go.jp/development/ichiran.html"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'inherit', pointerEvents: 'auto' }}
+          >
+            標高: 国土地理院 DEM5A（加工）
+          </a>
+        </footer>
       </aside>
     </Html>
   )

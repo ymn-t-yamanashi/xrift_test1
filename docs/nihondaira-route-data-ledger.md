@@ -83,6 +83,14 @@
 
 同一覧には、基本測量成果や特定のタイルをウェブサイト・ソフトウェア・アプリケーションへリアルタイムに読み込む場合の「出典明示のみで申請不要」という説明もあるが、取得済みタイルを静的メッシュへ変換してXRiftワールドへ同梱・再配布できることまでは確認できない。このため、DEM5Aは出典表示だけで公開同梱できると断定せず、国土地理院への用途確認または正式な利用手続が完了するまで、公開版の入力データに採用しない。
 
+### DEM5A標高データの立体利用手続確認（2026-12-18）
+
+国土地理院の[コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)は2025-11-20改正で、特段の記載がないコンテンツに公共データ利用規約を適用し、出典と加工した旨を記すよう求めている。ただし、基盤地図情報は基本測量成果でもあり、測量法上の個別手続が別に必要となる場合がある。
+
+国土地理院の[地図利用手続ナビ](https://service.gsi.go.jp/onestop/navi/nav5-6/)は、標高データを用いた陰影描画・立体表現・立体模型を「使用」の例として示し、基本測量成果では測量法第30条の使用承認申請を案内している。本ワールドもDEM5A標高サンプルを道路形状の3D表現に使っているため、該当する可能性がある。ゲーム内の道路形状が手続対象となるかはナビだけでは確定できず、国土地理院の確認または承認前に追加アップロードしない。現在のG1判断は未承認のままとする。
+
+出典・加工表示は [ミニマップ](../nihondaira-world/src/components/RouteMinimap.tsx) と [出典表示ファイル](../nihondaira-world/public/attribution.txt) に追加した。これは測量法上の承認や再配布許可を代替しない。
+
 ### OSRMデモサーバー利用条件の再確認（2026-12-17）
 
 OSRM公式の[Demo server案内](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server)では、`router.project-osrm.org` のデモサーバーについて、合理的な非商用利用に限定し、リクエストは1秒1回を超えないこと、稼働率・遅延・データ更新の保証がないことを明記している。これはOSRMソフトウェアのライセンスとは別に、共有デモサービスへアクセスする際の運用条件である。
@@ -134,8 +142,8 @@ MVPの代表区間候補は、暫定始点から実距離約2.3kmの区間とす
 | [国土地理院 基盤地図情報](https://www.gsi.go.jp/kiban/faq) | 道路縁などの基本項目を全国提供。都市計画区域1/2,500相当、区域外1/25,000相当 | 登録後に取得可能な候補。各図郭の整備状況・測量法上の手続き確認が必要。道路縁は車線中心線・キロポストではない | 未登録・未取得 |
 | [静岡市夜間景観整備計画](https://www.city.shizuoka.lg.jp/documents/4334/000980028.pdf) | 静岡側（池田）と清水側（殿沢）のアクセス道路を別経路として説明 | 対象範囲の区分を確認する根拠として引用。本文・地図画像は転載しない | 路線区分の補強確認済み |
 | [日本平ホテル公式アクセス案内](https://www.ndhl.jp/faq/faq-access) | 静岡側・清水側・旧道の道路系統、交通案内 | 道路系統の確認に限定。写真・ロゴ・施設モデルは別途許諾確認 | 参照済み |
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) / [OSMF帰属ガイド](https://osmfoundation.org/wiki/Attribution_Guidelines) / Nominatim / [OSRMデモ条件](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) | 道路中心線、地点検索、暫定距離・経路 | OSMはODbL。帰属表示とODbLへのリンクが必要で、抽出・再現の程度によってDerivative Databaseとなる可能性がある。OSRMデモは合理的な非商用利用・1秒1回以下・無保証の条件。XRiftワールドバンドルの分類と配布方法を確定するまで、中心線を公開データとして同梱しない | 帰属・デモ運用条件確認済み、配布方法確認待ち |
-| [国土地理院](https://www.gsi.go.jp/kiban/) / [地理院地図](https://maps.gsi.go.jp/) | 数値標高モデルDEM5Aの標高タイルを初回取得。地理院地図・基盤地図情報の規約とFAQを確認 | 測地系、標高基準、出典・加工表示の方針は記録済み。静的メッシュ化・公開同梱に必要な個別手続きの確認後に使用し、確認前は公開版へ同梱しない | endpoint・サンプル取得済み、一般規約確認済み、個別手続確認待ち |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) / [OSMF帰属ガイド](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) / Nominatim / [OSRMデモ条件](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) | 道路中心線、地点検索、暫定距離・経路 | 公開物の近くに読める帰属を置くというOSMF指針に合わせ、ミニマップへOpenStreetMap・ODbLの表示とライセンスリンクを追加。OSRMデモは合理的な非商用利用・1秒1回以下・無保証 | 帰属表示を実装。静的点列の配布可否、Produced Work / Derivative Database分類、ODbL上の配布条件は未確定 |
+| [国土地理院](https://www.gsi.go.jp/kiban/) / [地理院地図](https://maps.gsi.go.jp/) / [利用手続ナビ](https://service.gsi.go.jp/onestop/navi/nav5-6/) | 数値標高モデルDEM5Aの標高タイルを取得し、基盤地図情報・現行利用規約・立体表示の手続案内を確認 | 出典・加工表示をミニマップと出典表示ファイルへ追加。3D表現への利用承認要否を確認するまで追加アップロードを行わない | 出典表示実装済み。3D利用の測量法上の個別手続と静的データ配布条件は未確認 |
 | [静岡市道路台帳図](https://www2.wagmap.jp/shizuoka/Agreement?IsPost=False&MapId=1&RequestPage=%2Fshizuoka%2FPositionSelect%3Fmid%3D1) | 2025-03-31時点の参考図。市は著作権を留保し、位置は概略として扱い、複製・加工・転載等を制限。旧インターネット提供サービスは2027年3月末に終了予定 | 画面を含めて道路形状を抽出・転載しない。正式境界データとして扱わない | 利用条件確認済み、形状の採用対象外 |
 | 自作のプロシージャル地形・道路・簡略景観 | ルート形状を抽象化したワールド実装 | 外部素材をコピーせず、自作データとして管理 | MVP採用候補 |
 
