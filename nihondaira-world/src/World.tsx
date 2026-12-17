@@ -1,7 +1,7 @@
 import { RigidBody } from '@react-three/rapier'
 import { SpawnPoint } from '@xrift/world-components'
 import { useMemo } from 'react'
-import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
 import { ROUTE_POINTS, type RoutePoint } from './route'
@@ -269,6 +269,68 @@ const ViewpointDeck = ({ point, previousPoint }: { point: RoutePoint; previousPo
   </group>
 )
 
+const makeSignTexture = (lines: readonly string[]) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 256
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.fillStyle = '#f4f0e7'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#bd4b3f'
+  context.lineWidth = 12
+  context.strokeRect(8, 8, canvas.width - 16, canvas.height - 16)
+  context.fillStyle = '#1f2c38'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.font = 'bold 62px sans-serif'
+  context.fillText(lines[0], canvas.width / 2, 86)
+  context.font = 'bold 42px sans-serif'
+  context.fillText(lines[1], canvas.width / 2, 174)
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+const RouteSign = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
+  const texture = useMemo(
+    () => makeSignTexture(['日本平パークウェイ', '静岡側・技術検証 / 速度競争なし']),
+    [],
+  )
+  const dx = nextPoint.x - point.x
+  const dz = nextPoint.z - point.z
+  const length = Math.hypot(dx, dz) || 1
+  const normal = { x: -dz / length, z: dx / length }
+
+  return (
+    <group
+      position={[point.x + normal.x * 5.4, point.y, point.z + normal.z * 5.4]}
+      rotation={[0, Math.atan2(dx, dz), 0]}
+    >
+      <mesh position={[-1.45, 0.85, 0]} castShadow>
+        <boxGeometry args={[0.16, 1.7, 0.16]} />
+        <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.8} />
+      </mesh>
+      <mesh position={[1.45, 0.85, 0]} castShadow>
+        <boxGeometry args={[0.16, 1.7, 0.16]} />
+        <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 1.55, 0]} castShadow>
+        <boxGeometry args={[3.2, 1.55, 0.12]} />
+        <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, 1.55, -0.071]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[3.0, 0.75]} />
+          <meshBasicMaterial map={texture} side={DoubleSide} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
 const Terrain = () => {
   const geometry = useMemo(() => createTerrainGeometry(WORLD_CONFIG.terrainSize), [])
 
@@ -325,6 +387,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <Road points={ROUTE_POINTS} />
     <Forest points={ROUTE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
+    <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <ViewpointDeck
       point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
       previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
