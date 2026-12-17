@@ -81,7 +81,13 @@ if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map={ba
 if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Shrub")) {
   throw new Error("実景レビューの下草・視線誘導標がありません");
 }
-console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 徒歩導線 / 道路・木テクスチャ / 下草・誘導標・電柱 / 車両コードなし`);
+if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
+  throw new Error("現地にない開始ゲートまたは案内看板が残っています");
+}
+if (!worldSource.includes("nearestDistance - WORLD_CONFIG.roadWidth / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
+  throw new Error("道路脇地形と路面の段差調整がありません");
+}
+console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 徒歩導線 / 架空看板なし / 道路脇歩行段差 / 道路・木テクスチャ / 下草・誘導標・電柱 / 車両コードなし`);
 '
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &

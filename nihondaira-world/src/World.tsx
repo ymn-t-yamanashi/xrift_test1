@@ -89,9 +89,11 @@ const getTerrainHeight = (x: number, z: number, points: readonly RouteWorldPoint
     }
   })
 
-  const falloff = Math.min(nearestDistance * 0.025, 14)
-  const rolling = Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3
-  return nearestHeight - 0.8 - falloff + rolling
+  const roadEdgeDistance = Math.max(0, nearestDistance - WORLD_CONFIG.roadWidth / 2)
+  const falloff = Math.min(roadEdgeDistance * 0.025, 14)
+  const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
+    * Math.min(roadEdgeDistance / 8, 1)
+  return nearestHeight - 0.08 - falloff + rolling
 }
 
 const createTerrainGeometry = (
@@ -438,30 +440,6 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const StartGate = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => (
-  <group
-    position={[point.x, point.y, point.z]}
-    rotation={[0, Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z), 0]}
-  >
-    <mesh position={[-3.0, 1.45, 0]} castShadow>
-      <boxGeometry args={[0.35, 2.9, 0.35]} />
-      <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
-    </mesh>
-    <mesh position={[3.0, 1.45, 0]} castShadow>
-      <boxGeometry args={[0.35, 2.9, 0.35]} />
-      <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
-    </mesh>
-    <mesh position={[0, 2.8, 0]} castShadow>
-      <boxGeometry args={[6.3, 0.35, 0.35]} />
-      <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
-    </mesh>
-    <mesh position={[0, 2.35, 0]}>
-      <boxGeometry args={[5.6, 0.08, 0.42]} />
-      <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
-    </mesh>
-  </group>
-)
-
 const ViewpointDeck = ({ point, previousPoint }: { point: RoutePoint; previousPoint: RoutePoint }) => (
   <group
     position={[point.x, point.y, point.z]}
@@ -515,84 +493,6 @@ const makeSignTexture = (lines: readonly string[]) => {
   return texture
 }
 
-const RouteSign = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
-  const texture = useMemo(
-    () => makeSignTexture(['日本平パークウェイ', '静岡側・技術検証 / 速度競争なし']),
-    [],
-  )
-  const dx = nextPoint.x - point.x
-  const dz = nextPoint.z - point.z
-  const length = Math.hypot(dx, dz) || 1
-  const normal = { x: -dz / length, z: dx / length }
-
-  return (
-    <group
-      position={[point.x + normal.x * 5.4, point.y, point.z + normal.z * 5.4]}
-      rotation={[0, Math.atan2(dx, dz), 0]}
-    >
-      <mesh position={[-1.45, 0.85, 0]} castShadow>
-        <boxGeometry args={[0.16, 1.7, 0.16]} />
-        <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.8} />
-      </mesh>
-      <mesh position={[1.45, 0.85, 0]} castShadow>
-        <boxGeometry args={[0.16, 1.7, 0.16]} />
-        <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 1.55, 0]} castShadow>
-        <boxGeometry args={[3.2, 1.55, 0.12]} />
-        <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
-      </mesh>
-      {texture && (
-        <mesh position={[0, 1.55, -0.071]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[3.0, 0.75]} />
-          <meshBasicMaterial map={texture} side={DoubleSide} />
-        </mesh>
-      )}
-    </group>
-  )
-}
-
-const GuidanceBoard = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
-  const textures = useMemo(
-    () => [
-      makeSignTexture(['基本操作', '徒歩でゆっくり移動']),
-      makeSignTexture(['安全案内', '酔ったら停止・休憩']),
-      makeSignTexture(['ルート案内', '100mごとに表示']),
-    ],
-    [],
-  )
-  const dx = nextPoint.x - point.x
-  const dz = nextPoint.z - point.z
-  const length = Math.hypot(dx, dz) || 1
-  const normal = { x: -dz / length, z: dx / length }
-
-  return (
-    <group
-      position={[point.x - normal.x * 4.6, point.y, point.z - normal.z * 4.6]}
-      rotation={[0, Math.atan2(dx, dz), 0]}
-    >
-      <mesh position={[0, 2.0, 0]} castShadow>
-        <boxGeometry args={[9.4, 2.4, 0.14]} />
-        <meshStandardMaterial color={COLORS.roadLine} roughness={0.85} />
-      </mesh>
-      {[-4.1, 4.1].map((x) => (
-        <mesh key={`guidance-post-${x}`} position={[x, 1.0, 0]} castShadow>
-          <boxGeometry args={[0.18, 2.0, 0.18]} />
-          <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.8} />
-        </mesh>
-      ))}
-      {textures.map((texture, index) =>
-        texture ? (
-          <mesh key={`guidance-panel-${index}`} position={[(index - 1) * 3.05, 2.0, -0.081]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[2.8, 1.3]} />
-            <meshBasicMaterial map={texture} side={DoubleSide} />
-          </mesh>
-        ) : null,
-      )}
-    </group>
-  )
-}
-
 const KilometerPost = ({ point, previousPoint, nextPoint, index }: {
   point: RoutePoint
   previousPoint: RoutePoint
@@ -644,41 +544,6 @@ const KilometerPosts = ({ points }: { points: readonly RoutePoint[] }) => (
     ))}
   </group>
 )
-
-const FinishMarker = ({ point, previousPoint }: { point: RoutePoint; previousPoint: RoutePoint }) => {
-  const texture = useMemo(
-    () => makeSignTexture(['日本平山頂・展望地点', 'ここで一旦停止']),
-    [],
-  )
-  const rotation = Math.atan2(point.x - previousPoint.x, point.z - previousPoint.z)
-
-  return (
-    <group position={[point.x, point.y, point.z]} rotation={[0, rotation, 0]}>
-      <mesh position={[-3.0, 1.45, 0]} castShadow>
-        <boxGeometry args={[0.35, 2.9, 0.35]} />
-        <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
-      </mesh>
-      <mesh position={[3.0, 1.45, 0]} castShadow>
-        <boxGeometry args={[0.35, 2.9, 0.35]} />
-        <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 2.8, 0]} castShadow>
-        <boxGeometry args={[6.3, 0.35, 0.35]} />
-        <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
-      </mesh>
-      <mesh position={[0, 1.55, -0.08]} castShadow>
-        <boxGeometry args={[5.4, 1.45, 0.12]} />
-        <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
-      </mesh>
-      {texture && (
-        <mesh position={[0, 1.55, -0.151]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[5.1, 1.1]} />
-          <meshBasicMaterial map={texture} side={DoubleSide} />
-        </mesh>
-      )}
-    </group>
-  )
-}
 
 const AmbientSound = () => {
   const { getContext, getDestination } = useWorldAudio()
@@ -901,14 +766,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
     <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
     <Forest points={ROAD_CENTERLINE_POINTS} />
-    <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
-    <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
-    <GuidanceBoard point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <KilometerPosts points={ROUTE_POINTS} />
-    <FinishMarker
-      point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
-      previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
-    />
     <ViewpointDeck
       point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
       previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
