@@ -2,9 +2,11 @@ import { RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useMemo } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
+import type { Texture } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
 import { ROAD_CENTERLINE_POINTS, ROUTE_POINTS, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -42,8 +44,9 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
     }
   })
 
-const createRoadGeometry = (points: readonly RouteWorldPoint[], width: number) => {
+const createRoadGeometry = (points: readonly RoadPoint[], width: number) => {
   const vertices: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
 
   points.forEach((point, index) => {
@@ -56,6 +59,8 @@ const createRoadGeometry = (points: readonly RouteWorldPoint[], width: number) =
       point.y + 0.02,
       point.z - normal.z * width / 2,
     )
+    const textureV = point.distanceMeters / 12
+    uvs.push(0, textureV, 1, textureV)
   })
 
   for (let index = 0; index < points.length - 1; index += 1) {
@@ -66,6 +71,7 @@ const createRoadGeometry = (points: readonly RouteWorldPoint[], width: number) =
 
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
@@ -126,15 +132,25 @@ const createTerrainGeometry = (
   return geometry
 }
 
-const Tree = ({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) => (
+const Tree = ({
+  position,
+  scale = 1,
+  barkTexture,
+  foliageTexture,
+}: {
+  position: [number, number, number]
+  scale?: number
+  barkTexture: Texture
+  foliageTexture: Texture
+}) => (
   <group position={position} scale={scale}>
     <mesh position={[0, 0.8, 0]} castShadow>
       <cylinderGeometry args={[0.12, 0.18, 1.6, 6]} />
-      <meshStandardMaterial color={COLORS.trunk} roughness={1} />
+      <meshStandardMaterial map={barkTexture} color="#ffffff" roughness={1} />
     </mesh>
     <mesh position={[0, 1.9, 0]} castShadow>
       <coneGeometry args={[1.05, 2.5, 7]} />
-      <meshStandardMaterial color={COLORS.foliage} roughness={1} />
+      <meshStandardMaterial map={foliageTexture} color="#ffffff" roughness={1} />
     </mesh>
   </group>
 )
@@ -245,18 +261,21 @@ const RoadsideMarkers = ({ points }: { points: readonly RouteWorldPoint[] }) => 
   </group>
 )
 
-const Road = ({ points }: { points: readonly RouteWorldPoint[] }) => {
+const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const roadGeometry = useMemo(
     () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
     [points],
   )
   const segments = useMemo(() => getSegments(points), [points])
+  const roadTexture = useMemo(createRoadTexture, [])
+
+  useEffect(() => () => roadTexture.dispose(), [roadTexture])
 
   return (
     <>
       <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
         <mesh geometry={roadGeometry} receiveShadow castShadow>
-          <meshStandardMaterial color={COLORS.road} roughness={0.95} metalness={0.05} />
+          <meshStandardMaterial map={roadTexture} color="#ffffff" roughness={0.95} metalness={0.05} />
         </mesh>
       </RigidBody>
       <RoadMarkings segments={segments} />
@@ -634,6 +653,13 @@ const TeaField = () => (
 
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPoints = points.filter((point) => point.distanceMeters % 200 === 0)
+  const barkTexture = useMemo(createBarkTexture, [])
+  const foliageTexture = useMemo(createFoliageTexture, [])
+
+  useEffect(() => () => {
+    barkTexture.dispose()
+    foliageTexture.dispose()
+  }, [barkTexture, foliageTexture])
 
   return (
     <group>
@@ -651,8 +677,20 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           point.z - normal.z * 7.0,
         ]
         return [
-          <Tree key={`tree-left-${index}`} position={left} scale={0.8 + (index % 3) * 0.1} />,
-          <Tree key={`tree-right-${index}`} position={right} scale={0.9 + (index % 2) * 0.12} />,
+          <Tree
+            key={`tree-left-${index}`}
+            position={left}
+            scale={0.8 + (index % 3) * 0.1}
+            barkTexture={barkTexture}
+            foliageTexture={foliageTexture}
+          />,
+          <Tree
+            key={`tree-right-${index}`}
+            position={right}
+            scale={0.9 + (index % 2) * 0.12}
+            barkTexture={barkTexture}
+            foliageTexture={foliageTexture}
+          />,
         ]
       })}
     </group>

@@ -71,7 +71,14 @@ if (!worldSource.includes("<SpawnPoint yaw={180} />")) {
 if (!worldSource.includes("<Skybox radius={3500} />")) {
   throw new Error("空の表示範囲が不正です");
 }
-console.log(`ルート・導線不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 徒歩導線 / 車両コードなし`);
+const uvAttribute = "setAttribute(" + String.fromCharCode(39) + "uv";
+if (!worldSource.includes(uvAttribute)) {
+  throw new Error("道路メッシュのテクスチャUVがありません");
+}
+if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map={barkTexture}") || !worldSource.includes("map={foliageTexture}")) {
+  throw new Error("道路・木のテクスチャ接続がありません");
+}
+console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 徒歩導線 / 道路・木テクスチャ / 車両コードなし`);
 '
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
