@@ -1,76 +1,250 @@
-import { SpawnPoint } from '@xrift/world-components'
 import { RigidBody } from '@react-three/rapier'
-import { useRef } from 'react'
-import { Mesh } from 'three'
+import { SpawnPoint } from '@xrift/world-components'
+import { useMemo } from 'react'
+import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
+import { ROUTE_POINTS, type RoutePoint } from './route'
 
 export interface WorldProps {
   position?: [number, number, number]
   scale?: number
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
-  const groundRef = useRef<Mesh>(null)
-  const worldSize = WORLD_CONFIG.size * scale
-  const wallHeight = WORLD_CONFIG.wallHeight * scale
-  const wallThickness = WORLD_CONFIG.wallThickness * scale
+interface SegmentDecoration {
+  angle: number
+  length: number
+  midpoint: RoutePoint
+}
+
+const getNormal = (points: readonly RoutePoint[], index: number) => {
+  const previous = points[Math.max(0, index - 1)]
+  const next = points[Math.min(points.length - 1, index + 1)]
+  const dx = next.x - previous.x
+  const dz = next.z - previous.z
+  const length = Math.hypot(dx, dz) || 1
+  return { x: -dz / length, z: dx / length }
+}
+
+const getSegments = (points: readonly RoutePoint[]): SegmentDecoration[] =>
+  points.slice(0, -1).map((point, index) => {
+    const next = points[index + 1]
+    const dx = next.x - point.x
+    const dz = next.z - point.z
+    return {
+      angle: Math.atan2(dx, dz),
+      length: Math.hypot(dx, dz),
+      midpoint: {
+        x: (point.x + next.x) / 2,
+        y: (point.y + next.y) / 2,
+        z: (point.z + next.z) / 2,
+      },
+    }
+  })
+
+const createRoadGeometry = (points: readonly RoutePoint[], width: number) => {
+  const vertices: number[] = []
+  const indices: number[] = []
+
+  points.forEach((point, index) => {
+    const normal = getNormal(points, index)
+    vertices.push(
+      point.x + normal.x * width / 2,
+      point.y + 0.02,
+      point.z + normal.z * width / 2,
+      point.x - normal.x * width / 2,
+      point.y + 0.02,
+      point.z - normal.z * width / 2,
+    )
+  })
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const current = index * 2
+    const next = current + 2
+    indices.push(current, next, current + 1, current + 1, next, next + 1)
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const Tree = ({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) => (
+  <group position={position} scale={scale}>
+    <mesh position={[0, 0.8, 0]} castShadow>
+      <cylinderGeometry args={[0.12, 0.18, 1.6, 6]} />
+      <meshStandardMaterial color={COLORS.trunk} roughness={1} />
+    </mesh>
+    <mesh position={[0, 1.9, 0]} castShadow>
+      <coneGeometry args={[1.05, 2.5, 7]} />
+      <meshStandardMaterial color={COLORS.foliage} roughness={1} />
+    </mesh>
+  </group>
+)
+
+const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) => (
+  <group>
+    {segments.map((segment, index) => (
+      <group key={`marking-${index}`}>
+        <mesh
+          position={[segment.midpoint.x, segment.midpoint.y + 0.07, segment.midpoint.z]}
+          rotation={[0, segment.angle, 0]}
+          receiveShadow
+        >
+          <boxGeometry args={[0.16, 0.025, segment.length * 0.48]} />
+          <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+        </mesh>
+        <mesh
+          position={[
+            segment.midpoint.x - Math.sin(segment.angle) * (WORLD_CONFIG.roadWidth / 2 - 0.18),
+            segment.midpoint.y + 0.06,
+            segment.midpoint.z - Math.cos(segment.angle) * (WORLD_CONFIG.roadWidth / 2 - 0.18),
+          ]}
+          rotation={[0, segment.angle, 0]}
+        >
+          <boxGeometry args={[0.08, 0.02, segment.length]} />
+          <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+        </mesh>
+        <mesh
+          position={[
+            segment.midpoint.x + Math.sin(segment.angle) * (WORLD_CONFIG.roadWidth / 2 - 0.18),
+            segment.midpoint.y + 0.06,
+            segment.midpoint.z + Math.cos(segment.angle) * (WORLD_CONFIG.roadWidth / 2 - 0.18),
+          ]}
+          rotation={[0, segment.angle, 0]}
+        >
+          <boxGeometry args={[0.08, 0.02, segment.length]} />
+          <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+        </mesh>
+      </group>
+    ))}
+  </group>
+)
+
+const Guardrails = ({ points }: { points: readonly RoutePoint[] }) => {
+  const segments = useMemo(() => getSegments(points), [points])
+  const posts = points.filter((_, index) => index % 2 === 1)
 
   return (
-    <group position={position} scale={scale}>
-
-      {/* ========== 環境・照明 ========== */}
-      <Skybox radius={500} />
-      <ambientLight intensity={0.3} />
-      <directionalLight
-        position={[5, 10, 5]}
-        intensity={1.5}
-        castShadow
-        shadow-mapSize-width={512}
-        shadow-mapSize-height={512}
-        shadow-camera-far={80}
-        shadow-camera-left={-30}
-        shadow-camera-right={30}
-        shadow-camera-top={30}
-        shadow-camera-bottom={-30}
-      />
-      <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={0}>
-        <mesh ref={groundRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-          <planeGeometry args={[worldSize, worldSize]} />
-          <meshLambertMaterial color={COLORS.ground} />
-        </mesh>
-      </RigidBody>
-
-      {/* ========== 壁 ========== */}
-      <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={0}>
-        <mesh position={[worldSize / 2, wallHeight / 2, 0]} castShadow>
-          <boxGeometry args={[wallThickness, wallHeight, worldSize]} />
-          <meshLambertMaterial color={COLORS.wall} />
-        </mesh>
-      </RigidBody>
-      <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={0}>
-        <mesh position={[-worldSize / 2, wallHeight / 2, 0]} castShadow>
-          <boxGeometry args={[wallThickness, wallHeight, worldSize]} />
-          <meshLambertMaterial color={COLORS.wall} />
-        </mesh>
-      </RigidBody>
-      <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={0}>
-        <mesh position={[0, wallHeight / 2, worldSize / 2]} castShadow>
-          <boxGeometry args={[worldSize, wallHeight, wallThickness]} />
-          <meshLambertMaterial color={COLORS.wall} />
-        </mesh>
-      </RigidBody>
-      <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={0}>
-        <mesh position={[0, wallHeight / 2, -worldSize / 2]} castShadow>
-          <boxGeometry args={[worldSize, wallHeight, wallThickness]} />
-          <meshLambertMaterial color={COLORS.wall} />
-        </mesh>
-      </RigidBody>
-
-      {/* ========== スポーン ========== */}
-      <group position={[0, 0, 8]}>
-        <SpawnPoint />
-      </group>
+    <group>
+      {posts.map((point, index) => {
+        const sourceIndex = index * 2 + 1
+        const normal = getNormal(points, sourceIndex)
+        const x = point.x + normal.x * (WORLD_CONFIG.roadWidth / 2 + 0.35)
+        const z = point.z + normal.z * (WORLD_CONFIG.roadWidth / 2 + 0.35)
+        return (
+          <mesh key={`post-${index}`} position={[x, point.y + 0.55, z]} castShadow>
+            <boxGeometry args={[0.12, 1.1, 0.12]} />
+            <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.85} />
+          </mesh>
+        )
+      })}
+      {segments.map((segment, index) => {
+        const normal = getNormal(points, index)
+        const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
+        return (
+          <mesh
+            key={`rail-${index}`}
+            position={[
+              segment.midpoint.x + normal.x * offset,
+              segment.midpoint.y + 1.02,
+              segment.midpoint.z + normal.z * offset,
+            ]}
+            rotation={[0, segment.angle, 0]}
+            castShadow
+          >
+            <boxGeometry args={[0.12, 0.16, segment.length + 0.2]} />
+            <meshStandardMaterial color={COLORS.guardrail} metalness={0.45} roughness={0.65} />
+          </mesh>
+        )
+      })}
     </group>
   )
 }
+
+const Road = ({ points }: { points: readonly RoutePoint[] }) => {
+  const roadGeometry = useMemo(
+    () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
+    [points],
+  )
+  const segments = useMemo(() => getSegments(points), [points])
+
+  return (
+    <>
+      <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
+        <mesh geometry={roadGeometry} receiveShadow castShadow>
+          <meshStandardMaterial color={COLORS.road} roughness={0.95} metalness={0.05} />
+        </mesh>
+      </RigidBody>
+      <RoadMarkings segments={segments} />
+      <Guardrails points={points} />
+    </>
+  )
+}
+
+const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
+  <group>
+    {points.filter((_, index) => index % 2 === 0).flatMap((point, index) => {
+      const sourceIndex = index * 2
+      const normal = getNormal(points, sourceIndex)
+      const left: [number, number, number] = [
+        point.x + normal.x * 6.4,
+        point.y - 0.4,
+        point.z + normal.z * 6.4,
+      ]
+      const right: [number, number, number] = [
+        point.x - normal.x * 7.0,
+        point.y - 0.35,
+        point.z - normal.z * 7.0,
+      ]
+      return [
+        <Tree key={`tree-left-${index}`} position={left} scale={0.8 + (index % 3) * 0.1} />,
+        <Tree key={`tree-right-${index}`} position={right} scale={0.9 + (index % 2) * 0.12} />,
+      ]
+    })}
+  </group>
+)
+
+export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
+  <group position={position} scale={scale}>
+    <Skybox radius={500} />
+    <ambientLight intensity={0.45} />
+    <directionalLight
+      position={[30, 45, 20]}
+      intensity={1.7}
+      castShadow
+      shadow-mapSize-width={1024}
+      shadow-mapSize-height={1024}
+      shadow-camera-far={140}
+      shadow-camera-left={-60}
+      shadow-camera-right={80}
+      shadow-camera-top={70}
+      shadow-camera-bottom={-70}
+    />
+
+    <RigidBody type="fixed" colliders="cuboid" restitution={0} friction={1}>
+      <mesh
+        position={[16, -WORLD_CONFIG.terrainDepth / 2, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+      >
+        <planeGeometry args={[WORLD_CONFIG.terrainSize, WORLD_CONFIG.terrainSize]} />
+        <meshStandardMaterial color={COLORS.terrain} roughness={1} />
+      </mesh>
+    </RigidBody>
+
+    <Road points={ROUTE_POINTS} />
+    <Forest points={ROUTE_POINTS} />
+
+    <mesh position={[18, -0.95, 3]} scale={[1, 0.55, 0.8]} castShadow>
+      <sphereGeometry args={[7, 20, 12]} />
+      <meshStandardMaterial color={COLORS.bank} roughness={1} />
+    </mesh>
+
+    <group position={[0, 0.9, -3]}>
+      <SpawnPoint />
+    </group>
+  </group>
+)
