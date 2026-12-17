@@ -4,12 +4,13 @@
 
 参照データ
 - OpenStreetMap contributors: https://www.openstreetmap.org/copyright
-  Open Database License (ODbL) 1.0。道路中心線の参照に使用。
+  Open Database License (ODbL) 1.0。道路中心線の参照に使用。公開利用時はOpenStreetMapと貢献者の帰属、およびODbLの表示が必要です。
 - OSRM: https://project-osrm.org/
   OpenStreetMapデータに基づく暫定経路の参照に使用。
 - 国土地理院「地理院タイル一覧」: https://maps.gsi.go.jp/development/ichiran.html
-  基盤地図情報数値標高モデル由来のDEM5A標高タイルを標高サンプルの参照に使用。
+  基盤地図情報数値標高モデル由来のDEM5A標高タイルを標高サンプルの参照に使用。利用時は国土地理院コンテンツ利用規約に従い、加工した旨を表示します。
 
 注意
 - OSM/OSRMおよび国土地理院データの静的メッシュ化・再配布条件は確認中です。
+- このファイルは出典候補の記録です。G1承認と個別の利用手続きが完了するまで、外部データを公開版へ追加しません。
 - 権利条件が確定するまで、写真・音源・フォント・ロゴ・実在施設モデルは含めません。
