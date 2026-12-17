@@ -1,5 +1,9 @@
 export const WORLD_CONFIG = {
-  terrainSize: 120,
+  terrainWidth: 1200,
+  terrainDepth: 800,
+  terrainCenterX: 500,
+  terrainCenterZ: 0,
+  worldUnitsPerMeter: 1,
   roadWidth: 4.6,
 } as const
 
@@ -7,6 +11,8 @@ export const COLORS = {
   terrain: '#5f7d4f',
   road: '#3d403f',
   roadLine: '#ece8d7',
+  roadsideMarker: '#f4f1e8',
+  roadsideReflector: '#bd4b3f',
   guardrail: '#aeb4b1',
   guardrailShadow: '#6e7773',
   trunk: '#5b3b24',

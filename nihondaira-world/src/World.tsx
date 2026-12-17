@@ -1,6 +1,6 @@
 import { RigidBody } from '@react-three/rapier'
-import { Seat, SpawnPoint, useWorldAudio, Vehicle } from '@xrift/world-components'
-import { useEffect, useMemo, useRef } from 'react'
+import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
+import { useEffect, useMemo } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
@@ -14,7 +14,7 @@ export interface WorldProps {
 interface SegmentDecoration {
   angle: number
   length: number
-  midpoint: RoutePoint
+  midpoint: Pick<RoutePoint, 'x' | 'y' | 'z'>
 }
 
 const getNormal = (points: readonly RoutePoint[], index: number) => {
@@ -71,28 +71,50 @@ const createRoadGeometry = (points: readonly RoutePoint[], width: number) => {
   return geometry
 }
 
-const createTerrainGeometry = (size: number) => {
-  const cells = 24
+const getTerrainHeight = (x: number, z: number, points: readonly RoutePoint[]) => {
+  let nearestDistance = Number.POSITIVE_INFINITY
+  let nearestHeight = points[0].y
+
+  points.forEach((point) => {
+    const distance = Math.hypot(x - point.x, z - point.z)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearestHeight = point.y
+    }
+  })
+
+  const falloff = Math.min(nearestDistance * 0.025, 14)
+  const rolling = Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3
+  return nearestHeight - 0.8 - falloff + rolling
+}
+
+const createTerrainGeometry = (
+  width: number,
+  depth: number,
+  centerX: number,
+  centerZ: number,
+  points: readonly RoutePoint[],
+) => {
+  const cellsX = 48
+  const cellsZ = 32
   const vertices: number[] = []
   const indices: number[] = []
-  const halfSize = size / 2
+  const halfWidth = width / 2
+  const halfDepth = depth / 2
 
-  for (let zIndex = 0; zIndex <= cells; zIndex += 1) {
-    for (let xIndex = 0; xIndex <= cells; xIndex += 1) {
-      const x = (xIndex / cells) * size - halfSize + 16
-      const z = (zIndex / cells) * size - halfSize
-      const ridge = Math.exp(-(((x - 18) ** 2) / 900 + ((z + 4) ** 2) / 1300)) * 0.95
-      const shoulder = Math.exp(-(((x - 42) ** 2) / 500 + ((z - 18) ** 2) / 900)) * 0.55
-      const rolling = Math.sin(x * 0.13) * 0.12 + Math.cos(z * 0.11) * 0.1
-      const y = -1.75 + ridge + shoulder + rolling
+  for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
+    for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
+      const x = (xIndex / cellsX) * width - halfWidth + centerX
+      const z = (zIndex / cellsZ) * depth - halfDepth + centerZ
+      const y = getTerrainHeight(x, z, points)
       vertices.push(x, y, z)
     }
   }
 
-  for (let zIndex = 0; zIndex < cells; zIndex += 1) {
-    for (let xIndex = 0; xIndex < cells; xIndex += 1) {
-      const current = zIndex * (cells + 1) + xIndex
-      const nextRow = current + cells + 1
+  for (let zIndex = 0; zIndex < cellsZ; zIndex += 1) {
+    for (let xIndex = 0; xIndex < cellsX; xIndex += 1) {
+      const current = zIndex * (cellsX + 1) + xIndex
+      const nextRow = current + cellsX + 1
       indices.push(current, nextRow, current + 1, current + 1, nextRow, nextRow + 1)
     }
   }
@@ -197,6 +219,32 @@ const Guardrails = ({ points }: { points: readonly RoutePoint[] }) => {
   )
 }
 
+const RoadsideMarkers = ({ points }: { points: readonly RoutePoint[] }) => (
+  <group>
+    {points.map((point, index) => {
+      if (index === 0 || index % 2 === 0) return null
+      const normal = getNormal(points, index)
+      const side = index % 4 === 1 ? 1 : -1
+      const offset = WORLD_CONFIG.roadWidth / 2 + 0.72
+      const x = point.x + normal.x * offset * side
+      const z = point.z + normal.z * offset * side
+
+      return (
+        <group key={`roadside-marker-${index}`} position={[x, point.y, z]}>
+          <mesh position={[0, 0.38, 0]} castShadow>
+            <boxGeometry args={[0.12, 0.76, 0.12]} />
+            <meshStandardMaterial color={COLORS.roadsideMarker} roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.66, 0]} castShadow>
+            <boxGeometry args={[0.16, 0.14, 0.08]} />
+            <meshStandardMaterial color={COLORS.roadsideReflector} roughness={0.7} />
+          </mesh>
+        </group>
+      )
+    })}
+  </group>
+)
+
 const Road = ({ points }: { points: readonly RoutePoint[] }) => {
   const roadGeometry = useMemo(
     () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
@@ -213,6 +261,7 @@ const Road = ({ points }: { points: readonly RoutePoint[] }) => {
       </RigidBody>
       <RoadMarkings segments={segments} />
       <Guardrails points={points} />
+      <RoadsideMarkers points={points} />
     </>
   )
 }
@@ -335,8 +384,8 @@ const GuidanceBoard = ({ point, nextPoint }: { point: RoutePoint; nextPoint: Rou
   const textures = useMemo(
     () => [
       makeSignTexture(['基本操作', '徒歩でゆっくり移動']),
-      makeSignTexture(['運転する', '前後・左右で操作']),
       makeSignTexture(['安全案内', '酔ったら停止・休憩']),
+      makeSignTexture(['ルート案内', '100mごとに表示']),
     ],
     [],
   )
@@ -371,6 +420,58 @@ const GuidanceBoard = ({ point, nextPoint }: { point: RoutePoint; nextPoint: Rou
     </group>
   )
 }
+
+const KilometerPost = ({ point, previousPoint, nextPoint, index }: {
+  point: RoutePoint
+  previousPoint: RoutePoint
+  nextPoint: RoutePoint
+  index: number
+}) => {
+  const texture = useMemo(
+    () => makeSignTexture([`${(point.distanceMeters / 1000).toFixed(1)} km`, '起点から']),
+    [point.distanceMeters],
+  )
+  const normal = getNormal([previousPoint, point, nextPoint], 1)
+  const side = index % 2 === 0 ? 1 : -1
+  const offset = WORLD_CONFIG.roadWidth / 2 + 0.6
+  const rotation = Math.atan2(nextPoint.x - previousPoint.x, nextPoint.z - previousPoint.z)
+
+  return (
+    <group
+      position={[point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]}
+      rotation={[0, rotation, 0]}
+    >
+      <mesh position={[0, 0.55, 0]} castShadow>
+        <boxGeometry args={[0.1, 1.1, 0.1]} />
+        <meshStandardMaterial color={COLORS.roadsideMarker} roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 1.18, 0]} castShadow>
+        <boxGeometry args={[0.9, 0.46, 0.1]} />
+        <meshStandardMaterial color={COLORS.roadsideMarker} roughness={0.85} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, 1.18, -0.056]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.76, 0.29]} />
+          <meshBasicMaterial map={texture} side={DoubleSide} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
+const KilometerPosts = ({ points }: { points: readonly RoutePoint[] }) => (
+  <group>
+    {points.map((point, index) => (
+      <KilometerPost
+        key={`kilometer-post-${point.distanceMeters}`}
+        point={point}
+        previousPoint={points[Math.max(0, index - 1)]}
+        nextPoint={points[Math.min(points.length - 1, index + 1)]}
+        index={index}
+      />
+    ))}
+  </group>
+)
 
 const FinishMarker = ({ point, previousPoint }: { point: RoutePoint; previousPoint: RoutePoint }) => {
   const texture = useMemo(
@@ -465,65 +566,17 @@ const AmbientSound = () => {
   return null
 }
 
-const ParkwayVehicle = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
-  const rotation = Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z) + Math.PI
-  const speedRef = useRef(0)
-
-  return (
-    <Vehicle
-      id="nihondaira-shuttle"
-      position={[point.x, point.y + 0.55, point.z]}
-      rotation={[0, rotation, 0]}
-      onDrive={(input, delta, vehicle) => {
-        const frameDelta = Math.min(Math.max(delta, 0), 0.05)
-        const targetSpeed = input.forward * (input.forward < 0 ? 2.2 : 5.2)
-        const smoothing = 1 - Math.exp(-4.5 * frameDelta)
-        speedRef.current += (targetSpeed - speedRef.current) * smoothing
-        const steeringAmount = Math.min(Math.abs(speedRef.current) / 2.5, 1)
-        vehicle.rotateY(-input.right * 0.7 * steeringAmount * frameDelta)
-        vehicle.translateZ(-speedRef.current * frameDelta)
-      }}
-    >
-      <mesh position={[0, 0, 0]} castShadow>
-        <boxGeometry args={[1.8, 0.45, 3.4]} />
-        <meshStandardMaterial color="#45535b" metalness={0.35} roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 0.43, 0.25]} castShadow>
-        <boxGeometry args={[1.45, 0.52, 1.55]} />
-        <meshStandardMaterial color="#71818a" metalness={0.2} roughness={0.65} />
-      </mesh>
-      {[-0.98, 0.98].map((x) =>
-        [-1.08, 1.08].map((z) => (
-          <mesh key={`wheel-${x}-${z}`} position={[x, -0.25, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.34, 0.34, 0.16, 12]} />
-            <meshStandardMaterial color="#202326" roughness={0.95} />
-          </mesh>
-        )),
-      )}
-      {[-0.6, 0.6].map((x) => (
-        <mesh key={`lamp-${x}`} position={[x, 0.05, -1.73]}>
-          <boxGeometry args={[0.28, 0.13, 0.05]} />
-          <meshStandardMaterial color="#f5e7a2" emissive="#6b5c25" emissiveIntensity={0.3} />
-        </mesh>
-      ))}
-      <Seat
-        id="nihondaira-shuttle-driver"
-        driver
-        position={[0, 0.76, 0.28]}
-        exitOffset={{ forward: 0.8, right: 1.2, up: 0.1 }}
-        interactionText="運転する"
-      >
-        <mesh position={[0, -0.34, 0.1]}>
-          <boxGeometry args={[0.85, 0.12, 0.75]} />
-          <meshStandardMaterial color="#2f3d43" roughness={0.85} />
-        </mesh>
-      </Seat>
-    </Vehicle>
-  )
-}
-
 const Terrain = () => {
-  const geometry = useMemo(() => createTerrainGeometry(WORLD_CONFIG.terrainSize), [])
+  const geometry = useMemo(
+    () => createTerrainGeometry(
+      WORLD_CONFIG.terrainWidth,
+      WORLD_CONFIG.terrainDepth,
+      WORLD_CONFIG.terrainCenterX,
+      WORLD_CONFIG.terrainCenterZ,
+      ROUTE_POINTS,
+    ),
+    [],
+  )
 
   return (
     <RigidBody type="fixed" colliders="trimesh" restitution={0} friction={1}>
@@ -536,20 +589,20 @@ const Terrain = () => {
 
 const DistantLandscape = () => (
   <group>
-    <mesh position={[0, -1.55, -70]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[260, 140]} />
+    <mesh position={[500, -30, -750]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[2600, 1600]} />
       <meshStandardMaterial color={COLORS.sea} roughness={1} metalness={0.05} />
     </mesh>
-    <mesh position={[-42, 3.5, -78]} scale={[1.8, 1.0, 1.0]}>
-      <coneGeometry args={[17, 15, 8]} />
+    <mesh position={[100, 90, -1050]} scale={[1.8, 1.0, 1.0]}>
+      <coneGeometry args={[170, 180, 8]} />
       <meshStandardMaterial color={COLORS.distantMountain} roughness={1} flatShading />
     </mesh>
-    <mesh position={[0, 2.2, -88]} scale={[2.8, 0.8, 1.0]}>
-      <coneGeometry args={[24, 12, 9]} />
+    <mesh position={[600, 70, -1150]} scale={[2.8, 0.8, 1.0]}>
+      <coneGeometry args={[250, 140, 9]} />
       <meshStandardMaterial color={COLORS.distantHaze} roughness={1} flatShading />
     </mesh>
-    <mesh position={[48, 4.2, -76]} scale={[1.6, 1.2, 1.0]}>
-      <coneGeometry args={[18, 18, 8]} />
+    <mesh position={[1100, 100, -900]} scale={[1.6, 1.2, 1.0]}>
+      <coneGeometry args={[180, 220, 8]} />
       <meshStandardMaterial color={COLORS.distantMountain} roughness={1} flatShading />
     </mesh>
   </group>
@@ -604,7 +657,7 @@ const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
   <group position={position} scale={scale}>
-    <Skybox radius={500} />
+    <Skybox radius={5000} />
     <AmbientSound />
     <ambientLight intensity={0.45} />
     <directionalLight
@@ -628,7 +681,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <GuidanceBoard point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
-    <ParkwayVehicle point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
+    <KilometerPosts points={ROUTE_POINTS} />
     <FinishMarker
       point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
       previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
