@@ -18,6 +18,8 @@
 | 終了地点 | 一部確認（グレーボックス） | 2.3km地点に簡易展望デッキを配置。架空の停止案内・終了ゲートを撤去。 |
 | 画面表示 | 完了（ローカル確認） | 地平線の白抜けを修正。道路、100mキロポスト、架空看板の撤去をChrome画面で確認。 |
 | PCブラウザ操作 | 一部確認 | Chromeを前面表示してマウスロック、W/A/S/D移動、Spaceジャンプ、Escape解除、ダッシュボード開閉を確認。デバッグ位置で道路起点越えと約50mの徒歩移動も確認。再配置・WebXRは未確認。 |
+| モバイル操作 | 未完了 | XRift公式ガイドではPCとモバイルの対応が必須。Chrome DevToolsのデバイスモード等でタッチのみの開始・移動・停止を確認する。 |
+| VRエミュレーター | 未完了 | XRift公式ガイドではlocalhostのVRエミュレーターが案内されている。表示、移動、停止をローカル確認する。 |
 | WebXR実機 | 未完了 | HTTPS環境の対応端末・ヘッドセットで確認する。 |
 | 性能目標 | 基準値記録済み（目標未設定） | [ローカル性能基準値](local-performance-baseline.md)を追加。対象端末、FPS、ロード時間、正式なバンドル上限は未決定。 |
 | G1権利確認 | 未完了 | OSM/OSRM・DEM5Aの公開同梱条件と代表区間の端点を確定する。 |
@@ -32,4 +34,5 @@
 
 - [ルート・データ台帳](nihondaira-route-data-ledger.md)
 - [ローカル検証スクリプト](../scripts/verify-local.sh)
+- [XRift対応端末・開発条件の確認](xrift-platform-verification.md)
 - [Project #6のIssue #5](https://github.com/ymn-t-yamanashi/xrift_test1/issues/5)
