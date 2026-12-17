@@ -4,7 +4,7 @@ import { useEffect, useMemo } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
-import { ROUTE_POINTS, type RoutePoint } from './route'
+import { ROAD_CENTERLINE_POINTS, ROUTE_POINTS, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -14,10 +14,10 @@ export interface WorldProps {
 interface SegmentDecoration {
   angle: number
   length: number
-  midpoint: Pick<RoutePoint, 'x' | 'y' | 'z'>
+  midpoint: RouteWorldPoint
 }
 
-const getNormal = (points: readonly RoutePoint[], index: number) => {
+const getNormal = (points: readonly RouteWorldPoint[], index: number) => {
   const previous = points[Math.max(0, index - 1)]
   const next = points[Math.min(points.length - 1, index + 1)]
   const dx = next.x - previous.x
@@ -26,7 +26,7 @@ const getNormal = (points: readonly RoutePoint[], index: number) => {
   return { x: -dz / length, z: dx / length }
 }
 
-const getSegments = (points: readonly RoutePoint[]): SegmentDecoration[] =>
+const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
   points.slice(0, -1).map((point, index) => {
     const next = points[index + 1]
     const dx = next.x - point.x
@@ -42,7 +42,7 @@ const getSegments = (points: readonly RoutePoint[]): SegmentDecoration[] =>
     }
   })
 
-const createRoadGeometry = (points: readonly RoutePoint[], width: number) => {
+const createRoadGeometry = (points: readonly RouteWorldPoint[], width: number) => {
   const vertices: number[] = []
   const indices: number[] = []
 
@@ -71,7 +71,7 @@ const createRoadGeometry = (points: readonly RoutePoint[], width: number) => {
   return geometry
 }
 
-const getTerrainHeight = (x: number, z: number, points: readonly RoutePoint[]) => {
+const getTerrainHeight = (x: number, z: number, points: readonly RouteWorldPoint[]) => {
   let nearestDistance = Number.POSITIVE_INFINITY
   let nearestHeight = points[0].y
 
@@ -93,7 +93,7 @@ const createTerrainGeometry = (
   depth: number,
   centerX: number,
   centerZ: number,
-  points: readonly RoutePoint[],
+  points: readonly RouteWorldPoint[],
 ) => {
   const cellsX = 48
   const cellsZ = 32
@@ -178,7 +178,7 @@ const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) 
   </group>
 )
 
-const Guardrails = ({ points }: { points: readonly RoutePoint[] }) => {
+const Guardrails = ({ points }: { points: readonly RouteWorldPoint[] }) => {
   const segments = useMemo(() => getSegments(points), [points])
   const posts = points.filter((_, index) => index % 2 === 1)
 
@@ -219,7 +219,7 @@ const Guardrails = ({ points }: { points: readonly RoutePoint[] }) => {
   )
 }
 
-const RoadsideMarkers = ({ points }: { points: readonly RoutePoint[] }) => (
+const RoadsideMarkers = ({ points }: { points: readonly RouteWorldPoint[] }) => (
   <group>
     {points.map((point, index) => {
       if (index === 0 || index % 2 === 0) return null
@@ -245,7 +245,7 @@ const RoadsideMarkers = ({ points }: { points: readonly RoutePoint[] }) => (
   </group>
 )
 
-const Road = ({ points }: { points: readonly RoutePoint[] }) => {
+const Road = ({ points }: { points: readonly RouteWorldPoint[] }) => {
   const roadGeometry = useMemo(
     () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
     [points],
@@ -573,7 +573,7 @@ const Terrain = () => {
       WORLD_CONFIG.terrainDepth,
       WORLD_CONFIG.terrainCenterX,
       WORLD_CONFIG.terrainCenterZ,
-      ROUTE_POINTS,
+      ROAD_CENTERLINE_POINTS,
     ),
     [],
   )
@@ -632,28 +632,32 @@ const TeaField = () => (
   </group>
 )
 
-const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
-  <group>
-    {points.filter((_, index) => index % 2 === 0).flatMap((point, index) => {
-      const sourceIndex = index * 2
-      const normal = getNormal(points, sourceIndex)
-      const left: [number, number, number] = [
-        point.x + normal.x * 6.4,
-        point.y - 0.4,
-        point.z + normal.z * 6.4,
-      ]
-      const right: [number, number, number] = [
-        point.x - normal.x * 7.0,
-        point.y - 0.35,
-        point.z - normal.z * 7.0,
-      ]
-      return [
-        <Tree key={`tree-left-${index}`} position={left} scale={0.8 + (index % 3) * 0.1} />,
-        <Tree key={`tree-right-${index}`} position={right} scale={0.9 + (index % 2) * 0.12} />,
-      ]
-    })}
-  </group>
-)
+const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
+  const forestPoints = points.filter((point) => point.distanceMeters % 200 === 0)
+
+  return (
+    <group>
+      {forestPoints.flatMap((point, index) => {
+        const sourceIndex = points.indexOf(point)
+        const normal = getNormal(points, sourceIndex)
+        const left: [number, number, number] = [
+          point.x + normal.x * 6.4,
+          point.y - 0.4,
+          point.z + normal.z * 6.4,
+        ]
+        const right: [number, number, number] = [
+          point.x - normal.x * 7.0,
+          point.y - 0.35,
+          point.z - normal.z * 7.0,
+        ]
+        return [
+          <Tree key={`tree-left-${index}`} position={left} scale={0.8 + (index % 3) * 0.1} />,
+          <Tree key={`tree-right-${index}`} position={right} scale={0.9 + (index % 2) * 0.12} />,
+        ]
+      })}
+    </group>
+  )
+}
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
   <group position={position} scale={scale}>
@@ -676,8 +680,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <Terrain />
     <DistantLandscape />
     <TeaField />
-    <Road points={ROUTE_POINTS} />
-    <Forest points={ROUTE_POINTS} />
+    <Road points={ROAD_CENTERLINE_POINTS} />
+    <Forest points={ROAD_CENTERLINE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <GuidanceBoard point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
