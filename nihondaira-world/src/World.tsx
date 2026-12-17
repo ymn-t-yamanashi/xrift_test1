@@ -530,6 +530,27 @@ const Terrain = () => {
   )
 }
 
+const DistantLandscape = () => (
+  <group>
+    <mesh position={[0, -1.55, -70]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[260, 140]} />
+      <meshStandardMaterial color={COLORS.sea} roughness={1} metalness={0.05} />
+    </mesh>
+    <mesh position={[-42, 3.5, -78]} scale={[1.8, 1.0, 1.0]}>
+      <coneGeometry args={[17, 15, 8]} />
+      <meshStandardMaterial color={COLORS.distantMountain} roughness={1} flatShading />
+    </mesh>
+    <mesh position={[0, 2.2, -88]} scale={[2.8, 0.8, 1.0]}>
+      <coneGeometry args={[24, 12, 9]} />
+      <meshStandardMaterial color={COLORS.distantHaze} roughness={1} flatShading />
+    </mesh>
+    <mesh position={[48, 4.2, -76]} scale={[1.6, 1.2, 1.0]}>
+      <coneGeometry args={[18, 18, 8]} />
+      <meshStandardMaterial color={COLORS.distantMountain} roughness={1} flatShading />
+    </mesh>
+  </group>
+)
+
 const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
   <group>
     {points.filter((_, index) => index % 2 === 0).flatMap((point, index) => {
@@ -572,6 +593,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     />
 
     <Terrain />
+    <DistantLandscape />
     <Road points={ROUTE_POINTS} />
     <Forest points={ROUTE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
