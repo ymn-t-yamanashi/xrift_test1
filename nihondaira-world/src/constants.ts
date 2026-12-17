@@ -13,4 +13,7 @@ export const COLORS = {
   trunk: '#5b3b24',
   foliage: '#2d633a',
   bank: '#786044',
+  marker: '#bd4b3f',
+  deck: '#8c6b49',
+  deckRail: '#d4d1c7',
 } as const

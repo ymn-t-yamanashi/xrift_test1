@@ -184,6 +184,58 @@ const Road = ({ points }: { points: readonly RoutePoint[] }) => {
   )
 }
 
+const StartGate = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => (
+  <group
+    position={[point.x, point.y, point.z]}
+    rotation={[0, Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z), 0]}
+  >
+    <mesh position={[-3.0, 1.45, 0]} castShadow>
+      <boxGeometry args={[0.35, 2.9, 0.35]} />
+      <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
+    </mesh>
+    <mesh position={[3.0, 1.45, 0]} castShadow>
+      <boxGeometry args={[0.35, 2.9, 0.35]} />
+      <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
+    </mesh>
+    <mesh position={[0, 2.8, 0]} castShadow>
+      <boxGeometry args={[6.3, 0.35, 0.35]} />
+      <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
+    </mesh>
+    <mesh position={[0, 2.35, 0]}>
+      <boxGeometry args={[5.6, 0.08, 0.42]} />
+      <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+    </mesh>
+  </group>
+)
+
+const ViewpointDeck = ({ point, previousPoint }: { point: RoutePoint; previousPoint: RoutePoint }) => (
+  <group
+    position={[point.x, point.y, point.z]}
+    rotation={[0, Math.atan2(point.x - previousPoint.x, point.z - previousPoint.z), 0]}
+  >
+    <mesh position={[0, 0.18, 2.8]} receiveShadow castShadow>
+      <boxGeometry args={[8.5, 0.35, 5.5]} />
+      <meshStandardMaterial color={COLORS.deck} roughness={1} />
+    </mesh>
+    <mesh position={[-3.8, 1.0, 4.9]} castShadow>
+      <boxGeometry args={[0.16, 1.6, 0.16]} />
+      <meshStandardMaterial color={COLORS.deckRail} metalness={0.2} roughness={0.7} />
+    </mesh>
+    <mesh position={[3.8, 1.0, 4.9]} castShadow>
+      <boxGeometry args={[0.16, 1.6, 0.16]} />
+      <meshStandardMaterial color={COLORS.deckRail} metalness={0.2} roughness={0.7} />
+    </mesh>
+    <mesh position={[0, 1.0, 4.9]} castShadow>
+      <boxGeometry args={[7.8, 0.16, 0.16]} />
+      <meshStandardMaterial color={COLORS.deckRail} metalness={0.2} roughness={0.7} />
+    </mesh>
+    <mesh position={[0, 0.9, 5.3]} castShadow>
+      <boxGeometry args={[7.8, 0.16, 0.16]} />
+      <meshStandardMaterial color={COLORS.deckRail} metalness={0.2} roughness={0.7} />
+    </mesh>
+  </group>
+)
+
 const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
   <group>
     {points.filter((_, index) => index % 2 === 0).flatMap((point, index) => {
@@ -237,6 +289,11 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
 
     <Road points={ROUTE_POINTS} />
     <Forest points={ROUTE_POINTS} />
+    <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
+    <ViewpointDeck
+      point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
+      previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
+    />
 
     <mesh position={[18, -0.95, 3]} scale={[1, 0.55, 0.8]} castShadow>
       <sphereGeometry args={[7, 20, 12]} />
