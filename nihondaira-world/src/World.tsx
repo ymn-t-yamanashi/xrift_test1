@@ -551,6 +551,30 @@ const DistantLandscape = () => (
   </group>
 )
 
+const TeaField = () => (
+  <group position={[11, -1.52, -18]} rotation={[0, 0.16, 0]}>
+    {Array.from({ length: 6 }, (_, rowIndex) => (
+      <group key={`tea-row-${rowIndex}`} position={[0, rowIndex * 0.12, rowIndex * 1.12]}>
+        <mesh receiveShadow>
+          <boxGeometry args={[14, 0.18, 0.78]} />
+          <meshStandardMaterial color={COLORS.teaTerrace} roughness={1} />
+        </mesh>
+        {[-5.2, -2.6, 0, 2.6, 5.2].map((x, bushIndex) => (
+          <mesh
+            key={`tea-bush-${rowIndex}-${bushIndex}`}
+            position={[x, 0.3, 0]}
+            scale={[0.7, 0.5 + (bushIndex % 2) * 0.08, 0.6]}
+            castShadow
+          >
+            <sphereGeometry args={[0.85, 7, 5]} />
+            <meshStandardMaterial color={rowIndex % 2 === 0 ? COLORS.tea : COLORS.teaHighlight} roughness={1} />
+          </mesh>
+        ))}
+      </group>
+    ))}
+  </group>
+)
+
 const Forest = ({ points }: { points: readonly RoutePoint[] }) => (
   <group>
     {points.filter((_, index) => index % 2 === 0).flatMap((point, index) => {
@@ -594,6 +618,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
 
     <Terrain />
     <DistantLandscape />
+    <TeaField />
     <Road points={ROUTE_POINTS} />
     <Forest points={ROUTE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
