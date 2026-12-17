@@ -17,3 +17,6 @@ dist
 
 # Skills
 .agents
+
+# XRift CLI local metadata
+.xrift/
