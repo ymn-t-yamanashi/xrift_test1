@@ -1,8 +1,10 @@
 import { RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
+import type { Group } from 'three'
 import type { Texture } from 'three'
+import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
 import { ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
@@ -741,44 +743,49 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
-  <group position={position} scale={scale}>
-    <Skybox radius={3500} />
-    <AmbientSound />
-    <ambientLight intensity={0.45} />
-    <directionalLight
-      position={[30, 45, 20]}
-      intensity={1.7}
-      castShadow
-      shadow-mapSize-width={1024}
-      shadow-mapSize-height={1024}
-      shadow-camera-far={140}
-      shadow-camera-left={-60}
-      shadow-camera-right={80}
-      shadow-camera-top={70}
-      shadow-camera-bottom={-70}
-    />
+export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
+  const worldRootRef = useRef<Group | null>(null)
 
-    <Terrain />
-    <DistantLandscape />
-    <TeaField />
-    <Road points={ROAD_CENTERLINE_POINTS} />
-    <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
-    <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
-    <Forest points={ROAD_CENTERLINE_POINTS} />
-    <KilometerPosts points={ROUTE_POINTS} />
-    <ViewpointDeck
-      point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
-      previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
-    />
+  return (
+    <group ref={worldRootRef} position={position} scale={scale}>
+      <RouteMinimap worldRootRef={worldRootRef} />
+      <Skybox radius={3500} />
+      <AmbientSound />
+      <ambientLight intensity={0.45} />
+      <directionalLight
+        position={[30, 45, 20]}
+        intensity={1.7}
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-far={140}
+        shadow-camera-left={-60}
+        shadow-camera-right={80}
+        shadow-camera-top={70}
+        shadow-camera-bottom={-70}
+      />
 
-    <mesh position={[18, -0.95, 3]} scale={[1, 0.55, 0.8]} castShadow>
-      <sphereGeometry args={[7, 20, 12]} />
-      <meshStandardMaterial color={COLORS.bank} roughness={1} />
-    </mesh>
+      <Terrain />
+      <DistantLandscape />
+      <TeaField />
+      <Road points={ROAD_CENTERLINE_POINTS} />
+      <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
+      <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
+      <Forest points={ROAD_CENTERLINE_POINTS} />
+      <KilometerPosts points={ROUTE_POINTS} />
+      <ViewpointDeck
+        point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
+        previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
+      />
 
-    <group position={[0, 0.9, -8]}>
-      <SpawnPoint yaw={180} />
+      <mesh position={[18, -0.95, 3]} scale={[1, 0.55, 0.8]} castShadow>
+        <sphereGeometry args={[7, 20, 12]} />
+        <meshStandardMaterial color={COLORS.bank} roughness={1} />
+      </mesh>
+
+      <group position={[0, 0.9, -8]}>
+        <SpawnPoint yaw={180} />
+      </group>
     </group>
-  </group>
-)
+  )
+}
