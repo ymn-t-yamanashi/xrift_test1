@@ -331,6 +331,41 @@ const RouteSign = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePo
   )
 }
 
+const FinishMarker = ({ point, previousPoint }: { point: RoutePoint; previousPoint: RoutePoint }) => {
+  const texture = useMemo(
+    () => makeSignTexture(['日本平山頂・展望地点', 'ここで一旦停止']),
+    [],
+  )
+  const rotation = Math.atan2(point.x - previousPoint.x, point.z - previousPoint.z)
+
+  return (
+    <group position={[point.x, point.y, point.z]} rotation={[0, rotation, 0]}>
+      <mesh position={[-3.0, 1.45, 0]} castShadow>
+        <boxGeometry args={[0.35, 2.9, 0.35]} />
+        <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
+      </mesh>
+      <mesh position={[3.0, 1.45, 0]} castShadow>
+        <boxGeometry args={[0.35, 2.9, 0.35]} />
+        <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 2.8, 0]} castShadow>
+        <boxGeometry args={[6.3, 0.35, 0.35]} />
+        <meshStandardMaterial color={COLORS.marker} roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 1.55, -0.08]} castShadow>
+        <boxGeometry args={[5.4, 1.45, 0.12]} />
+        <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, 1.55, -0.151]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[5.1, 1.1]} />
+          <meshBasicMaterial map={texture} side={DoubleSide} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
 const ParkwayVehicle = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
   const rotation = Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z) + Math.PI
 
@@ -442,6 +477,10 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <ParkwayVehicle point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
+    <FinishMarker
+      point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
+      previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
+    />
     <ViewpointDeck
       point={ROUTE_POINTS[ROUTE_POINTS.length - 1]}
       previousPoint={ROUTE_POINTS[ROUTE_POINTS.length - 2]}
