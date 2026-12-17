@@ -78,7 +78,10 @@ if (!worldSource.includes(uvAttribute)) {
 if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map={barkTexture}") || !worldSource.includes("map={foliageTexture}")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 徒歩導線 / 道路・木テクスチャ / 車両コードなし`);
+if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Shrub")) {
+  throw new Error("実景レビューの下草・視線誘導標がありません");
+}
+console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 徒歩導線 / 道路・木テクスチャ / 下草・視線誘導標 / 車両コードなし`);
 '
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &

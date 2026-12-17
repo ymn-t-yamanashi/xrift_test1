@@ -5,7 +5,7 @@ import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGB
 import type { Texture } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
-import { ROAD_CENTERLINE_POINTS, ROUTE_POINTS, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
 export interface WorldProps {
@@ -155,6 +155,21 @@ const Tree = ({
   </group>
 )
 
+const Shrub = ({
+  position,
+  scale,
+  foliageTexture,
+}: {
+  position: [number, number, number]
+  scale: [number, number, number]
+  foliageTexture: Texture
+}) => (
+  <mesh position={position} scale={scale} castShadow>
+    <icosahedronGeometry args={[0.9, 1]} />
+    <meshStandardMaterial map={foliageTexture} color="#ffffff" roughness={1} flatShading />
+  </mesh>
+)
+
 const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) => (
   <group>
     {segments.map((segment, index) => (
@@ -260,6 +275,57 @@ const RoadsideMarkers = ({ points }: { points: readonly RouteWorldPoint[] }) => 
     })}
   </group>
 )
+
+const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
+  const signs = useMemo(
+    () => points
+      .filter((point) => point.distanceMeters > 0 && point.distanceMeters < ROUTE_LENGTH_METERS)
+      .filter((point) => point.distanceMeters % 400 === 0)
+      .map((point) => {
+        const sourceIndex = points.indexOf(point)
+        const previous = points[Math.max(0, sourceIndex - 2)]
+        const next = points[Math.min(points.length - 1, sourceIndex + 2)]
+        const beforeAngle = Math.atan2(point.x - previous.x, point.z - previous.z)
+        const afterAngle = Math.atan2(next.x - point.x, next.z - point.z)
+        const turn = Math.atan2(Math.sin(afterAngle - beforeAngle), Math.cos(afterAngle - beforeAngle))
+        const normal = getNormal(points, sourceIndex)
+        const side = turn >= 0 ? -1 : 1
+        const offset = WORLD_CONFIG.roadWidth / 2 + 1.25
+        return {
+          point,
+          rotation: Math.atan2(next.x - previous.x, next.z - previous.z),
+          position: [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side] as [number, number, number],
+          side,
+        }
+      }),
+    [points],
+  )
+
+  return (
+    <group>
+      {signs.map((sign) => (
+        <group key={`curve-warning-${sign.point.distanceMeters}`} position={sign.position} rotation={[0, sign.rotation, 0]}>
+          <mesh position={[0, 0.72, 0]} castShadow>
+            <cylinderGeometry args={[0.035, 0.035, 1.44, 6]} />
+            <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 1.42, 0]} castShadow>
+            <boxGeometry args={[1.25, 0.72, 0.08]} />
+            <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+          </mesh>
+          <mesh position={[sign.side * 0.18, 1.42, -0.052]} rotation={[0, 0, sign.side * Math.PI / 4]}>
+            <boxGeometry args={[0.09, 0.48, 0.025]} />
+            <meshStandardMaterial color={COLORS.marker} roughness={0.75} />
+          </mesh>
+          <mesh position={[-sign.side * 0.18, 1.42, -0.052]} rotation={[0, 0, -sign.side * Math.PI / 4]}>
+            <boxGeometry args={[0.09, 0.48, 0.025]} />
+            <meshStandardMaterial color={COLORS.marker} roughness={0.75} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
 
 const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const roadGeometry = useMemo(
@@ -676,6 +742,31 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           point.y - 0.35,
           point.z - normal.z * 7.0,
         ]
+        const tangentLength = Math.hypot(
+          points[Math.min(points.length - 1, sourceIndex + 1)].x - points[Math.max(0, sourceIndex - 1)].x,
+          points[Math.min(points.length - 1, sourceIndex + 1)].z - points[Math.max(0, sourceIndex - 1)].z,
+        ) || 1
+        const tangent = {
+          x: (points[Math.min(points.length - 1, sourceIndex + 1)].x - points[Math.max(0, sourceIndex - 1)].x) / tangentLength,
+          z: (points[Math.min(points.length - 1, sourceIndex + 1)].z - points[Math.max(0, sourceIndex - 1)].z) / tangentLength,
+        }
+        const shrubs = [-1, 1].flatMap((side) => [0, 1, 2].map((shrubIndex) => {
+          const longitudinal = (shrubIndex - 1) * 3.2
+          const lateral = 5.8 + shrubIndex * 1.25 + (index % 2) * 0.25
+          const shrubPosition: [number, number, number] = [
+            point.x + normal.x * lateral * side + tangent.x * longitudinal,
+            point.y - 0.45 - shrubIndex * 0.08,
+            point.z + normal.z * lateral * side + tangent.z * longitudinal,
+          ]
+          return (
+            <Shrub
+              key={`shrub-${index}-${side}-${shrubIndex}`}
+              position={shrubPosition}
+              scale={[1.25 - shrubIndex * 0.12, 0.65 + shrubIndex * 0.1, 1.05 - shrubIndex * 0.08]}
+              foliageTexture={foliageTexture}
+            />
+          )
+        }))
         return [
           <Tree
             key={`tree-left-${index}`}
@@ -691,6 +782,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             barkTexture={barkTexture}
             foliageTexture={foliageTexture}
           />,
+          ...shrubs,
         ]
       })}
     </group>
@@ -719,6 +811,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <DistantLandscape />
     <TeaField />
     <Road points={ROAD_CENTERLINE_POINTS} />
+    <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
     <Forest points={ROAD_CENTERLINE_POINTS} />
     <StartGate point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
     <RouteSign point={ROUTE_POINTS[0]} nextPoint={ROUTE_POINTS[1]} />
