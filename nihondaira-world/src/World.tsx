@@ -661,7 +661,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
   <group position={position} scale={scale}>
-    <Skybox radius={5000} />
+    <Skybox radius={3500} />
     <AmbientSound />
     <ambientLight intensity={0.45} />
     <directionalLight
@@ -700,8 +700,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
       <meshStandardMaterial color={COLORS.bank} roughness={1} />
     </mesh>
 
-    <group position={[0, 0.9, -3]}>
-      <SpawnPoint />
+    <group position={[0, 0.9, -8]}>
+      <SpawnPoint yaw={180} />
     </group>
   </group>
 )
