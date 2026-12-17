@@ -165,7 +165,7 @@ const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) 
           receiveShadow
         >
           <boxGeometry args={[0.16, 0.025, segment.length * 0.48]} />
-          <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+          <meshStandardMaterial color={COLORS.roadCenterLine} roughness={0.8} />
         </mesh>
         <mesh
           position={[

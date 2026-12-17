@@ -11,6 +11,7 @@ export const COLORS = {
   terrain: '#5f7d4f',
   road: '#3d403f',
   roadLine: '#ece8d7',
+  roadCenterLine: '#d9782f',
   roadsideMarker: '#f4f1e8',
   roadsideReflector: '#bd4b3f',
   guardrail: '#aeb4b1',
