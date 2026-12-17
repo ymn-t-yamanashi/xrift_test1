@@ -1,6 +1,6 @@
 import { RigidBody } from '@react-three/rapier'
 import { Seat, SpawnPoint, useWorldAudio, Vehicle } from '@xrift/world-components'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
@@ -467,6 +467,7 @@ const AmbientSound = () => {
 
 const ParkwayVehicle = ({ point, nextPoint }: { point: RoutePoint; nextPoint: RoutePoint }) => {
   const rotation = Math.atan2(nextPoint.x - point.x, nextPoint.z - point.z) + Math.PI
+  const speedRef = useRef(0)
 
   return (
     <Vehicle
@@ -474,10 +475,13 @@ const ParkwayVehicle = ({ point, nextPoint }: { point: RoutePoint; nextPoint: Ro
       position={[point.x, point.y + 0.55, point.z]}
       rotation={[0, rotation, 0]}
       onDrive={(input, delta, vehicle) => {
-        const frameDelta = Math.min(delta, 0.05)
-        const speed = input.forward >= 0 ? 5.2 : 2.2
-        vehicle.rotateY(-input.right * 0.95 * frameDelta)
-        vehicle.translateZ(-input.forward * speed * frameDelta)
+        const frameDelta = Math.min(Math.max(delta, 0), 0.05)
+        const targetSpeed = input.forward * (input.forward < 0 ? 2.2 : 5.2)
+        const smoothing = 1 - Math.exp(-4.5 * frameDelta)
+        speedRef.current += (targetSpeed - speedRef.current) * smoothing
+        const steeringAmount = Math.min(Math.abs(speedRef.current) / 2.5, 1)
+        vehicle.rotateY(-input.right * 0.7 * steeringAmount * frameDelta)
+        vehicle.translateZ(-speedRef.current * frameDelta)
       }}
     >
       <mesh position={[0, 0, 0]} castShadow>
