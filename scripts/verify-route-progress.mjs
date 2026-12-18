@@ -11,6 +11,7 @@ const worldSource = fs.readFileSync(path.join(sourceDirectory, 'World.tsx'), 'ut
 const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
+  export { getGuardrailPostDistances, GUARDRAIL_POST_SPACING_METERS } from './roadFixtures.ts'
   export { PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
 `
 
@@ -23,7 +24,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteMapPosition, getRouteProgress, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_POST_SPACING_METERS, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -43,6 +44,14 @@ const expectedKilometerPostDistances = Array.from(
 assert.deepEqual(kilometerPostDistances, expectedKilometerPostDistances, '距離標の100m間隔')
 assert.ok(worldSource.includes('<KilometerPosts points={ROUTE_POINTS} />'), 'ワールドへ距離標が配置されていません')
 assert.ok(worldSource.includes('point.distanceMeters % 100 === 0'), '距離標の100m配置条件がありません')
+const guardrailPostDistances = getGuardrailPostDistances(ROUTE_LENGTH_METERS)
+assert.equal(GUARDRAIL_POST_SPACING_METERS, 4, 'ガードレール支柱の基準間隔')
+assert.equal(guardrailPostDistances[0], 4, 'ガードレール最初の支柱位置')
+assert.equal(guardrailPostDistances.length, Math.floor(ROUTE_LENGTH_METERS / GUARDRAIL_POST_SPACING_METERS), 'ガードレール支柱の総地点数')
+assert.equal(guardrailPostDistances.at(-1), Math.floor(ROUTE_LENGTH_METERS / GUARDRAIL_POST_SPACING_METERS) * GUARDRAIL_POST_SPACING_METERS, 'ガードレール最後の支柱位置')
+assert.ok(guardrailPostDistances.every((distance, index) => distance % GUARDRAIL_POST_SPACING_METERS === 0 && (index === 0 || distance - guardrailPostDistances[index - 1] === GUARDRAIL_POST_SPACING_METERS)), 'ガードレール支柱の間隔')
+assert.ok(worldSource.includes('getGuardrailPostDistances(ROUTE_LENGTH_METERS)'), 'ガードレール支柱配置がルート長に接続されていません')
+assert.ok(worldSource.includes('frame.point.x + frame.normal.x * offset * side'), 'ガードレール支柱が道路線形へ追従していません')
 
 const centerlineSteps = ROAD_CENTERLINE_POINTS.slice(1).map((point, index) => point.distanceMeters - ROAD_CENTERLINE_POINTS[index].distanceMeters)
 assert.ok(centerlineSteps.every((step) => step > 0 && step <= 10.001), '道路中心線の間隔が正しくありません')
@@ -138,4 +147,4 @@ assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミ
 assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 
-console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
+console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)

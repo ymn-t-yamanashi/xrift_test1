@@ -9,6 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, ROAD_WIDTH_PROFILE, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getGuardrailPostDistances } from './roadFixtures'
 import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
@@ -502,12 +503,15 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     railGeometry.dispose()
     railMaterial.dispose()
   }, [railGeometry, railMaterial])
-  const posts = useMemo(() => points.flatMap((point, index) => {
-    if (index === 0 || index === points.length - 1 || point.distanceMeters % 40 !== 0) return []
-    const normal = getNormal(points, index)
-    const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
+  const posts = useMemo(() => getGuardrailPostDistances(ROUTE_LENGTH_METERS).flatMap((distanceMeters) => {
+    const frame = getRouteFrame(points, distanceMeters)
+    const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.35
     return [-1, 1].map((side) => ({
-      position: [point.x + normal.x * offset * side, point.y + 0.55, point.z + normal.z * offset * side] as [number, number, number],
+      position: [
+        frame.point.x + frame.normal.x * offset * side,
+        frame.point.y + 0.55,
+        frame.point.z + frame.normal.z * offset * side,
+      ] as [number, number, number],
     }))
   }), [points])
   const collisionSegments = useMemo(() => {
