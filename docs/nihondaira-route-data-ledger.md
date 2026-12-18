@@ -223,7 +223,7 @@ OSRM公式の[Demo server案内](https://github.com/Project-OSRM/osrm-backend/wi
 | [静岡市夜間景観整備計画](https://www.city.shizuoka.lg.jp/documents/4334/000980028.pdf) | 静岡側（池田）と清水側（殿沢）のアクセス道路を別経路として説明 | 対象範囲の区分を確認する根拠として引用。本文・地図画像は転載しない | 路線区分の補強確認済み |
 | [日本平ホテル公式アクセス案内](https://www.ndhl.jp/faq/faq-access) | 静岡側・清水側・旧道の道路系統、交通案内 | 道路系統の確認に限定。写真・ロゴ・施設モデルは別途許諾確認 | 参照済み |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) / [OSMF帰属ガイド](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) / Nominatim / [OSRMデモ条件](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) | 道路中心線、地点検索、暫定距離・経路 | 公開物の近くに読める帰属を置くというOSMF指針に合わせ、ミニマップへOpenStreetMap・ODbLの表示とライセンスリンクを追加。OSRMデモは合理的な非商用利用・1秒1回以下・無保証 | 帰属表示を実装。静的点列の配布可否、Produced Work / Derivative Database分類、ODbL上の配布条件は未確定 |
-| [国土地理院](https://www.gsi.go.jp/kiban/) / [地理院地図](https://maps.gsi.go.jp/) / [利用手続ナビ](https://service.gsi.go.jp/onestop/navi/nav5-6/) | 数値標高モデルDEM5Aの標高タイルを取得し、基盤地図情報・現行利用規約・立体表示の手続案内を確認 | 出典・加工表示をミニマップと出典表示ファイルへ追加。3D表現への利用承認要否を確認するまで追加アップロードを行わない | 出典表示実装済み。3D利用の測量法上の個別手続と静的データ配布条件は未確認 |
+| [国土地理院](https://www.gsi.go.jp/kiban/) / [地理院地図](https://maps.gsi.go.jp/) / [利用手続ナビ](https://service.gsi.go.jp/onestop/navi/nav5-6/) | 数値標高モデルDEM5Aの標高タイルを取得し、基盤地図情報・現行利用規約・立体表示の手続案内を確認 | 出典・加工表示をミニマップと出典表示ファイルへ追加。地理データを変更するアップロードは手続確認まで保留 | 出典表示実装済み。2026-12-18のversion 22は植生の描画最適化のみで、地理データの変更なし。3D利用の測量法上の個別手続と静的データ配布条件は未確認 |
 | [静岡市道路台帳図](https://www2.wagmap.jp/shizuoka/Agreement?IsPost=False&MapId=1&RequestPage=%2Fshizuoka%2FPositionSelect%3Fmid%3D1) | 2025-03-31時点の参考図。市は著作権を留保し、位置は概略として扱い、複製・加工・転載等を制限。旧インターネット提供サービスは2027年3月末に終了予定 | 画面を含めて道路形状を抽出・転載しない。正式境界データとして扱わない | 利用条件確認済み、形状の採用対象外 |
 | 自作のプロシージャル地形・道路・簡略景観 | ルート形状を抽象化したワールド実装 | 外部素材をコピーせず、自作データとして管理 | MVP採用候補 |
 
@@ -249,6 +249,7 @@ OSRM公式の[Demo server案内](https://github.com/Project-OSRM/osrm-backend/wi
 - OSMのODbLが、派生した道路中心線を含むXRiftワールドの配布物へどう適用されるか、帰属表示をどこで見せるか。
 - OSM由来の道路形状を含むインタラクティブ3DワールドをProduced WorkとDerivative Databaseのどちらに分類するか。
 - OSRMデモサーバーの利用条件（非商用、1秒1回以下、無保証）を守る取得回数と、公開版でのリアルタイム接続を行わない方針。
+- 2026-12-18、コミット `ddfcaa7` をXRift version 22としてアップロード。`scripts/verify-local.sh` 成功後、CLIが41ファイルの検査・セキュリティ確認・アップロード完了を報告した。変更は植生のインスタンシングで地理データは不変。XRift上の表示・公開範囲・実機性能は未確認であり、G1の権利確認も未完了。アップロードは利用承認を意味しない。
 - DEM5Aテキストタイルの更新状況と、静的メッシュ化・公開同梱に必要な手続・出典表記。
 - 写真、環境音、フォント、施設ロゴ、建物外観の個別ライセンス。
 - 公開ワールド内で実在道路の走行を促す表現を避ける安全表示と、VR酔い時の停止・再配置導線。
