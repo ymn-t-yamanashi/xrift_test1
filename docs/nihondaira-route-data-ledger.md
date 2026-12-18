@@ -185,6 +185,7 @@ OSRM公式の[Demo server案内](https://github.com/Project-OSRM/osrm-backend/wi
 | [日本平・三保松原県立自然公園計画](https://www.pref.shizuoka.jp/_res/projects/default_project/_page_/001/017/650/nihondaira-kouenkeikaku.pdf) | 日本平パークウェイの公式な起点・終点の区間表 | 静岡側の対象範囲を決める根拠として引用。PDF本文・図版は転載しない | 路線範囲確認済み |
 | [静岡市議案第47号](https://www.city.shizuoka.lg.jp/documents/55172/r72gatumaru2sasikae.pdf#page=96) / [審議結果](https://www.city.shizuoka.lg.jp/documents/6558/r70306kekka.pdf#page=3) | 池田日本平線の新旧起終点・区間住所、および可決結果 | 路線変更の確認資料に限定。住所から道路境界座標を推測せず、図面を地形・道路素材へ転用しない | 2025年可決確認、正確な線形・座標は未確認 |
 | [静岡市都市計画基本図（静岡県オープンデータ）](https://opendata.pref.shizuoka.jp/dataset/12379.html) | 静岡市作成の1/2,500 Shape形式をカタログで確認。CC BY表示あり | 道路形状データ候補。対象図郭を確認しておらず未取得・未使用。公共測量成果の複製・使用申請が必要か判断待ち | 候補を確認、法的手続・道路範囲未確認 |
+| [静岡市道路台帳図情報](https://www.city.shizuoka.lg.jp/s2368/s001387.html) / [利用上の注意](https://www2.wagmap.jp/shizuoka/Agreement?IsPost=False&MapId=1&RequestPage=%2Fshizuoka%2FPositionSelect%3Fmid%3D1) | 静岡市は日本平パークウェイを市道池田日本平線・市道清水日本平線として管理。台帳図は路線名・幅員等の参考表示で、認定道路は概略位置であり、道路境界や確定幅員を証明しない | 道路線形・実距離標の採用データには使わない。形状抽出・再配布をせず、管理課へ公式データの有無と利用条件を確認する | 市の管理を確認、座標・実距離標・再利用条件は未確認 |
 | [国土地理院 基盤地図情報](https://www.gsi.go.jp/kiban/faq) | 道路縁などの基本項目を全国提供。都市計画区域1/2,500相当、区域外1/25,000相当 | 登録後に取得可能な候補。各図郭の整備状況・測量法上の手続き確認が必要。道路縁は車線中心線・キロポストではない | 未登録・未取得 |
 | [静岡市夜間景観整備計画](https://www.city.shizuoka.lg.jp/documents/4334/000980028.pdf) | 静岡側（池田）と清水側（殿沢）のアクセス道路を別経路として説明 | 対象範囲の区分を確認する根拠として引用。本文・地図画像は転載しない | 路線区分の補強確認済み |
 | [日本平ホテル公式アクセス案内](https://www.ndhl.jp/faq/faq-access) | 静岡側・清水側・旧道の道路系統、交通案内 | 道路系統の確認に限定。写真・ロゴ・施設モデルは別途許諾確認 | 参照済み |
@@ -192,6 +193,18 @@ OSRM公式の[Demo server案内](https://github.com/Project-OSRM/osrm-backend/wi
 | [国土地理院](https://www.gsi.go.jp/kiban/) / [地理院地図](https://maps.gsi.go.jp/) / [利用手続ナビ](https://service.gsi.go.jp/onestop/navi/nav5-6/) | 数値標高モデルDEM5Aの標高タイルを取得し、基盤地図情報・現行利用規約・立体表示の手続案内を確認 | 出典・加工表示をミニマップと出典表示ファイルへ追加。3D表現への利用承認要否を確認するまで追加アップロードを行わない | 出典表示実装済み。3D利用の測量法上の個別手続と静的データ配布条件は未確認 |
 | [静岡市道路台帳図](https://www2.wagmap.jp/shizuoka/Agreement?IsPost=False&MapId=1&RequestPage=%2Fshizuoka%2FPositionSelect%3Fmid%3D1) | 2025-03-31時点の参考図。市は著作権を留保し、位置は概略として扱い、複製・加工・転載等を制限。旧インターネット提供サービスは2027年3月末に終了予定 | 画面を含めて道路形状を抽出・転載しない。正式境界データとして扱わない | 利用条件確認済み、形状の採用対象外 |
 | 自作のプロシージャル地形・道路・簡略景観 | ルート形状を抽象化したワールド実装 | 外部素材をコピーせず、自作データとして管理 | MVP採用候補 |
+
+### 路線管理・実距離標調査（2026-12-18）
+
+[国の総合特区申請資料](https://www.chisou.go.jp/tiiki/sogotoc/sinsei/dai3/121012sinseisho/t4-2_sizuokasi.pdf#page=7)は、昭和39年に静岡県道路公社が整備した日本平パークウェイを、平成16年4月に静岡市が取得して市道池田日本平線・市道清水日本平線として管理していると記録する。[2025年度の静岡市資料](https://www.city.shizuoka.lg.jp/documents/59763/siryou3.pdf#page=10)でも、山麓と日本平公園を結ぶ路線を市道池田日本平線などと整理している。
+
+静岡市道路台帳図情報は2025年3月31日現在の参考図で、認定道路の位置は概略であり、道路境界・確定幅員の証明ではない。図面内容の電話照会は受け付けず、土木管理課窓口で確認する案内になっている。[土木管理課](https://www.city.shizuoka.lg.jp/s2368/s006404.html)の担当業務には市道の認定・変更と道路台帳管理が含まれる。
+
+一般的な距離標の説明として、[NEXCO中日本](https://highwaypost.c-nexco.co.jp/en/faq/traffic/knowledge/365.html)は自社道路のキロポストが100mおきと案内し、[国土交通省九州地方整備局](https://www.qsr.mlit.go.jp/miyazaki/site_files/file/news/pdf/2015111101.pdf#page=2)は国道220号の距離標が100mごとと説明している。これは他の道路に関する資料であり、市道池田日本平線に100m標識が実在すること、起点、番号、設置座標の証明にはならない。
+
+2026年12月18日に静岡市の現行オープンデータカタログを組織コード `221007` と「道路」で検索したが、道路中心線や実距離標の位置データは見つからなかった。2019年の旧[しずみちinfo道路網図基盤](https://opendata-api-wiki-dot-shizuokashi-road.appspot.com/resourcelist/BaseRoad)には認定路線網図のShape配布案内が残る一方、旧道路オープンデータ配信サービスは[2026年9月30日の終了が告知](https://opendata-api-wiki-dot-shizuokashi-road.appspot.com/Welcome)されているため、現在利用できる路線データとして扱わない。
+
+次に市へ照会する場合は、市道池田日本平線の起点・距離基準、静岡側ルートに設置された100m距離標の番号と位置、公式な道路線形データの測地系・利用許諾、XRift向け実寸3Dワールドでの再利用可否を確認する。照会・申請はまだ行っていない。現行のOSM/DEM5A点列と100mアンカーは暫定のままにし、実標識の位置・番号が確定した扱いにしない。
 
 ### 権利・安全上の未解決事項
 
