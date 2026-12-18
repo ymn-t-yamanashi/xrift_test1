@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_NUMBER_MARKING, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
+import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
@@ -713,8 +713,7 @@ const makePavementNumberTexture = (text: string, color: string) => {
   return texture
 }
 
-const createPavementNumberGeometry = (points: readonly RoadPoint[]) => {
-  const marking = OBSERVED_PAVEMENT_NUMBER_MARKING
+const createPavementNumberGeometry = (points: readonly RoadPoint[], marking: typeof OBSERVED_PAVEMENT_NUMBER_MARKINGS[number]) => {
   const startFrame = getRouteFrame(points, marking.distanceMeters - marking.lengthMeters / 2)
   const endFrame = getRouteFrame(points, marking.distanceMeters + marking.lengthMeters / 2)
   const lateralCenter = marking.lateralOffsetMeters * marking.side
@@ -739,9 +738,9 @@ const createPavementNumberGeometry = (points: readonly RoadPoint[]) => {
   return geometry
 }
 
-const ObservedPavementNumber = ({ points }: { points: readonly RoadPoint[] }) => {
-  const { text, color } = OBSERVED_PAVEMENT_NUMBER_MARKING
-  const geometry = useMemo(() => createPavementNumberGeometry(points), [points])
+const ObservedPavementNumber = ({ points, marking }: { points: readonly RoadPoint[]; marking: typeof OBSERVED_PAVEMENT_NUMBER_MARKINGS[number] }) => {
+  const { text, color } = marking
+  const geometry = useMemo(() => createPavementNumberGeometry(points, marking), [points, marking])
   const texture = useMemo(() => makePavementNumberTexture(text, color), [text, color])
   useEffect(() => () => {
     geometry.dispose()
@@ -918,7 +917,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
         </mesh>
       </RigidBody>
       <RoadMarkings points={points} />
-      <ObservedPavementNumber points={points} />
+      {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <Guardrails points={points} />
       <RetainingWall points={points} />
       <RoadsideMarkers points={points} />

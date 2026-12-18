@@ -120,7 +120,7 @@ const observedFixtureChecks = [
   ["3.3km sign fixture", roadFixturesSource.includes("export const OBSERVED_ROADSIDE_CAUTION_SIGN")],
   ["3.3km sign station", roadFixturesSource.includes("distanceMeters: 3310")],
   ["observed sign text", roadFixturesSource.includes(`text: [${String.fromCharCode(39)}急カーブ${String.fromCharCode(39)}, ${String.fromCharCode(39)}速度落とそう${String.fromCharCode(39)}]`)],
-  ["3km pavement number fixture", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_NUMBER_MARKING") && roadFixturesSource.includes(`text: ${String.fromCharCode(39)}50${String.fromCharCode(39)}`)],
+  ["3km and 3.5km pavement number fixtures", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_NUMBER_MARKINGS") && roadFixturesSource.includes("distanceMeters: 3000") && roadFixturesSource.includes("distanceMeters: 3500,\n    side: -1") && roadFixturesSource.includes(`text: ${String.fromCharCode(39)}50${String.fromCharCode(39)}`) && roadFixturesSource.includes(`text: ${String.fromCharCode(39)}40${String.fromCharCode(39)}`)],
   ["retaining wall component", worldSource.includes("const RetainingWall")],
   ["caution sign component", worldSource.includes("const ObservedRoadsideCautionSign")],
   ["vertical sign texture", worldSource.includes("makeVerticalRoadsideSignTexture")],
