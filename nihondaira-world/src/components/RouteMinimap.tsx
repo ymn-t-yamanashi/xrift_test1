@@ -3,7 +3,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Group, Vector3 } from 'three'
-import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, TUNNEL } from '../route'
+import { HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, TUNNEL } from '../route'
+import { getRouteProgress } from '../routeProgress'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
@@ -30,17 +31,6 @@ const MAP_SCALE = Math.min(
 const MAP_OFFSET_X = (VIEW_WIDTH - (ROUTE_BOUNDS.maxX - ROUTE_BOUNDS.minX) * MAP_SCALE) / 2
 const MAP_OFFSET_Y = (VIEW_HEIGHT - (ROUTE_BOUNDS.maxZ - ROUTE_BOUNDS.minZ) * MAP_SCALE) / 2
 
-const ROUTE_NICKNAMES = [
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 200, name: 'アンデス直線' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 200, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 400, name: 'S字' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 400, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 500, name: '小おでん' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 500, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 700, name: 'おでん屋コーナー' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 700, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 900, name: 'Z2コーナー' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 900, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, name: 'ヘアピン' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1400, name: '２輪スリップ' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2000, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2301, name: '料金所跡最終コーナー' },
-] as const
-
 const getRoutePointAtDistance = (distanceMeters: number) => {
   const index = ROAD_CENTERLINE_POINTS.findIndex((point, pointIndex) => pointIndex < ROAD_CENTERLINE_POINTS.length - 1
     && point.distanceMeters <= distanceMeters
@@ -53,33 +43,6 @@ const getRoutePointAtDistance = (distanceMeters: number) => {
     x: start.x + (end.x - start.x) * fraction,
     z: start.z + (end.z - start.z) * fraction,
   }
-}
-
-const getRouteDistance = (x: number, z: number) => {
-  let nearestDistanceSquared = Number.POSITIVE_INFINITY
-  let routeDistance = 0
-
-  for (let index = 0; index < ROAD_CENTERLINE_POINTS.length - 1; index += 1) {
-    const startPoint = ROAD_CENTERLINE_POINTS[index]
-    const endPoint = ROAD_CENTERLINE_POINTS[index + 1]
-    const dx = endPoint.x - startPoint.x
-    const dz = endPoint.z - startPoint.z
-    const lengthSquared = dx * dx + dz * dz
-    const fraction = lengthSquared === 0
-      ? 0
-      : Math.min(1, Math.max(0, ((x - startPoint.x) * dx + (z - startPoint.z) * dz) / lengthSquared))
-    const nearestX = startPoint.x + dx * fraction
-    const nearestZ = startPoint.z + dz * fraction
-    const distanceSquared = (x - nearestX) ** 2 + (z - nearestZ) ** 2
-
-    if (distanceSquared < nearestDistanceSquared) {
-      nearestDistanceSquared = distanceSquared
-      routeDistance = startPoint.distanceMeters
-        + (endPoint.distanceMeters - startPoint.distanceMeters) * fraction
-    }
-  }
-
-  return routeDistance
 }
 
 const toMapPosition = (x: number, z: number) => {
@@ -126,12 +89,9 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     marker.setAttribute('cx', mapPoint.x.toFixed(2))
     marker.setAttribute('cy', mapPoint.y.toFixed(2))
 
-    const distanceMeters = getRouteDistance(playerPosition.x, playerPosition.z)
-    const kilometerPostMeters = Math.round(distanceMeters / 100) * 100
-    const kilometerPost = `${(kilometerPostMeters / 1000).toFixed(1)}km`
-    const nickname = ROUTE_NICKNAMES.find(({ fromMeters, toMeters }) =>
-      distanceMeters >= fromMeters && distanceMeters < toMeters,
-    )?.name ?? '通称未確認'
+    const routeProgress = getRouteProgress(playerPosition.x, playerPosition.z)
+    const kilometerPost = `${(routeProgress.kilometerPostMeters / 1000).toFixed(1)}km`
+    const nickname = routeProgress.nickname
 
     const nicknameLabel = nicknameRef.current
     if (nicknameLabel && nicknameLabel.textContent !== nickname) nicknameLabel.textContent = nickname
