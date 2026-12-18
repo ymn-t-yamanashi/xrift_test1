@@ -27,6 +27,7 @@ import fs from "node:fs";
 const routeSource = fs.readFileSync("src/route.ts", "utf8");
 const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
+const roadFixturesSource = fs.readFileSync("src/roadFixtures.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
@@ -112,6 +113,15 @@ if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: ba
 }
 if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("const createConiferCanopyGeometry") || !worldSource.includes("const createBroadleafCanopyGeometry") || !worldSource.includes("mergeGeometries(layers)") || !worldSource.includes("mergeGeometries(lobes)") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 20 || shrubSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("WORLD_CONFIG.shrubSpacingMeters") || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
+}
+if (!roadFixturesSource.includes("export const OBSERVED_CURVE_FIXTURE")
+  || !roadFixturesSource.includes("chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236]")
+  || !worldSource.includes("const RetainingWall")
+  || !worldSource.includes("OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map")
+  || !worldSource.includes("<RetainingWall points={points} />")
+  || !worldSource.includes("hasObservedRetainingWall")
+  || worldSource.includes("point.distanceMeters % 400 === 0")) {
+  throw new Error("Street Viewで確認した3.2km付近の擁壁・矢印板またはガードレール切替がありません");
 }
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");

@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances } from './roadFixtures'
+import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
@@ -237,6 +237,10 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   for (const side of [-1, 1]) {
     const sectionStart = vertices.length / 3
     const centers: [number, number, number][] = []
+    const segmentEnabled = points.slice(0, -1).map((point, index) => {
+      const next = points[index + 1]
+      return !hasObservedRetainingWall((point.distanceMeters + next.distanceMeters) / 2, side)
+    })
     points.forEach((point, index) => {
       const miter = getMiterNormal(points, index)
       const normalLength = Math.hypot(miter.x, miter.z) || 1
@@ -256,6 +260,7 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
     })
 
     for (let index = 0; index < points.length - 1; index += 1) {
+      if (!segmentEnabled[index]) continue
       const current = sectionStart + index * 4
       const next = current + 4
       for (let face = 0; face < 4; face += 1) {
@@ -264,16 +269,25 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
       }
     }
 
-    const startCap = vertices.length / 3
-    vertices.push(...centers[0])
-    const endCap = vertices.length / 3
-    vertices.push(...centers[centers.length - 1])
-    const lastSection = sectionStart + (points.length - 1) * 4
-    for (let face = 0; face < 4; face += 1) {
-      const faceNext = (face + 1) % 4
-      indices.push(startCap, sectionStart + faceNext, sectionStart + face)
-      indices.push(endCap, lastSection + face, lastSection + faceNext)
+    const appendCap = (center: [number, number, number], section: number, atStart: boolean) => {
+      const cap = vertices.length / 3
+      vertices.push(...center)
+      for (let face = 0; face < 4; face += 1) {
+        const faceNext = (face + 1) % 4
+        if (atStart) indices.push(cap, section + faceNext, section + face)
+        else indices.push(cap, section + face, section + faceNext)
+      }
     }
+
+    segmentEnabled.forEach((enabled, index) => {
+      if (!enabled) return
+      if (index === 0 || !segmentEnabled[index - 1]) {
+        appendCap(centers[index], sectionStart + index * 4, true)
+      }
+      if (index === segmentEnabled.length - 1 || !segmentEnabled[index + 1]) {
+        appendCap(centers[index + 1], sectionStart + (index + 1) * 4, false)
+      }
+    })
   }
 
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
@@ -478,7 +492,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const posts = useMemo(() => getGuardrailPostDistances(ROUTE_LENGTH_METERS).flatMap((distanceMeters) => {
     const frame = getRouteFrame(points, distanceMeters)
     const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.35
-    return [-1, 1].map((side) => ({
+    return [-1, 1].filter((side) => !hasObservedRetainingWall(distanceMeters, side)).map((side) => ({
       position: [
         frame.point.x + frame.normal.x * offset * side,
         frame.point.y + 0.55,
@@ -493,7 +507,8 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
       const segment = getSegments([point, next])[0]
       const normal = getNormal([point, next], 0)
       const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
-      return [-1, 1].map((side) => ({
+      const distanceMeters = (point.distanceMeters + next.distanceMeters) / 2
+      return [-1, 1].filter((side) => !hasObservedRetainingWall(distanceMeters, side)).map((side) => ({
         segment,
         side,
         normal,
@@ -549,24 +564,23 @@ const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 
 const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
   const signs = useMemo(
-    () => points
-      .filter((point) => point.distanceMeters > 0 && point.distanceMeters < ROUTE_LENGTH_METERS)
-      .filter((point) => point.distanceMeters % 400 === 0)
-      .map((point) => {
-        const sourceIndex = points.indexOf(point)
-        const previous = points[Math.max(0, sourceIndex - 2)]
-        const next = points[Math.min(points.length - 1, sourceIndex + 2)]
-        const beforeAngle = Math.atan2(point.x - previous.x, point.z - previous.z)
-        const afterAngle = Math.atan2(next.x - point.x, next.z - point.z)
-        const turn = Math.atan2(Math.sin(afterAngle - beforeAngle), Math.cos(afterAngle - beforeAngle))
-        const normal = getNormal(points, sourceIndex)
-        const side = turn >= 0 ? -1 : 1
-        const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 1.25
+    () => OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map((distanceMeters) => {
+        const frame = getRouteFrame(points, distanceMeters)
+        const before = getRouteFrame(points, distanceMeters - 4)
+        const after = getRouteFrame(points, distanceMeters + 4)
+        const turn = Math.atan2(Math.sin(after.heading - before.heading), Math.cos(after.heading - before.heading))
+        const side = OBSERVED_CURVE_FIXTURE.side
+        const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.95
         return {
-          point,
-          rotation: Math.atan2(next.x - previous.x, next.z - previous.z),
-          position: [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side] as [number, number, number],
+          distanceMeters,
+          rotation: frame.heading,
+          position: [
+            frame.point.x + frame.normal.x * offset * side,
+            frame.point.y,
+            frame.point.z + frame.normal.z * offset * side,
+          ] as [number, number, number],
           side,
+          arrowDirection: turn < 0 ? -1 : 1,
         }
       }),
     [points],
@@ -575,25 +589,93 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
   return (
     <group>
       {signs.map((sign) => (
-        <group key={`curve-warning-${sign.point.distanceMeters}`} position={sign.position} rotation={[0, sign.rotation, 0]}>
+        <group key={`curve-warning-${sign.distanceMeters}`} position={sign.position} rotation={[0, sign.rotation, 0]}>
           <mesh position={[0, 0.72, 0]} castShadow>
             <cylinderGeometry args={[0.035, 0.035, 1.44, 6]} />
             <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.85} />
           </mesh>
-          <mesh position={[0, 1.42, 0]} castShadow>
-            <boxGeometry args={[1.25, 0.72, 0.08]} />
-            <meshStandardMaterial color={COLORS.roadLine} roughness={0.8} />
+          <mesh position={[0, 1.62, 0]} castShadow>
+            <boxGeometry args={[1.45, 0.78, 0.08]} />
+            <meshBasicMaterial color="#d53a2e" />
           </mesh>
-          <mesh position={[sign.side * 0.18, 1.42, -0.052]} rotation={[0, 0, sign.side * Math.PI / 4]}>
-            <boxGeometry args={[0.09, 0.48, 0.025]} />
-            <meshStandardMaterial color={COLORS.marker} roughness={0.75} />
+          <mesh position={[0, 1.62, -0.052]}>
+            <boxGeometry args={[1.31, 0.64, 0.022]} />
+            <meshStandardMaterial color="#f4f0e7" roughness={0.82} />
           </mesh>
-          <mesh position={[-sign.side * 0.18, 1.42, -0.052]} rotation={[0, 0, -sign.side * Math.PI / 4]}>
-            <boxGeometry args={[0.09, 0.48, 0.025]} />
-            <meshStandardMaterial color={COLORS.marker} roughness={0.75} />
-          </mesh>
+          {[-0.4, 0, 0.4].map((arrowX, arrowIndex) => (
+            <group key={`chevron-${arrowIndex}`} position={[arrowX, 1.62, -0.075]} scale={[0.55, 0.55, 1]}>
+              <mesh position={[0, 0.16, 0]} rotation={[0, 0, -sign.arrowDirection * 0.36]}>
+                <boxGeometry args={[0.72, 0.16, 0.025]} />
+                <meshBasicMaterial color="#d53a2e" />
+              </mesh>
+              <mesh position={[0, -0.16, 0]} rotation={[0, 0, sign.arrowDirection * 0.36]}>
+                <boxGeometry args={[0.72, 0.16, 0.025]} />
+                <meshBasicMaterial color="#d53a2e" />
+              </mesh>
+            </group>
+          ))}
         </group>
       ))}
+    </group>
+  )
+}
+
+const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
+  const wallData = useMemo(() => {
+    const instances: BoxInstance[] = []
+    const collisionBoxes: Array<{ position: [number, number, number]; yaw: number }> = []
+    const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
+    const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
+    const lateralOffset = getRoadWidthAtDistance(fromDistanceMeters) / 2 + 0.36
+
+    for (let course = 0; course < retainingWallCourseCount; course += 1) {
+      const staggerOffset = course % 2 === 0 ? 0 : retainingWallBlockSpacingMeters / 2
+      for (let distanceMeters = fromDistanceMeters + staggerOffset; distanceMeters <= toDistanceMeters; distanceMeters += retainingWallBlockSpacingMeters) {
+        const frame = getRouteFrame(points, distanceMeters)
+        instances.push({
+          position: [
+            frame.point.x + frame.normal.x * lateralOffset * side,
+            frame.point.y - 0.15 + (course + 0.5) * retainingWallCourseHeightMeters,
+            frame.point.z + frame.normal.z * lateralOffset * side,
+          ],
+          yaw: frame.heading,
+        })
+      }
+    }
+
+    for (let distanceMeters = fromDistanceMeters + retainingWallBlockSpacingMeters / 2; distanceMeters < toDistanceMeters; distanceMeters += retainingWallBlockSpacingMeters) {
+      const frame = getRouteFrame(points, distanceMeters)
+      collisionBoxes.push({
+        position: [
+          frame.point.x + frame.normal.x * lateralOffset * side,
+          frame.point.y - 0.15 + wallHeight / 2,
+          frame.point.z + frame.normal.z * lateralOffset * side,
+        ],
+        yaw: frame.heading,
+      })
+    }
+
+    return { instances, collisionBoxes }
+  }, [points])
+
+  return (
+    <group>
+      <InstancedBoxes
+        instances={wallData.instances}
+        dimensions={[0.44, OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters]}
+        color="#96948e"
+        roughness={0.96}
+      />
+      <RigidBody type="fixed" colliders={false}>
+        {wallData.collisionBoxes.map((box, index) => (
+          <CuboidCollider
+            key={`retaining-wall-collider-${index}`}
+            args={[0.22, OBSERVED_CURVE_FIXTURE.retainingWallCourseCount * OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters / 2, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters / 2]}
+            position={box.position}
+            rotation={[0, box.yaw, 0]}
+          />
+        ))}
+      </RigidBody>
     </group>
   )
 }
@@ -702,6 +784,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       </RigidBody>
       <RoadMarkings points={points} />
       <Guardrails points={points} />
+      <RetainingWall points={points} />
       <RoadsideMarkers points={points} />
     </>
   )

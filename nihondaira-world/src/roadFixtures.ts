@@ -1,6 +1,24 @@
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
 
+// 2026年5月のStreet Viewで確認した3.2km付近の右カーブ。区間長と各設備の駅程は画面からの近似。
+// getRouteFrameの法線でside=-1は進行方向左側を示す。
+export const OBSERVED_CURVE_FIXTURE = {
+  fromDistanceMeters: 3160,
+  toDistanceMeters: 3250,
+  side: -1,
+  retainingWallCourseCount: 3,
+  retainingWallCourseHeightMeters: 0.4,
+  retainingWallBlockSpacingMeters: 2.04,
+  retainingWallBlockLengthMeters: 2.55,
+  chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236],
+} as const
+
+export const hasObservedRetainingWall = (distanceMeters: number, side: number) =>
+  side === OBSERVED_CURVE_FIXTURE.side
+  && distanceMeters >= OBSERVED_CURVE_FIXTURE.fromDistanceMeters
+  && distanceMeters <= OBSERVED_CURVE_FIXTURE.toDistanceMeters
+
 export const getGuardrailPostDistances = (routeLengthMeters: number) => {
   if (!Number.isFinite(routeLengthMeters) || routeLengthMeters <= 0) {
     throw new RangeError('ガードレールの対象区間長は正の有限値が必要です')
