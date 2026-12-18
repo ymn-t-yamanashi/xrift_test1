@@ -86,11 +86,11 @@ const uvAttribute = "setAttribute(" + String.fromCharCode(39) + "uv";
 if (!worldSource.includes(uvAttribute)) {
   throw new Error("道路メッシュのテクスチャUVがありません");
 }
-if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map={barkTexture}") || !worldSource.includes("map={foliageTexture}")) {
+if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Shrub")) {
-  throw new Error("実景レビューの下草・視線誘導標がありません");
+if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={canopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}")) {
+  throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("dimensions={[0.12, 0.16, 1]}")) {
   throw new Error("両側ガードレールの歩行防止コライダーがありません");

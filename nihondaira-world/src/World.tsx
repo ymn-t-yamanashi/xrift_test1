@@ -1,10 +1,9 @@
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { BoxGeometry, BufferGeometry, CanvasTexture, DoubleSide, Euler, Float32BufferAttribute, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
-import type { Texture } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
@@ -305,44 +304,6 @@ const createTerrainGeometry = (
   geometry.computeVertexNormals()
   return geometry
 }
-
-const Tree = ({
-  position,
-  scale = 1,
-  barkTexture,
-  foliageTexture,
-}: {
-  position: [number, number, number]
-  scale?: number
-  barkTexture: Texture
-  foliageTexture: Texture
-}) => (
-  <group position={position} scale={scale}>
-    <mesh position={[0, 0.8, 0]} castShadow>
-      <cylinderGeometry args={[0.12, 0.18, 1.6, 6]} />
-      <meshStandardMaterial map={barkTexture} color="#ffffff" roughness={1} />
-    </mesh>
-    <mesh position={[0, 1.9, 0]} castShadow>
-      <coneGeometry args={[1.05, 2.5, 7]} />
-      <meshStandardMaterial map={foliageTexture} color="#ffffff" roughness={1} />
-    </mesh>
-  </group>
-)
-
-const Shrub = ({
-  position,
-  scale,
-  foliageTexture,
-}: {
-  position: [number, number, number]
-  scale: [number, number, number]
-  foliageTexture: Texture
-}) => (
-  <mesh position={position} scale={scale} castShadow>
-    <icosahedronGeometry args={[0.9, 1]} />
-    <meshStandardMaterial map={foliageTexture} color="#ffffff" roughness={1} flatShading />
-  </mesh>
-)
 
 const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) => {
   const centerMarks = useMemo(() => segments.map((segment) => ({
@@ -928,74 +889,123 @@ const DistantLandscape = () => (
 )
 
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
-  const forestPoints = points.filter((point) => point.distanceMeters % 200 === 0)
+  const forestPlacements = useMemo(() => {
+    const trees: Array<{ position: [number, number, number]; scale: number }> = []
+    const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
+    const forestPoints = points.filter((point) => point.distanceMeters % 200 === 0)
+
+    forestPoints.forEach((point, index) => {
+      const sourceIndex = points.indexOf(point)
+      const normal = getNormal(points, sourceIndex)
+      trees.push(
+        {
+          position: [
+            point.x + normal.x * 6.4,
+            point.y - 0.4,
+            point.z + normal.z * 6.4,
+          ],
+          scale: 0.8 + (index % 3) * 0.1,
+        },
+        {
+          position: [
+            point.x - normal.x * 7.0,
+            point.y - 0.35,
+            point.z - normal.z * 7.0,
+          ],
+          scale: 0.9 + (index % 2) * 0.12,
+        },
+      )
+
+      const previous = points[Math.max(0, sourceIndex - 1)]
+      const next = points[Math.min(points.length - 1, sourceIndex + 1)]
+      const tangentLength = Math.hypot(next.x - previous.x, next.z - previous.z) || 1
+      const tangent = {
+        x: (next.x - previous.x) / tangentLength,
+        z: (next.z - previous.z) / tangentLength,
+      }
+
+      for (const side of [-1, 1]) {
+        for (const shrubIndex of [0, 1, 2]) {
+          const longitudinal = (shrubIndex - 1) * 3.2
+          const lateral = 5.8 + shrubIndex * 1.25 + (index % 2) * 0.25
+          shrubs.push({
+            position: [
+              point.x + normal.x * lateral * side + tangent.x * longitudinal,
+              point.y - 0.45 - shrubIndex * 0.08,
+              point.z + normal.z * lateral * side + tangent.z * longitudinal,
+            ],
+            scale: [1.25 - shrubIndex * 0.12, 0.65 + shrubIndex * 0.1, 1.05 - shrubIndex * 0.08],
+          })
+        }
+      }
+    })
+
+    return { trees, shrubs }
+  }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
+  const trunkGeometry = useMemo(() => new CylinderGeometry(0.12, 0.18, 1.6, 6), [])
+  const canopyGeometry = useMemo(() => new ConeGeometry(1.05, 2.5, 7), [])
+  const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
+  const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
+  const foliageMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
+  const shrubMaterial = useMemo(
+    () => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, flatShading: true }),
+    [foliageTexture],
+  )
+  const trunkRef = useRef<InstancedMesh>(null)
+  const canopyRef = useRef<InstancedMesh>(null)
+  const shrubRef = useRef<InstancedMesh>(null)
+
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale }) => {
+    const worldPosition = new Vector3(...position)
+    const rotation = new Quaternion()
+    return {
+      trunk: new Matrix4().compose(
+        worldPosition.clone().add(new Vector3(0, 0.8 * scale, 0)),
+        rotation,
+        new Vector3(scale, scale, scale),
+      ),
+      canopy: new Matrix4().compose(
+        worldPosition.clone().add(new Vector3(0, 1.9 * scale, 0)),
+        rotation,
+        new Vector3(scale, scale, scale),
+      ),
+    }
+  }), [forestPlacements])
+  const shrubMatrices = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) =>
+    new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
+  ), [forestPlacements])
+
+  useLayoutEffect(() => {
+    const setMatrices = (mesh: InstancedMesh | null, matrices: readonly Matrix4[]) => {
+      if (!mesh) return
+      matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix))
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
+    }
+    setMatrices(trunkRef.current, treeMatrices.map(({ trunk }) => trunk))
+    setMatrices(canopyRef.current, treeMatrices.map(({ canopy }) => canopy))
+    setMatrices(shrubRef.current, shrubMatrices)
+  }, [treeMatrices, shrubMatrices])
 
   useEffect(() => () => {
     barkTexture.dispose()
     foliageTexture.dispose()
-  }, [barkTexture, foliageTexture])
+    trunkGeometry.dispose()
+    canopyGeometry.dispose()
+    shrubGeometry.dispose()
+    barkMaterial.dispose()
+    foliageMaterial.dispose()
+    shrubMaterial.dispose()
+  }, [barkTexture, foliageTexture, trunkGeometry, canopyGeometry, shrubGeometry, barkMaterial, foliageMaterial, shrubMaterial])
 
   return (
-    <group>
-      {forestPoints.flatMap((point, index) => {
-        const sourceIndex = points.indexOf(point)
-        const normal = getNormal(points, sourceIndex)
-        const left: [number, number, number] = [
-          point.x + normal.x * 6.4,
-          point.y - 0.4,
-          point.z + normal.z * 6.4,
-        ]
-        const right: [number, number, number] = [
-          point.x - normal.x * 7.0,
-          point.y - 0.35,
-          point.z - normal.z * 7.0,
-        ]
-        const tangentLength = Math.hypot(
-          points[Math.min(points.length - 1, sourceIndex + 1)].x - points[Math.max(0, sourceIndex - 1)].x,
-          points[Math.min(points.length - 1, sourceIndex + 1)].z - points[Math.max(0, sourceIndex - 1)].z,
-        ) || 1
-        const tangent = {
-          x: (points[Math.min(points.length - 1, sourceIndex + 1)].x - points[Math.max(0, sourceIndex - 1)].x) / tangentLength,
-          z: (points[Math.min(points.length - 1, sourceIndex + 1)].z - points[Math.max(0, sourceIndex - 1)].z) / tangentLength,
-        }
-        const shrubs = [-1, 1].flatMap((side) => [0, 1, 2].map((shrubIndex) => {
-          const longitudinal = (shrubIndex - 1) * 3.2
-          const lateral = 5.8 + shrubIndex * 1.25 + (index % 2) * 0.25
-          const shrubPosition: [number, number, number] = [
-            point.x + normal.x * lateral * side + tangent.x * longitudinal,
-            point.y - 0.45 - shrubIndex * 0.08,
-            point.z + normal.z * lateral * side + tangent.z * longitudinal,
-          ]
-          return (
-            <Shrub
-              key={`shrub-${index}-${side}-${shrubIndex}`}
-              position={shrubPosition}
-              scale={[1.25 - shrubIndex * 0.12, 0.65 + shrubIndex * 0.1, 1.05 - shrubIndex * 0.08]}
-              foliageTexture={foliageTexture}
-            />
-          )
-        }))
-        return [
-          <Tree
-            key={`tree-left-${index}`}
-            position={left}
-            scale={0.8 + (index % 3) * 0.1}
-            barkTexture={barkTexture}
-            foliageTexture={foliageTexture}
-          />,
-          <Tree
-            key={`tree-right-${index}`}
-            position={right}
-            scale={0.9 + (index % 2) * 0.12}
-            barkTexture={barkTexture}
-            foliageTexture={foliageTexture}
-          />,
-          ...shrubs,
-        ]
-      })}
-    </group>
+    <>
+      <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, forestPlacements.trees.length]} castShadow />
+      <instancedMesh ref={canopyRef} args={[canopyGeometry, foliageMaterial, forestPlacements.trees.length]} castShadow />
+      <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow />
+    </>
   )
 }
 
