@@ -73,6 +73,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     <Html
       fullscreen
       pointerEvents="none"
+      style={{ pointerEvents: 'none' }}
       calculatePosition={(_element, _camera, size) => [size.width / 2, size.height / 2]}
       zIndexRange={[2147483647, 2147483647]}
     >

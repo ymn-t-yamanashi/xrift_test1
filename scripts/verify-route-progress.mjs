@@ -114,6 +114,7 @@ const endMapPosition = getRouteMapPosition(ROUTE_POINTS.at(-1).x, ROUTE_POINTS.a
 assert.ok(Math.hypot(endMapPosition.x - startMapPosition.x, endMapPosition.y - startMapPosition.y) > 20, '起点と終点のミニマップ位置')
 assert.ok(minimapSource.includes('calculatePosition={(_element, _camera, size) => [size.width / 2, size.height / 2]}'), 'ミニマップが画面中央基準で固定されていません')
 assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミニマップの前面表示が十分な優先度ではありません')
+assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 
 console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 道路端オフセット${testedLaneOffsets}方向 / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
