@@ -2,7 +2,7 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
@@ -163,7 +163,7 @@ const createConiferCanopyGeometry = () => {
     { radius: 0.84, height: 1.85, centerY: 2.05 },
     { radius: 0.62, height: 1.75, centerY: 2.85 },
   ].map(({ radius, height, centerY }) => {
-    const geometry = new ConeGeometry(radius, height, 9, 1)
+    const geometry = new ConeGeometry(radius, height, 12, 1)
     geometry.translate(0, centerY, 0)
     return geometry
   })
@@ -180,7 +180,7 @@ const createBroadleafCanopyGeometry = () => {
     { position: [-0.68, 2.25, 0.08] as const, scale: [0.76, 0.78, 0.8] as const },
     { position: [0.66, 2.28, -0.12] as const, scale: [0.78, 0.8, 0.78] as const },
   ].map(({ position, scale }) => {
-    const geometry = new IcosahedronGeometry(1, 0)
+    const geometry = new IcosahedronGeometry(1, 1)
     geometry.scale(scale[0], scale[1], scale[2])
     geometry.translate(position[0], position[1], position[2])
     return geometry
@@ -1351,7 +1351,7 @@ const DistantLandscape = () => (
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createRouteSegmentIndex(points)
-    const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf' }> = []
+    const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
 
@@ -1383,6 +1383,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             position: [x, ground.height, z],
             scale,
             species: variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
+            foliageHue: variation(point.distanceMeters, side, row, 10),
+            foliageLightness: variation(point.distanceMeters, side, row, 11),
           })
         }
 
@@ -1421,11 +1423,13 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const broadleafCanopyRef = useRef<InstancedMesh>(null)
   const shrubRef = useRef<InstancedMesh>(null)
 
-  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species }) => {
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
-    const rotation = new Quaternion()
+    const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
+    const canopyColor = new Color().setHSL(0.28 + foliageHue * 0.07, 0.42, 0.32 + foliageLightness * 0.12)
     const broadleaf = species === 'broadleaf'
     return {
+      canopyColor,
       trunk: new Matrix4().compose(
         worldPosition.clone().add(new Vector3(0, 0.8 * scale, 0)),
         rotation,
@@ -1450,16 +1454,28 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   ), [forestPlacements])
 
   useLayoutEffect(() => {
-    const setMatrices = (mesh: InstancedMesh | null, matrices: readonly Matrix4[]) => {
+    const setInstances = (mesh: InstancedMesh | null, matrices: readonly Matrix4[], colors?: readonly Color[]) => {
       if (!mesh) return
-      matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix))
+      matrices.forEach((matrix, index) => {
+        mesh.setMatrixAt(index, matrix)
+        if (colors) mesh.setColorAt(index, colors[index])
+      })
       mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       mesh.computeBoundingSphere()
     }
-    setMatrices(trunkRef.current, treeMatrices.map(({ trunk }) => trunk))
-    setMatrices(coniferCanopyRef.current, treeMatrices.flatMap(({ coniferCanopy }) => coniferCanopy ? [coniferCanopy] : []))
-    setMatrices(broadleafCanopyRef.current, treeMatrices.flatMap(({ broadleafCanopy }) => broadleafCanopy ? [broadleafCanopy] : []))
-    setMatrices(shrubRef.current, shrubMatrices)
+    setInstances(trunkRef.current, treeMatrices.map(({ trunk }) => trunk))
+    setInstances(
+      coniferCanopyRef.current,
+      treeMatrices.flatMap(({ coniferCanopy }) => coniferCanopy ? [coniferCanopy] : []),
+      treeMatrices.flatMap(({ coniferCanopy, canopyColor }) => coniferCanopy ? [canopyColor] : []),
+    )
+    setInstances(
+      broadleafCanopyRef.current,
+      treeMatrices.flatMap(({ broadleafCanopy }) => broadleafCanopy ? [broadleafCanopy] : []),
+      treeMatrices.flatMap(({ broadleafCanopy, canopyColor }) => broadleafCanopy ? [canopyColor] : []),
+    )
+    setInstances(shrubRef.current, shrubMatrices)
   }, [treeMatrices, shrubMatrices])
 
   useEffect(() => () => {

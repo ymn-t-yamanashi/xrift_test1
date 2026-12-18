@@ -2,7 +2,7 @@ export const WORLD_CONFIG = {
   terrainMargin: 120,
   terrainCellSize: 5,
   terrainRoadCutMargin: 2.5,
-  forestSpacingMeters: 20,
+  forestSpacingMeters: 10,
   shrubSpacingMeters: 40,
   worldUnitsPerMeter: 1,
 } as const
