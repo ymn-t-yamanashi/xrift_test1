@@ -31,6 +31,9 @@ const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
 const spawnDistance = Number(routeSource.match(/export const SPAWN_DISTANCE_METERS = ([\d.]+)/)?.[1]);
 const forestSpacing = Number(constantsSource.match(/forestSpacingMeters: ([\d.]+)/)?.[1]);
+const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
+const widthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
+  .map((match) => ({ distance: Number(match[1]), width: Number(match[2]) }));
 const tunnelBlock = routeSource.match(/export const TUNNEL = \{([\s\S]*?)\} as const/)?.[1] ?? "";
 const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
 const tunnelTo = Number(tunnelBlock.match(/toMeters: ([\d.]+)/)?.[1]);
@@ -80,14 +83,18 @@ if (anchors.some((anchor) => {
 if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1")) {
   throw new Error("1ワールド単位=1mの設定がありません");
 }
-if (!constantsSource.includes("roadWidth: 9.2")) {
-  throw new Error("Issue #18の道幅2倍（9.2m）が反映されていません");
-}
 const worldSource = fs.readFileSync("src/World.tsx", "utf8");
+if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
+  || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
+  || !constantsSource.includes("export const getRoadWidthAtDistance")
+  || !worldSource.includes("ROAD_WIDTH_PROFILE.slice(1)")
+  || !worldSource.includes("getRoadWidthAtDistance(point.distanceMeters)")) {
+  throw new Error("道路交通センサスを反映した6m/7mの幅員プロファイルがありません");
+}
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
 }
-if (spawnDistance !== 5 || !worldSource.includes("getRouteFrame(ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
+if (spawnDistance !== 5 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
   throw new Error("静岡側の道路上の開始位置が不正です");
 }
 if (!worldSource.includes("<Skybox radius={4000} />")) {
@@ -100,7 +107,7 @@ if (!worldSource.includes(uvAttribute)) {
 if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("species: variation(")) {
+if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
@@ -112,7 +119,7 @@ if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<m
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");
 }
-if (!worldSource.includes("nearestDistance - WORLD_CONFIG.roadWidth / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
+if (!worldSource.includes("nearestDistance - getRoadWidthAtDistance(nearestDistanceMeters) / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
   throw new Error("道路脇地形と路面の段差調整がありません");
 }
 if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnelLiningGeometry") || !worldSource.includes("const HistoricTollMarkers")) {
@@ -145,7 +152,7 @@ for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん
 if (routeProgressSource.includes("name: '２輪スリップ'")) {
   throw new Error("位置資料が矛盾する２輪スリップがミニマップへ表示されています");
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 道幅9.2m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 植生${forestSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 植生${forestSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"

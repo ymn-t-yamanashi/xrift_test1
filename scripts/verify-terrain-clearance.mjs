@@ -4,26 +4,51 @@ const routeSource = fs.readFileSync(new URL('../nihondaira-world/src/route.ts', 
 const constantsSource = fs.readFileSync(new URL('../nihondaira-world/src/constants.ts', import.meta.url), 'utf8')
 const worldSource = fs.readFileSync(new URL('../nihondaira-world/src/World.tsx', import.meta.url), 'utf8')
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[^=]*= \[(.*?)\] as const/s)?.[1] ?? ''
-const points = [...centerlineBlock.matchAll(/\{ distanceMeters: ([\d.]+), x: ([\d.-]+), y: ([\d.-]+), z: ([\d.-]+) \}/g)]
+const rawPoints = [...centerlineBlock.matchAll(/\{ distanceMeters: ([\d.]+), x: ([\d.-]+), y: ([\d.-]+), z: ([\d.-]+) \}/g)]
   .map((match) => ({ distance: Number(match[1]), x: Number(match[2]), y: Number(match[3]), z: Number(match[4]) }))
 const cellSize = Number(constantsSource.match(/terrainCellSize: ([\d.]+)/)?.[1])
 const cutMargin = Number(constantsSource.match(/terrainRoadCutMargin: ([\d.]+)/)?.[1])
-const roadWidth = Number(constantsSource.match(/roadWidth: ([\d.]+)/)?.[1])
+const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? ''
+const roadWidthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
+  .map((match) => ({ from: Number(match[1]), width: Number(match[2]) }))
+const roadWidthAtDistance = (distance) => roadWidthProfile.reduce(
+  (width, segment) => distance >= segment.from ? segment.width : width,
+  roadWidthProfile[0]?.width ?? Number.NaN,
+)
+const points = []
+for (let index = 0; index < rawPoints.length; index += 1) {
+  const point = rawPoints[index]
+  const next = rawPoints[index + 1]
+  points.push(point)
+  if (!next) continue
+  for (const segment of roadWidthProfile.slice(1)) {
+    if (segment.from <= point.distance || segment.from >= next.distance) continue
+    const fraction = (segment.from - point.distance) / (next.distance - point.distance)
+    points.push({
+      distance: segment.from,
+      x: point.x + (next.x - point.x) * fraction,
+      y: point.y + (next.y - point.y) * fraction,
+      z: point.z + (next.z - point.z) * fraction,
+    })
+  }
+}
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
 
 assert(points.length >= 600, `道路中心線が不足しています: ${points.length}点`)
 assert(Number.isFinite(cellSize) && cellSize <= 7, `地形グリッドが粗すぎます: ${cellSize}m`)
 assert(Number.isFinite(cutMargin) && cutMargin > 0, '道路周囲の地形カット幅がありません')
+assert(roadWidthProfile.length === 2 && roadWidthProfile[0].width === 6
+  && roadWidthProfile[1].from === 5719.113 && roadWidthProfile[1].width === 7,
+'道路交通センサスの幅員プロファイルがありません')
 assert(worldSource.includes('const appendTerrainTriangle')
-  && worldSource.includes('roadDistances[current] >= roadCutDistance')
+  && worldSource.includes('roadDistances[current] >= roadCutDistances[current]')
   && worldSource.includes('getClippedEdgeVertex(current, next)'), '地形が道路回廊でクリップされていません')
 assert(worldSource.includes('const appendRoadShoulder')
   && worldSource.includes('appendRoadShoulder(1)')
   && worldSource.includes('appendRoadShoulder(-1)')
-  && worldSource.includes('WORLD_CONFIG.roadWidth / 2 - 0.15')
+  && worldSource.includes('getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.15')
   && worldSource.includes('const outerOffset = roadCutDistance'), '道路脇の地形ショルダーがありません')
 
-const roadCutDistance = roadWidth / 2 + cutMargin
 const bounds = {
   minX: Math.min(...points.map((point) => point.x)),
   maxX: Math.max(...points.map((point) => point.x)),
@@ -42,6 +67,7 @@ const distances = new Float32Array((cellsX + 1) * (cellsZ + 1))
 
 const nearestRouteDistance = (x, z) => {
   let nearestDistance = Number.POSITIVE_INFINITY
+  let nearestDistanceMeters = points[0].distance
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index]
     const end = points[index + 1]
@@ -51,15 +77,19 @@ const nearestRouteDistance = (x, z) => {
     const fraction = lengthSquared === 0
       ? 0
       : Math.max(0, Math.min(1, ((x - start.x) * dx + (z - start.z) * dz) / lengthSquared))
-    nearestDistance = Math.min(nearestDistance, Math.hypot(x - start.x - dx * fraction, z - start.z - dz * fraction))
+    const distance = Math.hypot(x - start.x - dx * fraction, z - start.z - dz * fraction)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearestDistanceMeters = start.distance + (end.distance - start.distance) * fraction
+    }
   }
-  return nearestDistance
+  return { distance: nearestDistance, distanceMeters: nearestDistanceMeters }
 }
 
 for (let index = 0; index < distances.length; index += 1) {
   const x = originX + (index % (cellsX + 1)) * stepX
   const z = originZ + Math.floor(index / (cellsX + 1)) * stepZ
-  distances[index] = nearestRouteDistance(x, z)
+  distances[index] = nearestRouteDistance(x, z).distance
 }
 
 const interpolateDistanceField = (x, z) => {
@@ -89,13 +119,37 @@ const getNormal = (index) => {
   return { x: -dz / length, z: dx / length }
 }
 
-let maximumRoadField = 0
+const getMiterNormal = (index) => {
+  if (index === 0 || index === points.length - 1) return getNormal(index)
+  const previous = points[index - 1]
+  const point = points[index]
+  const next = points[index + 1]
+  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
+  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
+  const incomingNormal = { x: -(point.z - previous.z) / incomingLength, z: (point.x - previous.x) / incomingLength }
+  const outgoingNormal = { x: -(next.z - point.z) / outgoingLength, z: (next.x - point.x) / outgoingLength }
+  const bisectorLength = Math.hypot(incomingNormal.x + outgoingNormal.x, incomingNormal.z + outgoingNormal.z)
+  if (bisectorLength < 0.001) return outgoingNormal
+  const x = (incomingNormal.x + outgoingNormal.x) / bisectorLength
+  const z = (incomingNormal.z + outgoingNormal.z) / bisectorLength
+  const alignment = Math.max(0.25, Math.abs(x * incomingNormal.x + z * incomingNormal.z))
+  const scale = Math.min(4, 1 / alignment)
+  return { x: x * scale, z: z * scale }
+}
+
+let maximumRoadEdgeDistance = 0
 let maximumAtMeters = 0
 for (let index = 0; index < points.length - 1; index += 1) {
   const start = points[index]
   const end = points[index + 1]
-  const startNormal = getNormal(index)
-  const endNormal = getNormal(index + 1)
+  const startNormal = getMiterNormal(index)
+  const endNormal = getMiterNormal(index + 1)
+  const startWidth = roadWidthAtDistance(start.distance)
+  const endWidth = roadWidthAtDistance(end.distance)
+  const startOffsetX = startNormal.x * startWidth / 2
+  const startOffsetZ = startNormal.z * startWidth / 2
+  const endOffsetX = endNormal.x * endWidth / 2
+  const endOffsetZ = endNormal.z * endWidth / 2
   const alongSamples = 100
   const acrossSamples = 92
 
@@ -103,22 +157,25 @@ for (let index = 0; index < points.length - 1; index += 1) {
     const fraction = along / alongSamples
     const centerX = start.x + (end.x - start.x) * fraction
     const centerZ = start.z + (end.z - start.z) * fraction
-    const normalX = startNormal.x + (endNormal.x - startNormal.x) * fraction
-    const normalZ = startNormal.z + (endNormal.z - startNormal.z) * fraction
+    const distanceMeters = start.distance + (end.distance - start.distance) * fraction
+    const offsetX = startOffsetX + (endOffsetX - startOffsetX) * fraction
+    const offsetZ = startOffsetZ + (endOffsetZ - startOffsetZ) * fraction
+    const roadWidth = startWidth + (endWidth - startWidth) * fraction
 
     for (let across = 0; across <= acrossSamples; across += 1) {
       const side = across / (acrossSamples / 2) - 1
-      const x = centerX + normalX * roadWidth / 2 * side
-      const z = centerZ + normalZ * roadWidth / 2 * side
+      const x = centerX + offsetX * side
+      const z = centerZ + offsetZ * side
       const field = interpolateDistanceField(x, z)
-      if (field > maximumRoadField) {
-        maximumRoadField = field
-        maximumAtMeters = start.distance + (end.distance - start.distance) * fraction
+      const roadEdgeDistance = field - roadWidth / 2
+      if (roadEdgeDistance > maximumRoadEdgeDistance) {
+        maximumRoadEdgeDistance = roadEdgeDistance
+        maximumAtMeters = distanceMeters
       }
     }
   }
 }
 
-assert(maximumRoadField < roadCutDistance - 0.2,
-  `道路面が地形カット範囲を越えます: 最大${maximumRoadField.toFixed(3)}m / カット${roadCutDistance.toFixed(3)}m`)
-console.log(`道路・地形クリアランス: 中心線${points.length}点 / 地形${stepX.toFixed(2)}m格子 / 道路全幅 / 最大距離場${maximumRoadField.toFixed(2)}m / カット境界${roadCutDistance.toFixed(2)}m / 余裕${(roadCutDistance - maximumRoadField).toFixed(2)}m（${maximumAtMeters.toFixed(0)}m地点）`)
+assert(maximumRoadEdgeDistance < cutMargin - 0.2,
+  `道路面が地形カット範囲を越えます: 道路端からの最大距離${maximumRoadEdgeDistance.toFixed(3)}m / カット余裕${cutMargin.toFixed(3)}m / ${maximumAtMeters.toFixed(1)}m地点`)
+console.log(`道路・地形クリアランス: 中心線${points.length}点 / 地形${stepX.toFixed(2)}m格子 / 幅員6m/7m / 道路端からの最大距離${maximumRoadEdgeDistance.toFixed(2)}m / カット余裕${cutMargin.toFixed(2)}m / 境界余裕${(cutMargin - maximumRoadEdgeDistance).toFixed(2)}m（${maximumAtMeters.toFixed(0)}m地点）`)

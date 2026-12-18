@@ -6,7 +6,7 @@ import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
-import { COLORS, WORLD_CONFIG } from './constants'
+import { COLORS, getRoadWidthAtDistance, ROAD_WIDTH_PROFILE, WORLD_CONFIG } from './constants'
 import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
@@ -20,6 +20,27 @@ interface SegmentDecoration {
   length: number
   midpoint: RouteWorldPoint
 }
+
+const ROAD_RENDER_POINTS: readonly RoadPoint[] = (() => {
+  const breakpoints = ROAD_WIDTH_PROFILE.slice(1).map((segment) => segment.fromDistanceMeters)
+  const result: RoadPoint[] = []
+  ROAD_CENTERLINE_POINTS.forEach((point, index) => {
+    result.push(point)
+    const next = ROAD_CENTERLINE_POINTS[index + 1]
+    if (!next) return
+    for (const distanceMeters of breakpoints) {
+      if (distanceMeters <= point.distanceMeters || distanceMeters >= next.distanceMeters) continue
+      const fraction = (distanceMeters - point.distanceMeters) / (next.distanceMeters - point.distanceMeters)
+      result.push({
+        distanceMeters,
+        x: point.x + (next.x - point.x) * fraction,
+        y: point.y + (next.y - point.y) * fraction,
+        z: point.z + (next.z - point.z) * fraction,
+      })
+    }
+  })
+  return result
+})()
 
 const getNormal = (points: readonly RouteWorldPoint[], index: number) => {
   const previous = points[Math.max(0, index - 1)]
@@ -81,7 +102,7 @@ const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => 
   }
 }
 
-const ROUTE_BOUNDS = ROAD_CENTERLINE_POINTS.reduce(
+const ROUTE_BOUNDS = ROAD_RENDER_POINTS.reduce(
   (bounds, point) => ({
     minX: Math.min(bounds.minX, point.x),
     maxX: Math.max(bounds.maxX, point.x),
@@ -153,20 +174,21 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
     }
   })
 
-const createRoadGeometry = (points: readonly RoadPoint[], width: number) => {
+const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
 
   points.forEach((point, index) => {
     const normal = getMiterNormal(points, index)
+    const halfWidth = getRoadWidthAtDistance(point.distanceMeters) / 2
     vertices.push(
-      point.x + normal.x * width / 2,
+      point.x + normal.x * halfWidth,
       point.y + 0.02,
-      point.z + normal.z * width / 2,
-      point.x - normal.x * width / 2,
+      point.z + normal.z * halfWidth,
+      point.x - normal.x * halfWidth,
       point.y + 0.02,
-      point.z - normal.z * width / 2,
+      point.z - normal.z * halfWidth,
     )
     const textureV = point.distanceMeters / 12
     uvs.push(0, textureV, 1, textureV)
@@ -186,7 +208,7 @@ const createRoadGeometry = (points: readonly RoadPoint[], width: number) => {
   return geometry
 }
 
-const createGuardrailGeometry = (points: readonly RoadPoint[], offset: number) => {
+const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
@@ -202,6 +224,7 @@ const createGuardrailGeometry = (points: readonly RoadPoint[], offset: number) =
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const normalX = miter.x / normalLength
       const normalZ = miter.z / normalLength
+      const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
       const centerX = point.x + miter.x * offset * side
       const centerY = point.y + height
       const centerZ = point.z + miter.z * offset * side
@@ -241,7 +264,7 @@ const createGuardrailGeometry = (points: readonly RoadPoint[], offset: number) =
   return geometry
 }
 
-const createRoadEdgeGeometry = (points: readonly RoadPoint[], offset: number, width: number) => {
+const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
@@ -250,10 +273,11 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], offset: number, wi
     const sideStart = vertices.length / 3
     points.forEach((point, index) => {
       const miter = getMiterNormal(points, index)
+      const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.18
       const centerX = point.x + miter.x * offset * side
       const centerZ = point.z + miter.z * offset * side
       const normalLength = Math.hypot(miter.x, miter.z) || 1
-      const halfWidth = width / 2
+      const halfWidth = 0.08 / 2
       vertices.push(
         centerX - miter.x / normalLength * halfWidth, point.y + 0.06, centerZ - miter.z / normalLength * halfWidth,
         centerX + miter.x / normalLength * halfWidth, point.y + 0.06, centerZ + miter.z / normalLength * halfWidth,
@@ -273,9 +297,10 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], offset: number, wi
   return geometry
 }
 
-const getTerrainHeight = (x: number, z: number, points: readonly RouteWorldPoint[]) => {
+const getTerrainHeight = (x: number, z: number, points: readonly RoadPoint[]) => {
   let nearestDistance = Number.POSITIVE_INFINITY
   let nearestHeight = points[0].y
+  let nearestDistanceMeters = points[0].distanceMeters
 
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index]
@@ -292,16 +317,18 @@ const getTerrainHeight = (x: number, z: number, points: readonly RouteWorldPoint
     if (distance < nearestDistance) {
       nearestDistance = distance
       nearestHeight = start.y + (end.y - start.y) * fraction
+      nearestDistanceMeters = start.distanceMeters + (end.distanceMeters - start.distanceMeters) * fraction
     }
   }
 
-  const roadEdgeDistance = Math.max(0, nearestDistance - WORLD_CONFIG.roadWidth / 2)
+  const roadEdgeDistance = Math.max(0, nearestDistance - getRoadWidthAtDistance(nearestDistanceMeters) / 2)
   const falloff = Math.min(roadEdgeDistance * 0.025, 14)
   const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
     * Math.min(roadEdgeDistance / 8, 1)
   return {
     height: nearestHeight - 0.08 - falloff + rolling,
     distanceToRoad: nearestDistance,
+    distanceMeters: nearestDistanceMeters,
   }
 }
 
@@ -310,17 +337,17 @@ const createTerrainGeometry = (
   depth: number,
   centerX: number,
   centerZ: number,
-  points: readonly RouteWorldPoint[],
+  points: readonly RoadPoint[],
 ) => {
   const cellsX = Math.max(1, Math.ceil(width / WORLD_CONFIG.terrainCellSize))
   const cellsZ = Math.max(1, Math.ceil(depth / WORLD_CONFIG.terrainCellSize))
   const vertices: number[] = []
   const indices: number[] = []
   const roadDistances: number[] = []
+  const roadCutDistances: number[] = []
   const clippedEdgeVertices = new Map<string, number>()
   const halfWidth = width / 2
   const halfDepth = depth / 2
-  const roadCutDistance = WORLD_CONFIG.roadWidth / 2 + WORLD_CONFIG.terrainRoadCutMargin
 
   for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
@@ -329,6 +356,7 @@ const createTerrainGeometry = (
       const terrainSample = getTerrainHeight(x, z, points)
       vertices.push(x, terrainSample.height, z)
       roadDistances.push(terrainSample.distanceToRoad)
+      roadCutDistances.push(getRoadWidthAtDistance(terrainSample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin)
     }
   }
 
@@ -341,8 +369,9 @@ const createTerrainGeometry = (
 
     const lowOffset = lowIndex * 3
     const highOffset = highIndex * 3
-    const fraction = (roadCutDistance - roadDistances[lowIndex])
-      / (roadDistances[highIndex] - roadDistances[lowIndex])
+    const lowClearance = roadDistances[lowIndex] - roadCutDistances[lowIndex]
+    const highClearance = roadDistances[highIndex] - roadCutDistances[highIndex]
+    const fraction = lowClearance / (lowClearance - highClearance)
     const clippedIndex = vertices.length / 3
     for (let axis = 0; axis < 3; axis += 1) {
       vertices.push(vertices[lowOffset + axis] + (vertices[highOffset + axis] - vertices[lowOffset + axis]) * fraction)
@@ -356,8 +385,8 @@ const createTerrainGeometry = (
     for (let index = 0; index < triangle.length; index += 1) {
       const current = triangle[index]
       const next = triangle[(index + 1) % triangle.length]
-      const currentInside = roadDistances[current] >= roadCutDistance
-      const nextInside = roadDistances[next] >= roadCutDistance
+      const currentInside = roadDistances[current] >= roadCutDistances[current]
+      const nextInside = roadDistances[next] >= roadCutDistances[next]
 
       if (currentInside && nextInside) {
         clippedPolygon.push(next)
@@ -386,7 +415,8 @@ const createTerrainGeometry = (
     const firstIndex = vertices.length / 3
     points.forEach((point, index) => {
       const normal = getNormal(points, index)
-      const innerOffset = WORLD_CONFIG.roadWidth / 2 - 0.15
+      const roadCutDistance = getRoadWidthAtDistance(point.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
+      const innerOffset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.15
       const outerOffset = roadCutDistance
       const innerX = point.x + normal.x * innerOffset * side
       const innerZ = point.z + normal.z * innerOffset * side
@@ -423,7 +453,7 @@ const createTerrainGeometry = (
 
 const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
   const markingSegments = useMemo(() => getSegments(points.filter((point) => point.distanceMeters % 10 === 0)), [points])
-  const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points, WORLD_CONFIG.roadWidth / 2 - 0.18, 0.08), [points])
+  const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points), [points])
   const edgeMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadLine, roughness: 0.8, side: DoubleSide }), [])
   useEffect(() => () => {
     edgeGeometry.dispose()
@@ -444,7 +474,7 @@ const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
-  const railGeometry = useMemo(() => createGuardrailGeometry(points, WORLD_CONFIG.roadWidth / 2 + 0.35), [points])
+  const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
   const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.45, roughness: 0.65, side: DoubleSide }), [])
   useEffect(() => () => {
     railGeometry.dispose()
@@ -453,7 +483,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const posts = useMemo(() => points.flatMap((point, index) => {
     if (index === 0 || index === points.length - 1 || point.distanceMeters % 40 !== 0) return []
     const normal = getNormal(points, index)
-    const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
+    const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
     return [-1, 1].map((side) => ({
       position: [point.x + normal.x * offset * side, point.y + 0.55, point.z + normal.z * offset * side] as [number, number, number],
     }))
@@ -464,7 +494,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
       const next = sampledPoints[index + 1]
       const segment = getSegments([point, next])[0]
       const normal = getNormal([point, next], 0)
-      const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
+      const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
       return [-1, 1].map((side) => ({
         segment,
         side,
@@ -501,7 +531,7 @@ const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
     if (point.distanceMeters % 40 !== 20) return []
     const normal = getNormal(points, index)
     const side = Math.floor(point.distanceMeters / 40) % 2 === 0 ? 1 : -1
-    const offset = WORLD_CONFIG.roadWidth / 2 + 0.72
+    const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.72
     const position: [number, number, number] = [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]
     return [
       { position: [position[0], position[1] + 0.38, position[2]] as [number, number, number] },
@@ -533,7 +563,7 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
         const turn = Math.atan2(Math.sin(afterAngle - beforeAngle), Math.cos(afterAngle - beforeAngle))
         const normal = getNormal(points, sourceIndex)
         const side = turn >= 0 ? -1 : 1
-        const offset = WORLD_CONFIG.roadWidth / 2 + 1.25
+        const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 1.25
         return {
           point,
           rotation: Math.atan2(next.x - previous.x, next.z - previous.z),
@@ -606,7 +636,7 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
         const normal = frame.normal
         const heading = frame.heading
         const side = 1
-        const offset = WORLD_CONFIG.roadWidth / 2 + 3.2
+        const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 3.2
         const base: [number, number, number] = [
           point.x + normal.x * offset * side,
           point.y - 0.35,
@@ -658,7 +688,7 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
 
 const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const roadGeometry = useMemo(
-    () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
+    () => createRoadGeometry(points),
     [points],
   )
   const roadTexture = useMemo(createRoadTexture, [])
@@ -742,7 +772,7 @@ const KilometerPost = ({ point, previousPoint, nextPoint, index }: {
   useEffect(() => () => texture?.dispose(), [texture])
   const normal = getNormal([previousPoint, point, nextPoint], 1)
   const side = index % 2 === 0 ? 1 : -1
-  const offset = WORLD_CONFIG.roadWidth / 2 + 0.6
+  const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.6
   const rotation = Math.atan2(nextPoint.x - previousPoint.x, nextPoint.z - previousPoint.z)
 
   return (
@@ -847,7 +877,7 @@ const HistoricTollMarker = ({ site, points }: {
   )
   useEffect(() => () => texture?.dispose(), [texture])
   const side = -1
-  const offset = WORLD_CONFIG.roadWidth / 2 + 2.6
+  const offset = getRoadWidthAtDistance(site.distanceMeters) / 2 + 2.6
   const position: [number, number, number] = [
     frame.point.x + frame.normal.x * offset * side,
     frame.point.y,
@@ -959,7 +989,7 @@ const Terrain = () => {
       terrainBounds.depth,
       terrainBounds.centerX,
       terrainBounds.centerZ,
-      ROAD_CENTERLINE_POINTS,
+      ROAD_RENDER_POINTS,
     ),
     [terrainBounds],
   )
@@ -1131,7 +1161,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
-  const spawnFrame = useMemo(() => getRouteFrame(ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS), [])
+  const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
     spawnFrame.point.y + 0.9,
@@ -1160,13 +1190,13 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
 
         <Terrain />
         <DistantLandscape />
-        <Road points={ROAD_CENTERLINE_POINTS} />
-        <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
-        <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
-        <Forest points={ROAD_CENTERLINE_POINTS} />
+        <Road points={ROAD_RENDER_POINTS} />
+        <CurveWarningSigns points={ROAD_RENDER_POINTS} />
+        <UtilityPoles points={ROAD_RENDER_POINTS} />
+        <Forest points={ROAD_RENDER_POINTS} />
         <KilometerPosts points={ROUTE_POINTS} />
-        <Tunnel points={ROAD_CENTERLINE_POINTS} />
-        <HistoricTollMarkers points={ROAD_CENTERLINE_POINTS} />
+        <Tunnel points={ROAD_RENDER_POINTS} />
+        <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
 
         <group position={spawnPosition}>
           <SpawnPoint yaw={spawnYaw} />
