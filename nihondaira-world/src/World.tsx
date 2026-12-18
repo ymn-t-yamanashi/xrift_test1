@@ -7,7 +7,7 @@ import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, WORLD_CONFIG } from './constants'
-import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
 export interface WorldProps {
@@ -890,32 +890,18 @@ const DistantLandscape = () => (
 
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
-    const trees: Array<{ position: [number, number, number]; scale: number }> = []
+    const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf' }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
-    const forestPoints = points.filter((point) => point.distanceMeters % 200 === 0)
+    const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
 
-    forestPoints.forEach((point, index) => {
+    const variation = (distanceMeters: number, side: number, row: number, salt: number) => {
+      const value = Math.sin(distanceMeters * 0.127 + side * 78.233 + row * 37.719 + salt * 17.11) * 43758.5453
+      return value - Math.floor(value)
+    }
+
+    forestPoints.forEach((point) => {
       const sourceIndex = points.indexOf(point)
       const normal = getNormal(points, sourceIndex)
-      trees.push(
-        {
-          position: [
-            point.x + normal.x * 6.4,
-            point.y - 0.4,
-            point.z + normal.z * 6.4,
-          ],
-          scale: 0.8 + (index % 3) * 0.1,
-        },
-        {
-          position: [
-            point.x - normal.x * 7.0,
-            point.y - 0.35,
-            point.z - normal.z * 7.0,
-          ],
-          scale: 0.9 + (index % 2) * 0.12,
-        },
-      )
-
       const previous = points[Math.max(0, sourceIndex - 1)]
       const next = points[Math.min(points.length - 1, sourceIndex + 1)]
       const tangentLength = Math.hypot(next.x - previous.x, next.z - previous.z) || 1
@@ -925,16 +911,30 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       }
 
       for (const side of [-1, 1]) {
+        for (const row of [0, 1]) {
+          const longitudinal = (variation(point.distanceMeters, side, row, 1) - 0.5) * (row === 0 ? 18 : 30)
+          const lateral = 12 + row * 14 + variation(point.distanceMeters, side, row, 2) * 10
+          const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
+          const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
+          const ground = getTerrainHeight(x, z, points)
+          const scale = 1.8 + variation(point.distanceMeters, side, row, 3) * 1.4
+          trees.push({
+            position: [x, ground.height, z],
+            scale,
+            species: variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
+          })
+        }
+
         for (const shrubIndex of [0, 1, 2]) {
-          const longitudinal = (shrubIndex - 1) * 3.2
-          const lateral = 5.8 + shrubIndex * 1.25 + (index % 2) * 0.25
+          const longitudinal = (shrubIndex - 1) * 4 + (variation(point.distanceMeters, side, shrubIndex, 5) - 0.5) * 3
+          const lateral = 7 + shrubIndex * 1.6 + variation(point.distanceMeters, side, shrubIndex, 6) * 1.2
+          const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
+          const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
+          const ground = getTerrainHeight(x, z, points)
+          const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
           shrubs.push({
-            position: [
-              point.x + normal.x * lateral * side + tangent.x * longitudinal,
-              point.y - 0.45 - shrubIndex * 0.08,
-              point.z + normal.z * lateral * side + tangent.z * longitudinal,
-            ],
-            scale: [1.25 - shrubIndex * 0.12, 0.65 + shrubIndex * 0.1, 1.05 - shrubIndex * 0.08],
+            position: [x, ground.height - 0.2, z],
+            scale: [scaleX, 0.65 + variation(point.distanceMeters, side, shrubIndex, 8) * 0.45, 0.8 + variation(point.distanceMeters, side, shrubIndex, 9) * 0.6],
           })
         }
       }
@@ -944,8 +944,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
-  const trunkGeometry = useMemo(() => new CylinderGeometry(0.12, 0.18, 1.6, 6), [])
+  const trunkGeometry = useMemo(() => new CylinderGeometry(0.08, 0.16, 1.6, 7), [])
   const canopyGeometry = useMemo(() => new ConeGeometry(1.05, 2.5, 7), [])
+  const broadleafGeometry = useMemo(() => new IcosahedronGeometry(1, 2), [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
   const foliageMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
@@ -954,25 +955,34 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     [foliageTexture],
   )
   const trunkRef = useRef<InstancedMesh>(null)
-  const canopyRef = useRef<InstancedMesh>(null)
+  const coniferCanopyRef = useRef<InstancedMesh>(null)
+  const broadleafCanopyRef = useRef<InstancedMesh>(null)
   const shrubRef = useRef<InstancedMesh>(null)
 
-  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale }) => {
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion()
+    const broadleaf = species === 'broadleaf'
     return {
       trunk: new Matrix4().compose(
         worldPosition.clone().add(new Vector3(0, 0.8 * scale, 0)),
         rotation,
         new Vector3(scale, scale, scale),
       ),
-      canopy: new Matrix4().compose(
+      coniferCanopy: broadleaf ? null : new Matrix4().compose(
         worldPosition.clone().add(new Vector3(0, 1.9 * scale, 0)),
         rotation,
         new Vector3(scale, scale, scale),
       ),
+      broadleafCanopy: broadleaf ? new Matrix4().compose(
+        worldPosition.clone().add(new Vector3(0, 2.6 * scale, 0)),
+        rotation,
+        new Vector3(1.3 * scale, 1.05 * scale, 1.3 * scale),
+      ) : null,
     }
   }), [forestPlacements])
+  const coniferCount = treeMatrices.filter(({ coniferCanopy }) => coniferCanopy !== null).length
+  const broadleafCount = treeMatrices.length - coniferCount
   const shrubMatrices = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) =>
     new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
   ), [forestPlacements])
@@ -985,7 +995,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       mesh.computeBoundingSphere()
     }
     setMatrices(trunkRef.current, treeMatrices.map(({ trunk }) => trunk))
-    setMatrices(canopyRef.current, treeMatrices.map(({ canopy }) => canopy))
+    setMatrices(coniferCanopyRef.current, treeMatrices.flatMap(({ coniferCanopy }) => coniferCanopy ? [coniferCanopy] : []))
+    setMatrices(broadleafCanopyRef.current, treeMatrices.flatMap(({ broadleafCanopy }) => broadleafCanopy ? [broadleafCanopy] : []))
     setMatrices(shrubRef.current, shrubMatrices)
   }, [treeMatrices, shrubMatrices])
 
@@ -994,22 +1005,22 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     foliageTexture.dispose()
     trunkGeometry.dispose()
     canopyGeometry.dispose()
+    broadleafGeometry.dispose()
     shrubGeometry.dispose()
     barkMaterial.dispose()
     foliageMaterial.dispose()
     shrubMaterial.dispose()
-  }, [barkTexture, foliageTexture, trunkGeometry, canopyGeometry, shrubGeometry, barkMaterial, foliageMaterial, shrubMaterial])
+  }, [barkTexture, foliageTexture, trunkGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, barkMaterial, foliageMaterial, shrubMaterial])
 
   return (
     <>
       <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, forestPlacements.trees.length]} castShadow />
-      <instancedMesh ref={canopyRef} args={[canopyGeometry, foliageMaterial, forestPlacements.trees.length]} castShadow />
+      <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, foliageMaterial, coniferCount]} castShadow />
+      <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, foliageMaterial, broadleafCount]} castShadow />
       <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow />
     </>
   )
 }
-
-const SPAWN_DISTANCE_METERS = 5
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
@@ -1022,37 +1033,39 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
   const spawnYaw = spawnFrame.heading * 180 / Math.PI + 180
 
   return (
-    <group ref={worldRootRef} position={position} scale={scale}>
-      <RouteMinimap worldRootRef={worldRootRef} />
-      <Skybox radius={4000} />
-      <AmbientSound />
-      <ambientLight intensity={0.45} />
-      <directionalLight
-        position={[30, 45, 20]}
-        intensity={1.7}
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-camera-far={140}
-        shadow-camera-left={-60}
-        shadow-camera-right={80}
-        shadow-camera-top={70}
-        shadow-camera-bottom={-70}
-      />
+    <>
+      <group ref={worldRootRef} position={position} scale={scale}>
+        <Skybox radius={4000} />
+        <AmbientSound />
+        <ambientLight intensity={0.45} />
+        <directionalLight
+          position={[30, 45, 20]}
+          intensity={1.7}
+          castShadow
+          shadow-mapSize-width={1024}
+          shadow-mapSize-height={1024}
+          shadow-camera-far={140}
+          shadow-camera-left={-60}
+          shadow-camera-right={80}
+          shadow-camera-top={70}
+          shadow-camera-bottom={-70}
+        />
 
-      <Terrain />
-      <DistantLandscape />
-      <Road points={ROAD_CENTERLINE_POINTS} />
-      <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
-      <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
-      <Forest points={ROAD_CENTERLINE_POINTS} />
-      <KilometerPosts points={ROUTE_POINTS} />
-      <Tunnel points={ROAD_CENTERLINE_POINTS} />
-      <HistoricTollMarkers points={ROAD_CENTERLINE_POINTS} />
+        <Terrain />
+        <DistantLandscape />
+        <Road points={ROAD_CENTERLINE_POINTS} />
+        <CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />
+        <UtilityPoles points={ROAD_CENTERLINE_POINTS} />
+        <Forest points={ROAD_CENTERLINE_POINTS} />
+        <KilometerPosts points={ROUTE_POINTS} />
+        <Tunnel points={ROAD_CENTERLINE_POINTS} />
+        <HistoricTollMarkers points={ROAD_CENTERLINE_POINTS} />
 
-      <group position={spawnPosition}>
-        <SpawnPoint yaw={spawnYaw} />
+        <group position={spawnPosition}>
+          <SpawnPoint yaw={spawnYaw} />
+        </group>
       </group>
-    </group>
+      <RouteMinimap worldRootRef={worldRootRef} />
+    </>
   )
 }

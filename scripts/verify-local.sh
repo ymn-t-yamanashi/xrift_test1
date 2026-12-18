@@ -29,6 +29,8 @@ const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
+const spawnDistance = Number(routeSource.match(/export const SPAWN_DISTANCE_METERS = ([\d.]+)/)?.[1]);
+const forestSpacing = Number(constantsSource.match(/forestSpacingMeters: ([\d.]+)/)?.[1]);
 const tunnelBlock = routeSource.match(/export const TUNNEL = \{([\s\S]*?)\} as const/)?.[1] ?? "";
 const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
 const tunnelTo = Number(tunnelBlock.match(/toMeters: ([\d.]+)/)?.[1]);
@@ -85,7 +87,7 @@ const worldSource = fs.readFileSync("src/World.tsx", "utf8");
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
 }
-if (!worldSource.includes("const SPAWN_DISTANCE_METERS = 5") || !worldSource.includes("getRouteFrame(ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
+if (spawnDistance !== 5 || !worldSource.includes("getRouteFrame(ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
   throw new Error("静岡側の道路上の開始位置が不正です");
 }
 if (!worldSource.includes("<Skybox radius={4000} />")) {
@@ -98,7 +100,7 @@ if (!worldSource.includes(uvAttribute)) {
 if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={canopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}")) {
+if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("dimensions={[0.12, 0.16, 1]}")) {
@@ -131,13 +133,16 @@ if (!routeMapSource.includes("export const getRouteMapPosition") || !minimapSour
 if (!minimapSource.includes("aria-label=\"現在位置とキロポスト\"") || !minimapSource.includes("通称位置は模式図からの推定") || !routeProgressSource.includes("通称未確認")) {
   throw new Error("ミニマップ下の通称・距離表示または暫定表示の説明がありません");
 }
+if (!minimapSource.includes("useTeleport()") || !minimapSource.includes("起点へ戻る") || !minimapSource.includes("起点へ移動") || !minimapSource.includes("キャンセル")) {
+  throw new Error("確認操作付きの起点再配置がありません");
+}
 for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "料金所跡最終コーナー"]) {
   if (!routeProgressSource.includes(nickname)) throw new Error(`通称表示がありません: ${nickname}`);
 }
 if (routeProgressSource.includes("name: '２輪スリップ'")) {
   throw new Error("位置資料が矛盾する２輪スリップがミニマップへ表示されています");
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 道幅9.2m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 道幅9.2m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 植生${forestSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"

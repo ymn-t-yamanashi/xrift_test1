@@ -17,6 +17,8 @@ export interface RoutePoint extends RouteWorldPoint {
   elevationMeters: number
 }
 
+export const SPAWN_DISTANCE_METERS = 5
+
 export const ROUTE_POINTS: readonly RoutePoint[] = [
   { distanceMeters: 0.00, latitude: 34.9812895, longitude: 138.4385976, x: 0.00, y: 0.00, z: 0.00, elevationMeters: 73.87 },
   { distanceMeters: 100.00, latitude: 34.9809462, longitude: 138.4396121, x: 92.53, y: 3.73, z: 38.22, elevationMeters: 77.60 },

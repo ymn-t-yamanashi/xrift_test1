@@ -1,9 +1,11 @@
 import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useTeleport } from '@xrift/world-components'
 import type { RefObject } from 'react'
-import type { Group, Vector3 } from 'three'
-import { HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, TUNNEL } from '../route'
+import { Vector3 } from 'three'
+import type { Group } from 'three'
+import { HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from '../route'
 import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from '../routeMap'
 import { getRouteProgress } from '../routeProgress'
 
@@ -19,18 +21,28 @@ const getRoutePointAtDistance = (distanceMeters: number) => {
   const start = ROAD_CENTERLINE_POINTS[boundedIndex]
   const end = ROAD_CENTERLINE_POINTS[boundedIndex + 1]
   const fraction = (distanceMeters - start.distanceMeters) / (end.distanceMeters - start.distanceMeters)
+  const dx = end.x - start.x
+  const dz = end.z - start.z
   return {
-    x: start.x + (end.x - start.x) * fraction,
-    z: start.z + (end.z - start.z) * fraction,
+    x: start.x + dx * fraction,
+    y: start.y + (end.y - start.y) * fraction,
+    z: start.z + dz * fraction,
+    heading: Math.atan2(dx, dz),
   }
 }
 
 export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const camera = useThree((state) => state.camera)
+  const overlayAnchorRef = useRef<Group>(null)
   const markerRef = useRef<SVGCircleElement>(null)
   const nicknameRef = useRef<HTMLSpanElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
+  const cameraWorldDirection = useRef<Vector3 | null>(null)
+  const cameraLocalPosition = useRef<Vector3 | null>(null)
+  const [confirmReturnToStart, setConfirmReturnToStart] = useState(false)
+  const { teleport } = useTeleport()
+  const spawnPoint = useMemo(() => getRoutePointAtDistance(SPAWN_DISTANCE_METERS), [])
   const routePolyline = useMemo(
     () => ROAD_CENTERLINE_POINTS.map((point) => {
       const mapPoint = getRouteMapPosition(point.x, point.z)
@@ -46,15 +58,47 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const tunnelStart = getRouteMapPosition(tunnelStartWorld.x, tunnelStartWorld.z)
   const tunnelEnd = getRouteMapPosition(tunnelEndWorld.x, tunnelEndWorld.z)
 
+  const returnToStart = () => {
+    if (!confirmReturnToStart) {
+      setConfirmReturnToStart(true)
+      return
+    }
+
+    const worldRoot = worldRootRef.current
+    if (!worldRoot) return
+
+    worldRoot.updateWorldMatrix(true, false)
+    const destination = worldRoot.localToWorld(new Vector3(
+      spawnPoint.x,
+      spawnPoint.y + 0.9,
+      spawnPoint.z,
+    ))
+    teleport({
+      position: [destination.x, destination.y, destination.z],
+      yaw: spawnPoint.heading * 180 / Math.PI + 180,
+    })
+    setConfirmReturnToStart(false)
+  }
+
   useFrame(() => {
     const worldRoot = worldRootRef.current
     const marker = markerRef.current
+    cameraWorldPosition.current ??= camera.position.clone()
+    camera.getWorldPosition(cameraWorldPosition.current)
+    cameraWorldDirection.current ??= new Vector3()
+    camera.getWorldDirection(cameraWorldDirection.current)
+    const overlayAnchor = overlayAnchorRef.current
+    if (overlayAnchor) {
+      overlayAnchor.position
+        .copy(cameraWorldPosition.current)
+        .addScaledVector(cameraWorldDirection.current, 1)
+    }
+
     if (!worldRoot || !marker) return
 
-    cameraWorldPosition.current ??= camera.position.clone()
     worldRoot.updateWorldMatrix(true, false)
-    camera.getWorldPosition(cameraWorldPosition.current)
-    const playerPosition = worldRoot.worldToLocal(cameraWorldPosition.current)
+    cameraLocalPosition.current ??= new Vector3()
+    const playerPosition = worldRoot.worldToLocal(cameraLocalPosition.current.copy(cameraWorldPosition.current))
     const mapPoint = getRouteMapPosition(playerPosition.x, playerPosition.z)
     marker.setAttribute('cx', mapPoint.x.toFixed(2))
     marker.setAttribute('cy', mapPoint.y.toFixed(2))
@@ -70,13 +114,14 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   })
 
   return (
-    <Html
-      fullscreen
-      pointerEvents="none"
-      style={{ pointerEvents: 'none' }}
-      calculatePosition={(_element, _camera, size) => [size.width / 2, size.height / 2]}
-      zIndexRange={[2147483647, 2147483647]}
-    >
+    <group ref={overlayAnchorRef}>
+      <Html
+        fullscreen
+        pointerEvents="none"
+        style={{ pointerEvents: 'none' }}
+        calculatePosition={(_element, _camera, size) => [size.width / 2, size.height / 2]}
+        zIndexRange={[2147483647, 2147483647]}
+      >
       <aside
         aria-label="日本平パークウェイのミニマップ"
         style={{
@@ -168,6 +213,35 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           </div>
           <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。実標識番号ではありません。</small>
         </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', paddingTop: '7px', pointerEvents: 'auto' }}>
+          {!confirmReturnToStart ? (
+            <button
+              type="button"
+              onClick={returnToStart}
+              style={{ border: 0, borderRadius: '5px', padding: '6px 8px', background: '#34495e', color: '#fff', fontSize: '10px' }}
+            >
+              起点へ戻る
+            </button>
+          ) : (
+            <>
+              <span style={{ flexBasis: '100%', fontSize: '9px' }}>現在位置から移動します</span>
+              <button
+                type="button"
+                onClick={returnToStart}
+                style={{ border: 0, borderRadius: '5px', padding: '6px 8px', background: '#34495e', color: '#fff', fontSize: '10px' }}
+              >
+                起点へ移動
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReturnToStart(false)}
+                style={{ border: '1px solid #526577', borderRadius: '5px', padding: '6px 8px', background: '#fff', color: '#24364a', fontSize: '10px' }}
+              >
+                キャンセル
+              </button>
+            </>
+          )}
+        </div>
         <footer
           style={{
             display: 'grid',
@@ -196,6 +270,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           </a>
         </footer>
       </aside>
-    </Html>
+      </Html>
+    </group>
   )
 }
