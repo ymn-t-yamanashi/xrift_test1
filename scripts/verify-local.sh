@@ -103,8 +103,11 @@ if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: ba
 if (!worldSource.includes("<CurveWarningSigns points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_CENTERLINE_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
-if (!worldSource.includes("const Guardrails") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("dimensions={[0.12, 0.16, 1]}")) {
-  throw new Error("両側ガードレールの歩行防止コライダーがありません");
+if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
+  throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
+}
+if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !worldSource.includes("point.distanceMeters % 10 === 0")) {
+  throw new Error("道路端ラインが連続形状または10m間隔の中央線表示になっていません");
 }
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");

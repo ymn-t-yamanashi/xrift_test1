@@ -30,6 +30,35 @@ const getNormal = (points: readonly RouteWorldPoint[], index: number) => {
   return { x: -dz / length, z: dx / length }
 }
 
+const getMiterNormal = (points: readonly RouteWorldPoint[], index: number) => {
+  if (index === 0 || index === points.length - 1) return getNormal(points, index)
+  const previous = points[index - 1]
+  const point = points[index]
+  const next = points[index + 1]
+  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
+  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
+  const incomingNormal = { x: -(point.z - previous.z) / incomingLength, z: (point.x - previous.x) / incomingLength }
+  const outgoingNormal = { x: -(next.z - point.z) / outgoingLength, z: (next.x - point.x) / outgoingLength }
+  const bisectorLength = Math.hypot(incomingNormal.x + outgoingNormal.x, incomingNormal.z + outgoingNormal.z)
+  if (bisectorLength < 0.001) return outgoingNormal
+  const x = (incomingNormal.x + outgoingNormal.x) / bisectorLength
+  const z = (incomingNormal.z + outgoingNormal.z) / bisectorLength
+  const alignment = Math.max(0.25, Math.abs(x * incomingNormal.x + z * incomingNormal.z))
+  const scale = Math.min(4, 1 / alignment)
+  return { x: x * scale, z: z * scale }
+}
+
+const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
+  if (index === 0 || index === points.length - 1) return 0
+  const previous = points[index - 1]
+  const point = points[index]
+  const next = points[index + 1]
+  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
+  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
+  const dot = ((point.x - previous.x) * (next.x - point.x) + (point.z - previous.z) * (next.z - point.z)) / (incomingLength * outgoingLength)
+  return Math.acos(Math.min(1, Math.max(-1, dot)))
+}
+
 const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => {
   const boundedDistance = Math.max(points[0].distanceMeters, Math.min(points[points.length - 1].distanceMeters, distanceMeters))
   let index = points.findIndex((point, pointIndex) => pointIndex < points.length - 1 && point.distanceMeters <= boundedDistance && points[pointIndex + 1].distanceMeters >= boundedDistance)
@@ -130,7 +159,7 @@ const createRoadGeometry = (points: readonly RoadPoint[], width: number) => {
   const indices: number[] = []
 
   points.forEach((point, index) => {
-    const normal = getNormal(points, index)
+    const normal = getMiterNormal(points, index)
     vertices.push(
       point.x + normal.x * width / 2,
       point.y + 0.02,
@@ -152,6 +181,93 @@ const createRoadGeometry = (points: readonly RoadPoint[], width: number) => {
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const createGuardrailGeometry = (points: readonly RoadPoint[], offset: number) => {
+  const geometry = new BufferGeometry()
+  const vertices: number[] = []
+  const indices: number[] = []
+  const halfWidth = 0.06
+  const halfHeight = 0.08
+  const height = 1.02
+
+  for (const side of [-1, 1]) {
+    const sectionStart = vertices.length / 3
+    const centers: [number, number, number][] = []
+    points.forEach((point, index) => {
+      const miter = getMiterNormal(points, index)
+      const normalLength = Math.hypot(miter.x, miter.z) || 1
+      const normalX = miter.x / normalLength
+      const normalZ = miter.z / normalLength
+      const centerX = point.x + miter.x * offset * side
+      const centerY = point.y + height
+      const centerZ = point.z + miter.z * offset * side
+      centers.push([centerX, centerY, centerZ])
+      vertices.push(
+        centerX - normalX * halfWidth, centerY - halfHeight, centerZ - normalZ * halfWidth,
+        centerX + normalX * halfWidth, centerY - halfHeight, centerZ + normalZ * halfWidth,
+        centerX + normalX * halfWidth, centerY + halfHeight, centerZ + normalZ * halfWidth,
+        centerX - normalX * halfWidth, centerY + halfHeight, centerZ - normalZ * halfWidth,
+      )
+    })
+
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const current = sectionStart + index * 4
+      const next = current + 4
+      for (let face = 0; face < 4; face += 1) {
+        const faceNext = (face + 1) % 4
+        indices.push(current + face, next + face, next + faceNext, current + face, next + faceNext, current + faceNext)
+      }
+    }
+
+    const startCap = vertices.length / 3
+    vertices.push(...centers[0])
+    const endCap = vertices.length / 3
+    vertices.push(...centers[centers.length - 1])
+    const lastSection = sectionStart + (points.length - 1) * 4
+    for (let face = 0; face < 4; face += 1) {
+      const faceNext = (face + 1) % 4
+      indices.push(startCap, sectionStart + faceNext, sectionStart + face)
+      indices.push(endCap, lastSection + face, lastSection + faceNext)
+    }
+  }
+
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const createRoadEdgeGeometry = (points: readonly RoadPoint[], offset: number, width: number) => {
+  const geometry = new BufferGeometry()
+  const vertices: number[] = []
+  const indices: number[] = []
+
+  for (const side of [-1, 1]) {
+    const sideStart = vertices.length / 3
+    points.forEach((point, index) => {
+      const miter = getMiterNormal(points, index)
+      const centerX = point.x + miter.x * offset * side
+      const centerZ = point.z + miter.z * offset * side
+      const normalLength = Math.hypot(miter.x, miter.z) || 1
+      const halfWidth = width / 2
+      vertices.push(
+        centerX - miter.x / normalLength * halfWidth, point.y + 0.06, centerZ - miter.z / normalLength * halfWidth,
+        centerX + miter.x / normalLength * halfWidth, point.y + 0.06, centerZ + miter.z / normalLength * halfWidth,
+      )
+    })
+
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const current = sideStart + index * 2
+      const next = current + 2
+      indices.push(current, next, current + 1, current + 1, next, next + 1)
+    }
+  }
+
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
@@ -305,45 +421,37 @@ const createTerrainGeometry = (
   return geometry
 }
 
-const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) => {
-  const centerMarks = useMemo(() => segments.map((segment) => ({
+const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
+  const markingSegments = useMemo(() => getSegments(points.filter((point) => point.distanceMeters % 10 === 0)), [points])
+  const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points, WORLD_CONFIG.roadWidth / 2 - 0.18, 0.08), [points])
+  const edgeMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadLine, roughness: 0.8, side: DoubleSide }), [])
+  useEffect(() => () => {
+    edgeGeometry.dispose()
+    edgeMaterial.dispose()
+  }, [edgeGeometry, edgeMaterial])
+  const centerMarks = useMemo(() => markingSegments.map((segment) => ({
     position: [segment.midpoint.x, segment.midpoint.y + 0.07, segment.midpoint.z] as [number, number, number],
     yaw: segment.angle,
     scale: [1, 1, segment.length * 0.48] as [number, number, number],
-  })), [segments])
-  const edgeMarks = useMemo(() => segments.flatMap((segment) => [-1, 1].map((side) => ({
-    position: [
-      segment.midpoint.x - Math.cos(segment.angle) * (WORLD_CONFIG.roadWidth / 2 - 0.18) * side,
-      segment.midpoint.y + 0.06,
-      segment.midpoint.z + Math.sin(segment.angle) * (WORLD_CONFIG.roadWidth / 2 - 0.18) * side,
-    ] as [number, number, number],
-    yaw: segment.angle,
-    scale: [1, 1, segment.length] as [number, number, number],
-  }))), [segments])
+  })), [markingSegments])
 
   return (
     <group>
       <InstancedBoxes instances={centerMarks} dimensions={[0.16, 0.025, 1]} color={COLORS.roadCenterLine} roughness={0.8} />
-      <InstancedBoxes instances={edgeMarks} dimensions={[0.08, 0.02, 1]} color={COLORS.roadLine} roughness={0.8} />
+      <mesh geometry={edgeGeometry} material={edgeMaterial} receiveShadow />
     </group>
   )
 }
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
-  const rails = useMemo(() => {
-    const segments = getSegments(points)
-    return segments.flatMap((segment, index) => [-1, 1].map((side) => {
-      const normal = getNormal(points, index)
-      const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
-      return {
-        position: [segment.midpoint.x + normal.x * offset * side, segment.midpoint.y + 1.02, segment.midpoint.z + normal.z * offset * side] as [number, number, number],
-        yaw: segment.angle,
-        scale: [1, 1, segment.length + 0.2] as [number, number, number],
-      }
-    }))
-  }, [points])
+  const railGeometry = useMemo(() => createGuardrailGeometry(points, WORLD_CONFIG.roadWidth / 2 + 0.35), [points])
+  const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.45, roughness: 0.65, side: DoubleSide }), [])
+  useEffect(() => () => {
+    railGeometry.dispose()
+    railMaterial.dispose()
+  }, [railGeometry, railMaterial])
   const posts = useMemo(() => points.flatMap((point, index) => {
-    if (index === 0 || index === points.length - 1 || index % 4 !== 0) return []
+    if (index === 0 || index === points.length - 1 || point.distanceMeters % 40 !== 0) return []
     const normal = getNormal(points, index)
     const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
     return [-1, 1].map((side) => ({
@@ -351,7 +459,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     }))
   }), [points])
   const collisionSegments = useMemo(() => {
-    const sampledPoints = points.filter((point) => point.distanceMeters % 20 === 0)
+    const sampledPoints = points.filter((point, index) => point.distanceMeters % 20 === 0 || getTurnAngle(points, index) > 0.18)
     return sampledPoints.slice(0, -1).flatMap((point, index) => {
       const next = sampledPoints[index + 1]
       const segment = getSegments([point, next])[0]
@@ -369,7 +477,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   return (
     <group>
       <InstancedBoxes instances={posts} dimensions={[0.12, 1.1, 0.12]} color={COLORS.guardrailShadow} />
-      <InstancedBoxes instances={rails} dimensions={[0.12, 0.16, 1]} color={COLORS.guardrail} metalness={0.45} roughness={0.65} />
+      <mesh geometry={railGeometry} material={railMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
         {collisionSegments.map(({ segment, side, normal, offset }, index) => (
           <CuboidCollider
@@ -553,7 +661,6 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     () => createRoadGeometry(points, WORLD_CONFIG.roadWidth),
     [points],
   )
-  const segments = useMemo(() => getSegments(points), [points])
   const roadTexture = useMemo(createRoadTexture, [])
 
   useEffect(() => () => roadTexture.dispose(), [roadTexture])
@@ -565,7 +672,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
           <meshStandardMaterial map={roadTexture} color="#ffffff" roughness={0.95} metalness={0.05} />
         </mesh>
       </RigidBody>
-      <RoadMarkings segments={segments} />
+      <RoadMarkings points={points} />
       <Guardrails points={points} />
       <RoadsideMarkers points={points} />
     </>

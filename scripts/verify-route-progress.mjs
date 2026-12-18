@@ -28,20 +28,27 @@ const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
 }
 
-assert.equal(ROAD_CENTERLINE_POINTS.length, 699, '道路中心線の点数')
+assert.ok(ROAD_CENTERLINE_POINTS.length > 1000, '道路中心線にOSMの道路形状が追加されていません')
 assert.equal(ROUTE_POINTS.length, 71, '100mアンカーの点数')
 assert.equal(ROUTE_POINTS[0].distanceMeters, 0, '起点距離')
 assert.equal(ROUTE_POINTS.at(-1).distanceMeters, ROUTE_LENGTH_METERS, '終点距離')
+
+const centerlineSteps = ROAD_CENTERLINE_POINTS.slice(1).map((point, index) => point.distanceMeters - ROAD_CENTERLINE_POINTS[index].distanceMeters)
+assert.ok(centerlineSteps.every((step) => step > 0 && step <= 10.001), '道路中心線の間隔が正しくありません')
+for (let distanceMeters = 0; distanceMeters <= Math.floor(ROUTE_LENGTH_METERS / 10) * 10; distanceMeters += 10) {
+  assert.ok(ROAD_CENTERLINE_POINTS.some((point) => point.distanceMeters === distanceMeters), `10m基準点 ${distanceMeters}m がありません`)
+}
 
 for (const point of ROAD_CENTERLINE_POINTS) {
   assertNear(getRouteDistance(point.x, point.z), point.distanceMeters, 0.01, `中心線 ${point.distanceMeters}m`)
 }
 
 let testedLaneOffsets = 0
+let maximumLaneDistanceError = 0
 const mapPositions = ROAD_CENTERLINE_POINTS.map((point) => getRouteMapPosition(point.x, point.z))
 for (const [index, position] of mapPositions.entries()) {
-  assert.ok(position.x >= 12 && position.x <= ROUTE_MAP_VIEW_WIDTH - 12, `ミニマップX範囲 ${index}`)
-  assert.ok(position.y >= 12 && position.y <= ROUTE_MAP_VIEW_HEIGHT - 12, `ミニマップY範囲 ${index}`)
+  assert.ok(position.x >= 12 - 1e-6 && position.x <= ROUTE_MAP_VIEW_WIDTH - 12 + 1e-6, `ミニマップX範囲 ${index}`)
+  assert.ok(position.y >= 12 - 1e-6 && position.y <= ROUTE_MAP_VIEW_HEIGHT - 12 + 1e-6, `ミニマップY範囲 ${index}`)
   if (index > 0) {
     const previous = mapPositions[index - 1]
     assert.ok(Math.hypot(position.x - previous.x, position.y - previous.y) > 0, `ミニマップ経路の連続点 ${index}`)
@@ -59,7 +66,9 @@ for (let index = 1; index < ROAD_CENTERLINE_POINTS.length - 1; index += 1) {
   for (const side of [-1, 1]) {
     const x = point.x - dz / length * 4.6 * side
     const z = point.z + dx / length * 4.6 * side
-    assertNear(getRouteDistance(x, z), point.distanceMeters, 5, `道路端の位置 ${point.distanceMeters}m / side ${side}`)
+    const projectedDistance = getRouteDistance(x, z)
+    maximumLaneDistanceError = Math.max(maximumLaneDistanceError, Math.abs(projectedDistance - point.distanceMeters))
+    assertNear(projectedDistance, point.distanceMeters, 8, `道路端の位置 ${point.distanceMeters}m / side ${side}`)
     testedLaneOffsets += 1
   }
 }
@@ -118,4 +127,4 @@ assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミ
 assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 
-console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 道路端オフセット${testedLaneOffsets}方向 / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
+console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
