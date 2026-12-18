@@ -7,6 +7,7 @@ import path from 'node:path'
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceDirectory = path.join(repositoryRoot, 'nihondaira-world', 'src')
 const minimapSource = fs.readFileSync(path.join(sourceDirectory, 'components', 'RouteMinimap.tsx'), 'utf8')
+const worldSource = fs.readFileSync(path.join(sourceDirectory, 'World.tsx'), 'utf8')
 const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
@@ -32,6 +33,16 @@ assert.ok(ROAD_CENTERLINE_POINTS.length > 1000, '道路中心線にOSMの道路�
 assert.equal(ROUTE_POINTS.length, 71, '100mアンカーの点数')
 assert.equal(ROUTE_POINTS[0].distanceMeters, 0, '起点距離')
 assert.equal(ROUTE_POINTS.at(-1).distanceMeters, ROUTE_LENGTH_METERS, '終点距離')
+const kilometerPostDistances = ROUTE_POINTS
+  .filter((point) => point.distanceMeters % 100 === 0)
+  .map((point) => point.distanceMeters)
+const expectedKilometerPostDistances = Array.from(
+  { length: Math.floor(ROUTE_LENGTH_METERS / 100) + 1 },
+  (_, index) => index * 100,
+)
+assert.deepEqual(kilometerPostDistances, expectedKilometerPostDistances, '距離標の100m間隔')
+assert.ok(worldSource.includes('<KilometerPosts points={ROUTE_POINTS} />'), 'ワールドへ距離標が配置されていません')
+assert.ok(worldSource.includes('point.distanceMeters % 100 === 0'), '距離標の100m配置条件がありません')
 
 const centerlineSteps = ROAD_CENTERLINE_POINTS.slice(1).map((point, index) => point.distanceMeters - ROAD_CENTERLINE_POINTS[index].distanceMeters)
 assert.ok(centerlineSteps.every((step) => step > 0 && step <= 10.001), '道路中心線の間隔が正しくありません')
@@ -127,4 +138,4 @@ assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミ
 assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 
-console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
+console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
