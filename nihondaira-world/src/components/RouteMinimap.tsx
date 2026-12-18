@@ -70,12 +70,17 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   })
 
   return (
-    <Html fullscreen pointerEvents="none" zIndexRange={[100, 0]}>
+    <Html
+      fullscreen
+      pointerEvents="none"
+      calculatePosition={(_element, _camera, size) => [size.width / 2, size.height / 2]}
+      zIndexRange={[2147483647, 2147483647]}
+    >
       <aside
         aria-label="日本平パークウェイのミニマップ"
         style={{
           position: 'absolute',
-          top: 'max(12px, env(safe-area-inset-top))',
+          top: 'max(64px, calc(env(safe-area-inset-top) + 52px))',
           right: 'max(12px, env(safe-area-inset-right))',
           width: 'min(42vw, 176px)',
           boxSizing: 'border-box',
