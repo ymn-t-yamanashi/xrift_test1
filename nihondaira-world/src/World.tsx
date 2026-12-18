@@ -1009,14 +1009,15 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const SPAWN_DISTANCE_METERS = 5
+
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
-  const spawnFrame = useMemo(() => getRouteFrame(ROAD_CENTERLINE_POINTS, 1), [])
-  const spawnPoint = ROUTE_POINTS[0]
+  const spawnFrame = useMemo(() => getRouteFrame(ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
-    spawnPoint.x - Math.sin(spawnFrame.heading) * 8,
-    spawnPoint.y + 0.9,
-    spawnPoint.z - Math.cos(spawnFrame.heading) * 8,
+    spawnFrame.point.x,
+    spawnFrame.point.y + 0.9,
+    spawnFrame.point.z,
   ]
   const spawnYaw = spawnFrame.heading * 180 / Math.PI + 180
 

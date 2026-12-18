@@ -76,8 +76,8 @@ const worldSource = fs.readFileSync("src/World.tsx", "utf8");
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
 }
-if (!worldSource.includes("<SpawnPoint yaw={spawnYaw} />") || !worldSource.includes("spawnPoint.x - Math.sin(spawnFrame.heading) * 8")) {
-  throw new Error("静岡側の開始視線が不正です");
+if (!worldSource.includes("const SPAWN_DISTANCE_METERS = 5") || !worldSource.includes("getRouteFrame(ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
+  throw new Error("静岡側の道路上の開始位置が不正です");
 }
 if (!worldSource.includes("<Skybox radius={4000} />")) {
   throw new Error("空の表示範囲が不正です");
