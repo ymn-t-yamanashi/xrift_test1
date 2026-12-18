@@ -129,6 +129,7 @@ console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.l
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
+node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!

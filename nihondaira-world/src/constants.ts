@@ -1,6 +1,7 @@
 export const WORLD_CONFIG = {
   terrainMargin: 120,
-  terrainCellSize: 28,
+  terrainCellSize: 5,
+  terrainRoadCutMargin: 1,
   worldUnitsPerMeter: 1,
   roadWidth: 9.2,
 } as const

@@ -184,7 +184,10 @@ const getTerrainHeight = (x: number, z: number, points: readonly RouteWorldPoint
   const falloff = Math.min(roadEdgeDistance * 0.025, 14)
   const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
     * Math.min(roadEdgeDistance / 8, 1)
-  return nearestHeight - 0.08 - falloff + rolling
+  return {
+    height: nearestHeight - 0.08 - falloff + rolling,
+    distanceToRoad: nearestDistance,
+  }
 }
 
 const createTerrainGeometry = (
@@ -198,15 +201,60 @@ const createTerrainGeometry = (
   const cellsZ = Math.max(1, Math.ceil(depth / WORLD_CONFIG.terrainCellSize))
   const vertices: number[] = []
   const indices: number[] = []
+  const roadDistances: number[] = []
+  const clippedEdgeVertices = new Map<string, number>()
   const halfWidth = width / 2
   const halfDepth = depth / 2
+  const roadCutDistance = WORLD_CONFIG.roadWidth / 2 + WORLD_CONFIG.terrainRoadCutMargin
 
   for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
       const x = (xIndex / cellsX) * width - halfWidth + centerX
       const z = (zIndex / cellsZ) * depth - halfDepth + centerZ
-      const y = getTerrainHeight(x, z, points)
-      vertices.push(x, y, z)
+      const terrainSample = getTerrainHeight(x, z, points)
+      vertices.push(x, terrainSample.height, z)
+      roadDistances.push(terrainSample.distanceToRoad)
+    }
+  }
+
+  const getClippedEdgeVertex = (firstIndex: number, secondIndex: number) => {
+    const lowIndex = Math.min(firstIndex, secondIndex)
+    const highIndex = Math.max(firstIndex, secondIndex)
+    const key = `${lowIndex}:${highIndex}`
+    const existingIndex = clippedEdgeVertices.get(key)
+    if (existingIndex !== undefined) return existingIndex
+
+    const lowOffset = lowIndex * 3
+    const highOffset = highIndex * 3
+    const fraction = (roadCutDistance - roadDistances[lowIndex])
+      / (roadDistances[highIndex] - roadDistances[lowIndex])
+    const clippedIndex = vertices.length / 3
+    for (let axis = 0; axis < 3; axis += 1) {
+      vertices.push(vertices[lowOffset + axis] + (vertices[highOffset + axis] - vertices[lowOffset + axis]) * fraction)
+    }
+    clippedEdgeVertices.set(key, clippedIndex)
+    return clippedIndex
+  }
+
+  const appendTerrainTriangle = (triangle: [number, number, number]) => {
+    const clippedPolygon: number[] = []
+    for (let index = 0; index < triangle.length; index += 1) {
+      const current = triangle[index]
+      const next = triangle[(index + 1) % triangle.length]
+      const currentInside = roadDistances[current] >= roadCutDistance
+      const nextInside = roadDistances[next] >= roadCutDistance
+
+      if (currentInside && nextInside) {
+        clippedPolygon.push(next)
+      } else if (currentInside) {
+        clippedPolygon.push(getClippedEdgeVertex(current, next))
+      } else if (nextInside) {
+        clippedPolygon.push(getClippedEdgeVertex(current, next), next)
+      }
+    }
+
+    for (let index = 1; index < clippedPolygon.length - 1; index += 1) {
+      indices.push(clippedPolygon[0], clippedPolygon[index], clippedPolygon[index + 1])
     }
   }
 
@@ -214,9 +262,42 @@ const createTerrainGeometry = (
     for (let xIndex = 0; xIndex < cellsX; xIndex += 1) {
       const current = zIndex * (cellsX + 1) + xIndex
       const nextRow = current + cellsX + 1
-      indices.push(current, nextRow, current + 1, current + 1, nextRow, nextRow + 1)
+      appendTerrainTriangle([current, nextRow, current + 1])
+      appendTerrainTriangle([current + 1, nextRow, nextRow + 1])
     }
   }
+
+  const appendRoadShoulder = (side: number) => {
+    const firstIndex = vertices.length / 3
+    points.forEach((point, index) => {
+      const normal = getNormal(points, index)
+      const innerOffset = WORLD_CONFIG.roadWidth / 2 - 0.15
+      const outerOffset = roadCutDistance
+      const innerX = point.x + normal.x * innerOffset * side
+      const innerZ = point.z + normal.z * innerOffset * side
+      const outerX = point.x + normal.x * outerOffset * side
+      const outerZ = point.z + normal.z * outerOffset * side
+      const outerTerrain = getTerrainHeight(outerX, outerZ, points)
+
+      vertices.push(innerX, point.y - 0.01, innerZ, outerX, outerTerrain.height + 0.01, outerZ)
+    })
+
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const currentInner = firstIndex + index * 2
+      const currentOuter = currentInner + 1
+      const nextInner = currentInner + 2
+      const nextOuter = currentInner + 3
+
+      if (side > 0) {
+        indices.push(currentInner, currentOuter, nextInner, currentOuter, nextOuter, nextInner)
+      } else {
+        indices.push(currentInner, nextInner, currentOuter, currentOuter, nextInner, nextOuter)
+      }
+    }
+  }
+
+  appendRoadShoulder(1)
+  appendRoadShoulder(-1)
 
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
