@@ -807,9 +807,11 @@ export const ROUTE_DESCRIPTION =
   '大学通過後の動物園ゲートから日本平山頂駐車場入口まで、実寸約7.0kmの暫定線形'
 
 export const TUNNEL = {
-  name: '日本平隊道',
-  fromMeters: 5683.35,
-  toMeters: 5721.75,
+  name: '日本平隧道',
+  officialLengthMeters: 75,
+  centerMeters: 5702.55,
+  fromMeters: 5665.05,
+  toMeters: 5740.05,
 } as const
 
 export const HISTORIC_TOLL_SITES = [

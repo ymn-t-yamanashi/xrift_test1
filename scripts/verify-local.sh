@@ -29,6 +29,10 @@ const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
+const tunnelBlock = routeSource.match(/export const TUNNEL = \{([\s\S]*?)\} as const/)?.[1] ?? "";
+const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
+const tunnelTo = Number(tunnelBlock.match(/toMeters: ([\d.]+)/)?.[1]);
+const tunnelOfficialLength = Number(tunnelBlock.match(/officialLengthMeters: ([\d.]+)/)?.[1]);
 const anchors = [...anchorBlock.matchAll(/\{ distanceMeters: ([\d.]+), latitude: [^,]+, longitude: [^,]+, x: ([^,]+), y: ([^,]+), z: ([^,]+),/g)].map((match) => ({
   distance: Number(match[1]),
   x: Number(match[2]),
@@ -50,6 +54,8 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 const expectedRegularAnchors = Array.from({ length: Math.floor(routeLength / 100) + 1 }, (_, index) => index * 100);
 const regularAnchorDistances = anchors.filter((point) => point.distance < routeLength);
 assert(Number.isFinite(routeLength), "暫定ルート全長が見つかりません");
+assert(Number.isFinite(tunnelFrom) && Number.isFinite(tunnelTo) && Math.abs(tunnelTo - tunnelFrom - tunnelOfficialLength) < 0.001 && tunnelOfficialLength === 75,
+  `日本平隧道の公式延長75mが反映されていません: ${tunnelFrom}〜${tunnelTo}m`);
 assert(anchors.length === expectedRegularAnchors.length + 1 && anchors.at(-1)?.distance === routeLength,
   `距離アンカー数または終点が不正です: ${anchors.length}点`);
 assert(regularAnchorDistances.length === expectedRegularAnchors.length && regularAnchorDistances.every((point, index) => point.distance === expectedRegularAnchors[index]),
@@ -125,7 +131,7 @@ if (!minimapSource.includes("aria-label=\"現在位置とキロポスト\"") || 
 for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "２輪スリップ", "料金所跡最終コーナー"]) {
   if (!routeProgressSource.includes(nickname)) throw new Error(`通称表示がありません: ${nickname}`);
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 道幅9.2m / トンネル / 旧料金所跡2点 / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 道幅9.2m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
