@@ -82,13 +82,13 @@ export const createBarkTexture = () => createTexture(128, 256, (context, width, 
 })
 
 export const createFoliageTexture = () => createTexture(256, 256, (context, width, height) => {
-  context.fillStyle = '#285532'
+  context.fillStyle = '#355c39'
   context.fillRect(0, 0, width, height)
 
   for (let index = 0; index < 260; index += 1) {
-    const green = 60 + Math.floor(sample(index + 163) * 72)
-    const alpha = 0.18 + sample(index + 171) * 0.28
-    const radius = 2 + sample(index + 179) * 7
+    const green = 66 + Math.floor(sample(index + 163) * 68)
+    const alpha = 0.16 + sample(index + 171) * 0.3
+    const radius = 1.5 + sample(index + 179) * 5.5
     context.fillStyle = `rgba(${28 + Math.floor(green * 0.35)}, ${green}, ${35 + Math.floor(green * 0.28)}, ${alpha})`
     context.beginPath()
     context.arc(sample(index + 187) * width, sample(index + 195) * height, radius, 0, Math.PI * 2)

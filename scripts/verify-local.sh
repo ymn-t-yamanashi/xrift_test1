@@ -31,6 +31,7 @@ const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
 const spawnDistance = Number(routeSource.match(/export const SPAWN_DISTANCE_METERS = ([\d.]+)/)?.[1]);
 const forestSpacing = Number(constantsSource.match(/forestSpacingMeters: ([\d.]+)/)?.[1]);
+const shrubSpacing = Number(constantsSource.match(/shrubSpacingMeters: ([\d.]+)/)?.[1]);
 const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
 const widthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
   .map((match) => ({ distance: Number(match[1]), width: Number(match[2]) }));
@@ -107,7 +108,7 @@ if (!worldSource.includes(uvAttribute)) {
 if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("species: variation(")) {
+if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("const createConiferCanopyGeometry") || !worldSource.includes("const createBroadleafCanopyGeometry") || !worldSource.includes("mergeGeometries(layers)") || !worldSource.includes("mergeGeometries(lobes)") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 20 || shrubSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("WORLD_CONFIG.shrubSpacingMeters") || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
@@ -152,10 +153,11 @@ for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん
 if (routeProgressSource.includes("name: '２輪スリップ'")) {
   throw new Error("位置資料が矛盾する２輪スリップがミニマップへ表示されています");
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 植生${forestSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m間隔・低木${shrubSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
+node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &

@@ -1,12 +1,14 @@
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, ROAD_WIDTH_PROFILE, WORLD_CONFIG } from './constants'
+import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
@@ -174,6 +176,41 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
     }
   })
 
+const createConiferCanopyGeometry = () => {
+  const layers = [
+    { radius: 1.05, height: 1.9, centerY: 1.2 },
+    { radius: 0.84, height: 1.85, centerY: 2.05 },
+    { radius: 0.62, height: 1.75, centerY: 2.85 },
+  ].map(({ radius, height, centerY }) => {
+    const geometry = new ConeGeometry(radius, height, 9, 1)
+    geometry.translate(0, centerY, 0)
+    return geometry
+  })
+  const geometry = mergeGeometries(layers)
+  layers.forEach((layer) => layer.dispose())
+  if (!geometry) throw new Error('針葉樹の樹冠ジオメトリを結合できません')
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const createBroadleafCanopyGeometry = () => {
+  const lobes = [
+    { position: [0, 2.5, 0] as const, scale: [1, 0.92, 1] as const },
+    { position: [-0.68, 2.25, 0.08] as const, scale: [0.76, 0.78, 0.8] as const },
+    { position: [0.66, 2.28, -0.12] as const, scale: [0.78, 0.8, 0.78] as const },
+  ].map(({ position, scale }) => {
+    const geometry = new IcosahedronGeometry(1, 0)
+    geometry.scale(scale[0], scale[1], scale[2])
+    geometry.translate(position[0], position[1], position[2])
+    return geometry
+  })
+  const geometry = mergeGeometries(lobes)
+  lobes.forEach((lobe) => lobe.dispose())
+  if (!geometry) throw new Error('広葉樹の樹冠ジオメトリを結合できません')
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const uvs: number[] = []
@@ -297,29 +334,13 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   return geometry
 }
 
-const getTerrainHeight = (x: number, z: number, points: readonly RoadPoint[]) => {
-  let nearestDistance = Number.POSITIVE_INFINITY
-  let nearestHeight = points[0].y
-  let nearestDistanceMeters = points[0].distanceMeters
-
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const start = points[index]
-    const end = points[index + 1]
-    const dx = end.x - start.x
-    const dz = end.z - start.z
-    const lengthSquared = dx * dx + dz * dz
-    const fraction = lengthSquared === 0
-      ? 0
-      : Math.min(1, Math.max(0, ((x - start.x) * dx + (z - start.z) * dz) / lengthSquared))
-    const nearestX = start.x + dx * fraction
-    const nearestZ = start.z + dz * fraction
-    const distance = Math.hypot(x - nearestX, z - nearestZ)
-    if (distance < nearestDistance) {
-      nearestDistance = distance
-      nearestHeight = start.y + (end.y - start.y) * fraction
-      nearestDistanceMeters = start.distanceMeters + (end.distanceMeters - start.distanceMeters) * fraction
-    }
-  }
+const getTerrainHeight = (
+  x: number,
+  z: number,
+  points: readonly RoadPoint[],
+  routeSegmentIndex: ReturnType<typeof createRouteSegmentIndex>,
+) => {
+  const { nearestDistance, nearestHeight, nearestDistanceMeters } = getNearestRouteProjection(x, z, points, routeSegmentIndex)
 
   const roadEdgeDistance = Math.max(0, nearestDistance - getRoadWidthAtDistance(nearestDistanceMeters) / 2)
   const falloff = Math.min(roadEdgeDistance * 0.025, 14)
@@ -339,6 +360,7 @@ const createTerrainGeometry = (
   centerZ: number,
   points: readonly RoadPoint[],
 ) => {
+  const routeSegmentIndex = createRouteSegmentIndex(points)
   const cellsX = Math.max(1, Math.ceil(width / WORLD_CONFIG.terrainCellSize))
   const cellsZ = Math.max(1, Math.ceil(depth / WORLD_CONFIG.terrainCellSize))
   const vertices: number[] = []
@@ -353,7 +375,7 @@ const createTerrainGeometry = (
     for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
       const x = (xIndex / cellsX) * width - halfWidth + centerX
       const z = (zIndex / cellsZ) * depth - halfDepth + centerZ
-      const terrainSample = getTerrainHeight(x, z, points)
+      const terrainSample = getTerrainHeight(x, z, points, routeSegmentIndex)
       vertices.push(x, terrainSample.height, z)
       roadDistances.push(terrainSample.distanceToRoad)
       roadCutDistances.push(getRoadWidthAtDistance(terrainSample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin)
@@ -422,7 +444,7 @@ const createTerrainGeometry = (
       const innerZ = point.z + normal.z * innerOffset * side
       const outerX = point.x + normal.x * outerOffset * side
       const outerZ = point.z + normal.z * outerOffset * side
-      const outerTerrain = getTerrainHeight(outerX, outerZ, points)
+      const outerTerrain = getTerrainHeight(outerX, outerZ, points, routeSegmentIndex)
 
       vertices.push(innerX, point.y - 0.01, innerZ, outerX, outerTerrain.height + 0.01, outerZ)
     })
@@ -1027,6 +1049,7 @@ const DistantLandscape = () => (
 
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
+    const routeSegmentIndex = createRouteSegmentIndex(points)
     const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf' }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
@@ -1053,7 +1076,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const lateral = 12 + row * 14 + variation(point.distanceMeters, side, row, 2) * 10
           const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
-          const ground = getTerrainHeight(x, z, points)
+          const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scale = 1.8 + variation(point.distanceMeters, side, row, 3) * 1.4
           trees.push({
             position: [x, ground.height, z],
@@ -1062,12 +1085,13 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           })
         }
 
+        if (point.distanceMeters % WORLD_CONFIG.shrubSpacingMeters !== 0) continue
         for (const shrubIndex of [0, 1, 2]) {
           const longitudinal = (shrubIndex - 1) * 4 + (variation(point.distanceMeters, side, shrubIndex, 5) - 0.5) * 3
           const lateral = 7 + shrubIndex * 1.6 + variation(point.distanceMeters, side, shrubIndex, 6) * 1.2
           const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
-          const ground = getTerrainHeight(x, z, points)
+          const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
           shrubs.push({
             position: [x, ground.height - 0.2, z],
@@ -1082,8 +1106,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
   const trunkGeometry = useMemo(() => new CylinderGeometry(0.08, 0.16, 1.6, 7), [])
-  const canopyGeometry = useMemo(() => new ConeGeometry(1.05, 2.5, 7), [])
-  const broadleafGeometry = useMemo(() => new IcosahedronGeometry(1, 2), [])
+  const canopyGeometry = useMemo(createConiferCanopyGeometry, [])
+  const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
   const foliageMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
@@ -1107,14 +1131,14 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         new Vector3(scale, scale, scale),
       ),
       coniferCanopy: broadleaf ? null : new Matrix4().compose(
-        worldPosition.clone().add(new Vector3(0, 1.9 * scale, 0)),
+        worldPosition,
         rotation,
         new Vector3(scale, scale, scale),
       ),
       broadleafCanopy: broadleaf ? new Matrix4().compose(
-        worldPosition.clone().add(new Vector3(0, 2.6 * scale, 0)),
+        worldPosition,
         rotation,
-        new Vector3(1.3 * scale, 1.05 * scale, 1.3 * scale),
+        new Vector3(scale, scale, scale),
       ) : null,
     }
   }), [forestPlacements])
@@ -1151,10 +1175,10 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
 
   return (
     <>
-      <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, forestPlacements.trees.length]} castShadow />
-      <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, foliageMaterial, coniferCount]} castShadow />
-      <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, foliageMaterial, broadleafCount]} castShadow />
-      <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow />
+      <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, forestPlacements.trees.length]} castShadow receiveShadow />
+      <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, foliageMaterial, coniferCount]} castShadow receiveShadow />
+      <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, foliageMaterial, broadleafCount]} castShadow receiveShadow />
+      <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow receiveShadow />
     </>
   )
 }
