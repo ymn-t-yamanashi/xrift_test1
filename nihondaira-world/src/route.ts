@@ -809,9 +809,9 @@ export const ROUTE_DESCRIPTION =
 export const TUNNEL = {
   name: '日本平隧道',
   officialLengthMeters: 75,
-  centerMeters: 5702.55,
-  fromMeters: 5665.05,
-  toMeters: 5740.05,
+  centerMeters: 5709.2,
+  fromMeters: 5671.7,
+  toMeters: 5746.7,
 } as const
 
 export const HISTORIC_TOLL_SITES = [
