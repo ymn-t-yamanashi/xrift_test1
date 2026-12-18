@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
+import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
@@ -754,6 +754,56 @@ const ObservedPavementNumber = ({ points, marking }: { points: readonly RoadPoin
   )
 }
 
+const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
+  const marking = OBSERVED_PAVEMENT_DIAGONAL_STRIPES
+  const positionAt = (distanceMeters: number, lateralOffsetMeters: number): [number, number, number] => {
+    const frame = getRouteFrame(points, distanceMeters)
+    return [
+      frame.point.x + frame.normal.x * lateralOffsetMeters,
+      frame.point.y + 0.045,
+      frame.point.z + frame.normal.z * lateralOffsetMeters,
+    ]
+  }
+  const vertices: number[] = []
+  const indices: number[] = []
+  const laneWidthMeters = getRoadWidthAtDistance(marking.centerDistanceMeters) / 2
+  const firstDistanceMeters = marking.centerDistanceMeters - ((marking.count - 1) * marking.spacingMeters) / 2
+
+  for (let index = 0; index < marking.count; index += 1) {
+    const distanceMeters = firstDistanceMeters + index * marking.spacingMeters
+    const innerDistanceMeters = distanceMeters - marking.side * marking.diagonalOffsetMeters / 2
+    const outerDistanceMeters = distanceMeters + marking.side * marking.diagonalOffsetMeters / 2
+    const halfStripeWidthMeters = marking.stripeWidthMeters / 2
+    const lateralOffsetMeters = marking.side * laneWidthMeters
+    const stripeVertices = [
+      ...positionAt(innerDistanceMeters - halfStripeWidthMeters, 0),
+      ...positionAt(outerDistanceMeters - halfStripeWidthMeters, lateralOffsetMeters),
+      ...positionAt(innerDistanceMeters + halfStripeWidthMeters, 0),
+      ...positionAt(outerDistanceMeters + halfStripeWidthMeters, lateralOffsetMeters),
+    ]
+    const baseVertex = vertices.length / 3
+    vertices.push(...stripeVertices)
+    indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedPavementDiagonalStripes = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createPavementDiagonalStripeGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial color={OBSERVED_PAVEMENT_DIAGONAL_STRIPES.color} transparent opacity={0.88} depthWrite={false} toneMapped={false} side={DoubleSide} />
+    </mesh>
+  )
+}
+
 const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const wallData = useMemo(() => {
     const instances: BoxInstance[] = []
@@ -918,6 +968,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       </RigidBody>
       <RoadMarkings points={points} />
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
+      <ObservedPavementDiagonalStripes points={points} />
       <Guardrails points={points} />
       <RetainingWall points={points} />
       <RoadsideMarkers points={points} />

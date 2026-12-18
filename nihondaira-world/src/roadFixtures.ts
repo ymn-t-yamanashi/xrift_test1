@@ -43,6 +43,17 @@ export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
   },
 ] as const
 
+// 3.5km付近Street Viewの赤い斜線状路面表示。枚数・間隔・太さは画像からの概算。
+export const OBSERVED_PAVEMENT_DIAGONAL_STRIPES = {
+  centerDistanceMeters: 3500,
+  count: 3,
+  spacingMeters: 6,
+  side: 1,
+  stripeWidthMeters: 0.55,
+  diagonalOffsetMeters: 1.2,
+  color: '#c97d7c',
+} as const
+
 export const hasObservedRetainingWall = (distanceMeters: number, side: number) =>
   side === OBSERVED_CURVE_FIXTURE.side
   && distanceMeters >= OBSERVED_CURVE_FIXTURE.fromDistanceMeters
