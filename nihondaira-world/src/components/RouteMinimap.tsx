@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Group, Vector3 } from 'three'
-import { ROUTE_POINTS } from '../route'
+import { ROAD_CENTERLINE_POINTS, ROUTE_POINTS } from '../route'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
@@ -30,6 +30,44 @@ const MAP_SCALE = Math.min(
 const MAP_OFFSET_X = (VIEW_WIDTH - (ROUTE_BOUNDS.maxX - ROUTE_BOUNDS.minX) * MAP_SCALE) / 2
 const MAP_OFFSET_Y = (VIEW_HEIGHT - (ROUTE_BOUNDS.maxZ - ROUTE_BOUNDS.minZ) * MAP_SCALE) / 2
 
+const ROUTE_NICKNAMES = [
+  { fromMeters: 0, toMeters: 200, name: 'アンデス直線' },
+  { fromMeters: 200, toMeters: 400, name: 'S字' },
+  { fromMeters: 400, toMeters: 500, name: '小おでん' },
+  { fromMeters: 500, toMeters: 700, name: 'おでん屋コーナー' },
+  { fromMeters: 700, toMeters: 900, name: 'Z2コーナー' },
+  { fromMeters: 900, toMeters: 1100, name: 'ヘアピン' },
+  { fromMeters: 1100, toMeters: 1400, name: '２輪スリップ' },
+  { fromMeters: 2000, toMeters: 2301, name: '料金所跡最終コーナー' },
+] as const
+
+const getRouteDistance = (x: number, z: number) => {
+  let nearestDistanceSquared = Number.POSITIVE_INFINITY
+  let routeDistance = 0
+
+  for (let index = 0; index < ROAD_CENTERLINE_POINTS.length - 1; index += 1) {
+    const startPoint = ROAD_CENTERLINE_POINTS[index]
+    const endPoint = ROAD_CENTERLINE_POINTS[index + 1]
+    const dx = endPoint.x - startPoint.x
+    const dz = endPoint.z - startPoint.z
+    const lengthSquared = dx * dx + dz * dz
+    const fraction = lengthSquared === 0
+      ? 0
+      : Math.min(1, Math.max(0, ((x - startPoint.x) * dx + (z - startPoint.z) * dz) / lengthSquared))
+    const nearestX = startPoint.x + dx * fraction
+    const nearestZ = startPoint.z + dz * fraction
+    const distanceSquared = (x - nearestX) ** 2 + (z - nearestZ) ** 2
+
+    if (distanceSquared < nearestDistanceSquared) {
+      nearestDistanceSquared = distanceSquared
+      routeDistance = startPoint.distanceMeters
+        + (endPoint.distanceMeters - startPoint.distanceMeters) * fraction
+    }
+  }
+
+  return routeDistance
+}
+
 const toMapPosition = (x: number, z: number) => {
   const mapX = Math.min(ROUTE_BOUNDS.maxX, Math.max(ROUTE_BOUNDS.minX, x))
   const mapZ = Math.min(ROUTE_BOUNDS.maxZ, Math.max(ROUTE_BOUNDS.minZ, z))
@@ -43,6 +81,8 @@ const toMapPosition = (x: number, z: number) => {
 export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const camera = useThree((state) => state.camera)
   const markerRef = useRef<SVGCircleElement>(null)
+  const nicknameRef = useRef<HTMLSpanElement>(null)
+  const distanceRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const routePolyline = useMemo(
     () => ROUTE_POINTS.map((point) => {
@@ -67,6 +107,18 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     const mapPoint = toMapPosition(playerPosition.x, playerPosition.z)
     marker.setAttribute('cx', mapPoint.x.toFixed(2))
     marker.setAttribute('cy', mapPoint.y.toFixed(2))
+
+    const distanceMeters = getRouteDistance(playerPosition.x, playerPosition.z)
+    const kilometerPostMeters = Math.round(distanceMeters / 100) * 100
+    const kilometerPost = `${(kilometerPostMeters / 1000).toFixed(1)}km`
+    const nickname = ROUTE_NICKNAMES.find(({ fromMeters, toMeters }) =>
+      distanceMeters >= fromMeters && distanceMeters < toMeters,
+    )?.name ?? '通称未確認'
+
+    const nicknameLabel = nicknameRef.current
+    if (nicknameLabel && nicknameLabel.textContent !== nickname) nicknameLabel.textContent = nickname
+    const distanceLabel = distanceRef.current
+    if (distanceLabel && distanceLabel.textContent !== kilometerPost) distanceLabel.textContent = kilometerPost
   })
 
   return (
@@ -133,6 +185,26 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           <circle cx={end.x} cy={end.y} r="3.5" fill="#326ca8" stroke="#fff" strokeWidth="1.5" />
           <circle ref={markerRef} cx={start.x} cy={start.y} r="5" fill="#dc3545" stroke="#fff" strokeWidth="2" />
         </svg>
+        <div
+          aria-label="現在位置とキロポスト"
+          style={{
+            display: 'grid',
+            gap: '4px',
+            padding: '7px 2px 2px',
+            fontSize: '11px',
+            lineHeight: 1.3,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+            <span>区間通称</span>
+            <strong ref={nicknameRef} style={{ textAlign: 'right' }}>通称未確認</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+            <span>起点から</span>
+            <strong><span ref={distanceRef}>0.0km</span>（暫定）</strong>
+          </div>
+          <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。実標識番号ではありません。</small>
+        </div>
         <footer
           style={{
             display: 'grid',

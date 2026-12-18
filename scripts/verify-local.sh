@@ -94,7 +94,17 @@ if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
 if (!worldSource.includes("nearestDistance - WORLD_CONFIG.roadWidth / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
   throw new Error("道路脇地形と路面の段差調整がありません");
 }
-console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 道幅9.2m / 徒歩導線 / 架空看板なし / 道路脇歩行段差 / 道路・木テクスチャ / 下草・誘導標・電柱 / 車両コードなし`);
+const minimapSource = fs.readFileSync("src/components/RouteMinimap.tsx", "utf8");
+if (!minimapSource.includes("const getRouteDistance") || !minimapSource.includes("distanceMeters") || !minimapSource.includes("Math.round(distanceMeters / 100) * 100")) {
+  throw new Error("ミニマップの100m単位の起点距離計算がありません");
+}
+if (!minimapSource.includes("aria-label=\"現在位置とキロポスト\"") || !minimapSource.includes("通称位置は模式図からの推定") || !minimapSource.includes("通称未確認")) {
+  throw new Error("ミニマップ下の通称・距離表示または暫定表示の説明がありません");
+}
+for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "２輪スリップ", "料金所跡最終コーナー"]) {
+  if (!minimapSource.includes(nickname)) throw new Error(`通称表示がありません: ${nickname}`);
+}
+console.log(`ルート・導線・質感不変条件確認: アンカー24点 / 100m間隔 / 中心線116点 / 20m間隔 / 実長${centerlineLength.toFixed(1)}m / 1mスケール / 道幅9.2m / ミニマップ通称・距離 / 徒歩導線 / 架空看板なし / 道路脇歩行段差 / 道路・木テクスチャ / 下草・誘導標・電柱 / 車両コードなし`);
 '
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
