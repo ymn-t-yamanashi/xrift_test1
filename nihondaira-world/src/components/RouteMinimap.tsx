@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Group, Vector3 } from 'three'
-import { ROAD_CENTERLINE_POINTS, ROUTE_POINTS } from '../route'
+import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, TUNNEL } from '../route'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
@@ -13,7 +13,7 @@ const VIEW_WIDTH = 200
 const VIEW_HEIGHT = 150
 const VIEW_PADDING = 12
 
-const ROUTE_BOUNDS = ROUTE_POINTS.reduce(
+const ROUTE_BOUNDS = ROAD_CENTERLINE_POINTS.reduce(
   (bounds, point) => ({
     minX: Math.min(bounds.minX, point.x),
     maxX: Math.max(bounds.maxX, point.x),
@@ -31,15 +31,29 @@ const MAP_OFFSET_X = (VIEW_WIDTH - (ROUTE_BOUNDS.maxX - ROUTE_BOUNDS.minX) * MAP
 const MAP_OFFSET_Y = (VIEW_HEIGHT - (ROUTE_BOUNDS.maxZ - ROUTE_BOUNDS.minZ) * MAP_SCALE) / 2
 
 const ROUTE_NICKNAMES = [
-  { fromMeters: 0, toMeters: 200, name: 'アンデス直線' },
-  { fromMeters: 200, toMeters: 400, name: 'S字' },
-  { fromMeters: 400, toMeters: 500, name: '小おでん' },
-  { fromMeters: 500, toMeters: 700, name: 'おでん屋コーナー' },
-  { fromMeters: 700, toMeters: 900, name: 'Z2コーナー' },
-  { fromMeters: 900, toMeters: 1100, name: 'ヘアピン' },
-  { fromMeters: 1100, toMeters: 1400, name: '２輪スリップ' },
-  { fromMeters: 2000, toMeters: 2301, name: '料金所跡最終コーナー' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 200, name: 'アンデス直線' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 200, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 400, name: 'S字' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 400, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 500, name: '小おでん' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 500, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 700, name: 'おでん屋コーナー' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 700, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 900, name: 'Z2コーナー' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 900, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, name: 'ヘアピン' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1400, name: '２輪スリップ' },
+  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2000, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2301, name: '料金所跡最終コーナー' },
 ] as const
+
+const getRoutePointAtDistance = (distanceMeters: number) => {
+  const index = ROAD_CENTERLINE_POINTS.findIndex((point, pointIndex) => pointIndex < ROAD_CENTERLINE_POINTS.length - 1
+    && point.distanceMeters <= distanceMeters
+    && ROAD_CENTERLINE_POINTS[pointIndex + 1].distanceMeters >= distanceMeters)
+  const boundedIndex = index < 0 ? ROAD_CENTERLINE_POINTS.length - 2 : index
+  const start = ROAD_CENTERLINE_POINTS[boundedIndex]
+  const end = ROAD_CENTERLINE_POINTS[boundedIndex + 1]
+  const fraction = (distanceMeters - start.distanceMeters) / (end.distanceMeters - start.distanceMeters)
+  return {
+    x: start.x + (end.x - start.x) * fraction,
+    z: start.z + (end.z - start.z) * fraction,
+  }
+}
 
 const getRouteDistance = (x: number, z: number) => {
   let nearestDistanceSquared = Number.POSITIVE_INFINITY
@@ -85,7 +99,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const distanceRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const routePolyline = useMemo(
-    () => ROUTE_POINTS.map((point) => {
+    () => ROAD_CENTERLINE_POINTS.map((point) => {
       const mapPoint = toMapPosition(point.x, point.z)
       return `${mapPoint.x.toFixed(2)},${mapPoint.y.toFixed(2)}`
     }).join(' '),
@@ -94,6 +108,10 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const start = toMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
   const endPoint = ROUTE_POINTS[ROUTE_POINTS.length - 1]
   const end = toMapPosition(endPoint.x, endPoint.z)
+  const tunnelStartWorld = getRoutePointAtDistance(TUNNEL.fromMeters)
+  const tunnelEndWorld = getRoutePointAtDistance(TUNNEL.toMeters)
+  const tunnelStart = toMapPosition(tunnelStartWorld.x, tunnelStartWorld.z)
+  const tunnelEnd = toMapPosition(tunnelEndWorld.x, tunnelEndWorld.z)
 
   useFrame(() => {
     const worldRoot = worldRootRef.current
@@ -183,6 +201,15 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           />
           <circle cx={start.x} cy={start.y} r="3.5" fill="#267a55" stroke="#fff" strokeWidth="1.5" />
           <circle cx={end.x} cy={end.y} r="3.5" fill="#326ca8" stroke="#fff" strokeWidth="1.5" />
+          <line x1={tunnelStart.x} y1={tunnelStart.y} x2={tunnelEnd.x} y2={tunnelEnd.y} stroke="#c17b28" strokeWidth="5" strokeLinecap="round" />
+          {HISTORIC_TOLL_SITES.map((site) => {
+            const marker = toMapPosition(site.x, site.z)
+            return (
+              <circle key={`toll-site-${site.id}`} cx={marker.x} cy={marker.y} r="3.5" fill="#d47b23" stroke="#fff" strokeWidth="1.5">
+                <title>{site.name}の旧料金所跡{site.status === 'approximate' ? '（位置推定）' : ''}</title>
+              </circle>
+            )
+          })}
           <circle ref={markerRef} cx={start.x} cy={start.y} r="5" fill="#dc3545" stroke="#fff" strokeWidth="2" />
         </svg>
         <div
