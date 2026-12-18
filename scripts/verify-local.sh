@@ -141,7 +141,7 @@ if (failedVegetationChecks.length > 0) {
   throw new Error(`実景レビューの植生・視線誘導標チェックに失敗しました: ${failedVegetationChecks.join(", ")}`);
 }
 const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
-const outerGuardrailEdge = 7 / 2 + 0.35 + 0.06;
+const outerGuardrailEdge = 7 / 2 + 0.35 + 0.0023;
 if (nearestRoadsideCanopy <= outerGuardrailEdge) {
   throw new Error("道路側の樹冠がガードレール内へ入り込む可能性があります");
 }
@@ -168,7 +168,7 @@ const failedObservedFixtureChecks = observedFixtureChecks.filter(([, passed]) =>
 if (failedObservedFixtureChecks.length > 0) {
   throw new Error(`Street Viewアセットの検証に失敗しました: ${failedObservedFixtureChecks.join(", ")}`)
 }
-if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
+if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("const getGuardrailSampleIndices") || !worldSource.includes("GUARDRAIL_BEAM_SAMPLE_SPACING_METERS") || !worldSource.includes("getMiterNormal(points, pointIndex)") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) >= 0.08") || !worldSource.includes("position={[segment.midpoint.x, segment.midpoint.y, segment.midpoint.z]}")) {
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
 }
 const textureSource = fs.readFileSync("src/textures.ts", "utf8");

@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
+import { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -61,6 +61,26 @@ const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
   const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
   const dot = ((point.x - previous.x) * (next.x - point.x) + (point.z - previous.z) * (next.z - point.z)) / (incomingLength * outgoingLength)
   return Math.acos(Math.min(1, Math.max(-1, dot)))
+}
+
+const getGuardrailSampleIndices = (points: readonly RoadPoint[], side: number) => points.flatMap((point, index) => {
+  const isEndpoint = index === 0 || index === points.length - 1
+  const isBeamSampleStation = point.distanceMeters % GUARDRAIL_BEAM_SAMPLE_SPACING_METERS === 0
+  const isSharpTurn = getTurnAngle(points, index) >= 0.08
+  const wallBefore = hasObservedRetainingWall(point.distanceMeters - 0.5, side)
+  const wallAfter = hasObservedRetainingWall(point.distanceMeters + 0.5, side)
+  return isEndpoint || isBeamSampleStation || isSharpTurn || wallBefore !== wallAfter ? [index] : []
+})
+
+const getGuardrailCenter = (points: readonly RoadPoint[], pointIndex: number, side: number) => {
+  const point = points[pointIndex]
+  const miter = getMiterNormal(points, pointIndex)
+  const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
+  return {
+    x: point.x + miter.x * offset * side,
+    y: point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
+    z: point.z + miter.z * offset * side,
+  }
 }
 
 const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => {
@@ -117,6 +137,44 @@ const InstancedBoxes = ({
   const meshRef = useRef<InstancedMesh>(null)
   const geometry = useMemo(() => new BoxGeometry(...dimensions), [dimensions[0], dimensions[1], dimensions[2]])
   const material = useMemo(() => new MeshStandardMaterial({ color, roughness, metalness }), [color, roughness, metalness])
+  const matrices = useMemo(() => instances.map((instance) => {
+    const position = new Vector3(...instance.position)
+    const rotation = new Quaternion().setFromEuler(new Euler(0, instance.yaw ?? 0, 0))
+    const scale = new Vector3(...(instance.scale ?? [1, 1, 1]))
+    return new Matrix4().compose(position, rotation, scale)
+  }), [instances])
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current
+    if (!mesh) return
+    matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix))
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [matrices])
+
+  useEffect(() => () => {
+    geometry.dispose()
+    material.dispose()
+  }, [geometry, material])
+
+  if (instances.length === 0) return null
+  return <instancedMesh ref={meshRef} args={[geometry, material, instances.length]} castShadow receiveShadow />
+}
+
+const InstancedCylinders = ({
+  instances,
+  radius,
+  height,
+  color,
+}: {
+  instances: readonly BoxInstance[]
+  radius: number
+  height: number
+  color: string
+}) => {
+  const meshRef = useRef<InstancedMesh>(null)
+  const geometry = useMemo(() => new CylinderGeometry(radius, radius, height, 10), [radius, height])
+  const material = useMemo(() => new MeshStandardMaterial({ color, roughness: 0.58, metalness: 0.42 }), [color])
   const matrices = useMemo(() => instances.map((instance) => {
     const position = new Vector3(...instance.position)
     const rotation = new Quaternion().setFromEuler(new Euler(0, instance.yaw ?? 0, 0))
@@ -232,63 +290,100 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
-  const halfWidth = 0.06
-  const halfHeight = 0.08
-  const height = 1.02
 
   for (const side of [-1, 1]) {
-    const sectionStart = vertices.length / 3
-    const centers: [number, number, number][] = []
-    const segmentEnabled = points.slice(0, -1).map((point, index) => {
-      const next = points[index + 1]
-      return !hasObservedRetainingWall((point.distanceMeters + next.distanceMeters) / 2, side)
-    })
-    points.forEach((point, index) => {
-      const miter = getMiterNormal(points, index)
+    const sampleIndices = getGuardrailSampleIndices(points, side)
+    const sideStart = vertices.length / 3
+    sampleIndices.forEach((pointIndex) => {
+      const point = points[pointIndex]
+      const miter = getMiterNormal(points, pointIndex)
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const normalX = miter.x / normalLength
       const normalZ = miter.z / normalLength
-      const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
-      const centerX = point.x + miter.x * offset * side
-      const centerY = point.y + height
-      const centerZ = point.z + miter.z * offset * side
-      centers.push([centerX, centerY, centerZ])
-      vertices.push(
-        centerX - normalX * halfWidth, centerY - halfHeight, centerZ - normalZ * halfWidth,
-        centerX + normalX * halfWidth, centerY - halfHeight, centerZ + normalZ * halfWidth,
-        centerX + normalX * halfWidth, centerY + halfHeight, centerZ + normalZ * halfWidth,
-        centerX - normalX * halfWidth, centerY + halfHeight, centerZ - normalZ * halfWidth,
-      )
+      const center = getGuardrailCenter(points, pointIndex, side)
+      GUARDRAIL_BEAM_PROFILE.forEach((profilePoint) => {
+        const lateralOffset = profilePoint.depthMeters * side
+        const frontX = center.x - normalX * lateralOffset
+        const frontZ = center.z - normalZ * lateralOffset
+        vertices.push(
+          frontX,
+          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
+          frontZ,
+          frontX + normalX * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
+          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
+          frontZ + normalZ * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
+        )
+      })
     })
 
-    for (let index = 0; index < points.length - 1; index += 1) {
-      if (!segmentEnabled[index]) continue
-      const current = sectionStart + index * 4
-      const next = current + 4
-      for (let face = 0; face < 4; face += 1) {
-        const faceNext = (face + 1) % 4
-        indices.push(current + face, next + face, next + faceNext, current + face, next + faceNext, current + faceNext)
+    const segmentEnabled = sampleIndices.slice(0, -1).map((pointIndex, sampleIndex) => {
+      const nextPoint = points[sampleIndices[sampleIndex + 1]]
+      return !hasObservedRetainingWall((points[pointIndex].distanceMeters + nextPoint.distanceMeters) / 2, side)
+    })
+
+    const appendCap = (sampleIndex: number) => {
+      const ringStart = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
+      const centerIndex = vertices.length / 3
+      const ringIndices = [
+        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + profileIndex * 2),
+        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + (GUARDRAIL_BEAM_PROFILE.length - 1 - profileIndex) * 2 + 1),
+      ]
+      let centerX = 0
+      let centerY = 0
+      let centerZ = 0
+      for (const ringIndex of ringIndices) {
+        const vertexIndex = ringIndex * 3
+        centerX += vertices[vertexIndex]
+        centerY += vertices[vertexIndex + 1]
+        centerZ += vertices[vertexIndex + 2]
+      }
+      vertices.push(centerX / ringIndices.length, centerY / ringIndices.length, centerZ / ringIndices.length)
+      for (let ringIndex = 0; ringIndex < ringIndices.length; ringIndex += 1) {
+        indices.push(centerIndex, ringIndices[ringIndex], ringIndices[(ringIndex + 1) % ringIndices.length])
       }
     }
 
-    const appendCap = (center: [number, number, number], section: number, atStart: boolean) => {
-      const cap = vertices.length / 3
-      vertices.push(...center)
-      for (let face = 0; face < 4; face += 1) {
-        const faceNext = (face + 1) % 4
-        if (atStart) indices.push(cap, section + faceNext, section + face)
-        else indices.push(cap, section + face, section + faceNext)
-      }
-    }
-
-    segmentEnabled.forEach((enabled, index) => {
+    segmentEnabled.forEach((enabled, sampleIndex) => {
       if (!enabled) return
-      if (index === 0 || !segmentEnabled[index - 1]) {
-        appendCap(centers[index], sectionStart + index * 4, true)
+      const current = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
+      const next = current + GUARDRAIL_BEAM_PROFILE.length * 2
+      for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex += 1) {
+        const currentFront = current + profileIndex * 2
+        const currentBack = currentFront + 1
+        const nextFront = next + profileIndex * 2
+        const nextBack = nextFront + 1
+        indices.push(
+          currentFront,
+          nextFront,
+          nextFront + 2,
+          currentFront,
+          nextFront + 2,
+          currentFront + 2,
+          currentBack,
+          currentBack + 2,
+          nextBack + 2,
+          currentBack,
+          nextBack + 2,
+          nextBack,
+        )
       }
-      if (index === segmentEnabled.length - 1 || !segmentEnabled[index + 1]) {
-        appendCap(centers[index + 1], sectionStart + (index + 1) * 4, false)
-      }
+      const lastProfileIndex = GUARDRAIL_BEAM_PROFILE.length - 1
+      const currentBottomFront = current
+      const currentBottomBack = current + 1
+      const nextBottomFront = next
+      const nextBottomBack = next + 1
+      const currentTopFront = current + lastProfileIndex * 2
+      const currentTopBack = currentTopFront + 1
+      const nextTopFront = next + lastProfileIndex * 2
+      const nextTopBack = nextTopFront + 1
+      indices.push(
+        currentBottomFront, currentBottomBack, nextBottomBack,
+        currentBottomFront, nextBottomBack, nextBottomFront,
+        currentTopFront, nextTopFront, nextTopBack,
+        currentTopFront, nextTopBack, currentTopBack,
+      )
+      if (sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]) appendCap(sampleIndex)
+      if (sampleIndex === segmentEnabled.length - 1 || !segmentEnabled[sampleIndex + 1]) appendCap(sampleIndex + 1)
     })
   }
 
@@ -491,53 +586,52 @@ const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
-  const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.45, roughness: 0.65, side: DoubleSide }), [])
+  const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.35, roughness: 0.58, side: DoubleSide }), [])
   useEffect(() => () => {
     railGeometry.dispose()
     railMaterial.dispose()
   }, [railGeometry, railMaterial])
+  const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
   const posts = useMemo(() => getGuardrailPostDistances(ROUTE_LENGTH_METERS).flatMap((distanceMeters) => {
-    const frame = getRouteFrame(points, distanceMeters)
-    const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.35
-    return [-1, 1].filter((side) => !hasObservedRetainingWall(distanceMeters, side)).map((side) => ({
-      position: [
-        frame.point.x + frame.normal.x * offset * side,
-        frame.point.y + 0.55,
-        frame.point.z + frame.normal.z * offset * side,
-      ] as [number, number, number],
-    }))
-  }), [points])
+    const pointIndex = pointIndexByDistance.get(distanceMeters)
+    if (pointIndex === undefined) return []
+    const point = points[pointIndex]
+    return [-1, 1].filter((side) => !hasObservedRetainingWall(distanceMeters, side)).map((side) => {
+      const center = getGuardrailCenter(points, pointIndex, side)
+      return {
+        position: [center.x, point.y + GUARDRAIL_GEOMETRY.postHeightMeters / 2, center.z] as [number, number, number],
+      }
+    })
+  }), [points, pointIndexByDistance])
   const collisionSegments = useMemo(() => {
-    const sampledPoints = points.filter((point, index) => point.distanceMeters % 20 === 0 || getTurnAngle(points, index) > 0.18)
-    return sampledPoints.slice(0, -1).flatMap((point, index) => {
-      const next = sampledPoints[index + 1]
-      const segment = getSegments([point, next])[0]
-      const normal = getNormal([point, next], 0)
-      const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.35
-      const distanceMeters = (point.distanceMeters + next.distanceMeters) / 2
-      return [-1, 1].filter((side) => !hasObservedRetainingWall(distanceMeters, side)).map((side) => ({
-        segment,
-        side,
-        normal,
-        offset,
-      }))
+    return [-1, 1].flatMap((side) => {
+      const sampleIndices = getGuardrailSampleIndices(points, side)
+      return sampleIndices.slice(0, -1).flatMap((pointIndex, sampleIndex) => {
+        const nextPointIndex = sampleIndices[sampleIndex + 1]
+        const distanceMeters = (points[pointIndex].distanceMeters + points[nextPointIndex].distanceMeters) / 2
+        if (hasObservedRetainingWall(distanceMeters, side)) return []
+        const start = getGuardrailCenter(points, pointIndex, side)
+        const end = getGuardrailCenter(points, nextPointIndex, side)
+        return [{ segment: getSegments([start, end])[0] }]
+      })
     })
   }, [points])
 
   return (
     <group>
-      <InstancedBoxes instances={posts} dimensions={[0.12, 1.1, 0.12]} color={COLORS.guardrailShadow} />
+      <InstancedCylinders
+        instances={posts}
+        radius={GUARDRAIL_GEOMETRY.postDiameterMeters / 2}
+        height={GUARDRAIL_GEOMETRY.postHeightMeters}
+        color={COLORS.guardrailShadow}
+      />
       <mesh geometry={railGeometry} material={railMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
-        {collisionSegments.map(({ segment, side, normal, offset }, index) => (
+        {collisionSegments.map(({ segment }, index) => (
           <CuboidCollider
             key={`guardrail-collider-${index}`}
-            args={[0.08, 0.55, (segment.length + 0.2) / 2]}
-            position={[
-              segment.midpoint.x + normal.x * offset * side,
-              segment.midpoint.y + 0.55,
-              segment.midpoint.z + normal.z * offset * side,
-            ]}
+            args={[0.08, GUARDRAIL_GEOMETRY.beamHeightMeters / 2 + 0.02, (segment.length + 0.15) / 2]}
+            position={[segment.midpoint.x, segment.midpoint.y, segment.midpoint.z]}
             rotation={[0, segment.angle, 0]}
           />
         ))}

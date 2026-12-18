@@ -1,5 +1,24 @@
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
+export const GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 2
+
+// 一般道路向け2山ガードレールの公開寸法を使った外観仮置き。日本平の現地形式・種別は未照合。
+export const GUARDRAIL_GEOMETRY = {
+  beamHeightMeters: 0.35,
+  beamCorrugationDepthMeters: 0.05,
+  beamThicknessMeters: 0.0023,
+  beamCenterHeightMeters: 0.525,
+  postDiameterMeters: 0.1143,
+  postHeightMeters: 0.7,
+} as const
+
+export const GUARDRAIL_BEAM_PROFILE = Array.from({ length: 9 }, (_, index) => {
+  const progress = index / 8
+  return {
+    depthMeters: GUARDRAIL_GEOMETRY.beamCorrugationDepthMeters * Math.sin(Math.PI * 2 * progress) ** 2,
+    heightMeters: (progress - 0.5) * GUARDRAIL_GEOMETRY.beamHeightMeters,
+  }
+})
 
 // 2026年5月のStreet Viewで確認した3.2km付近の右カーブ。区間長と各設備の駅程は画面からの近似。
 // getRouteFrameの法線でside=-1は進行方向左側を示す。
