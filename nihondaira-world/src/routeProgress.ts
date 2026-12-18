@@ -48,8 +48,9 @@ export const getRouteDistance = (
 
 export const getRouteProgress = (x: number, z: number) => {
   const distanceMeters = getRouteDistance(x, z)
+  const previousRouteDistanceMeters = PREVIOUS_ROUTE_START_OFFSET_METERS + distanceMeters
   const nickname = ROUTE_NICKNAMES.find(({ fromMeters, toMeters }) =>
-    distanceMeters >= fromMeters && distanceMeters < toMeters,
+    previousRouteDistanceMeters >= fromMeters && previousRouteDistanceMeters < toMeters,
   )?.name ?? '通称未確認'
 
   return {

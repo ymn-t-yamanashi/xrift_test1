@@ -8,7 +8,7 @@ const sourceDirectory = path.join(repositoryRoot, 'nihondaira-world', 'src')
 const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
-  export { PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
+  export { ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
 `
 
 const bundle = await build({
@@ -20,7 +20,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteMapPosition, getRouteProgress, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -82,15 +82,18 @@ for (const point of ROUTE_POINTS) {
 }
 
 const nicknameCases = [
-  [0, '通称未確認'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS, 'アンデス直線'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 200, 'S字'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 400, '小おでん'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 500, 'おでん屋コーナー'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 700, 'Z2コーナー'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 900, 'ヘアピン'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, '２輪スリップ'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 2000, '料金所跡最終コーナー'],
+  [0, 'アンデス直線'],
+  [199.99, 'アンデス直線'],
+  [200, 'S字'],
+  [399.99, 'S字'],
+  [400, '小おでん'],
+  [500, 'おでん屋コーナー'],
+  [700, 'Z2コーナー'],
+  [900, 'ヘアピン'],
+  [1100, '２輪スリップ'],
+  [1400, '通称未確認'],
+  [2000, '料金所跡最終コーナー'],
+  [2301, '通称未確認'],
 ]
 
 for (const [distanceMeters, nickname] of nicknameCases) {
