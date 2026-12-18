@@ -154,6 +154,8 @@ const observedFixtureChecks = [
   ["3km and 3.5km pavement number fixtures", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_NUMBER_MARKINGS") && roadFixturesSource.includes("distanceMeters: 3000") && roadFixturesSource.includes("distanceMeters: 3500,\n    side: -1") && roadFixturesSource.includes(`text: ${String.fromCharCode(39)}50${String.fromCharCode(39)}`) && roadFixturesSource.includes(`text: ${String.fromCharCode(39)}40${String.fromCharCode(39)}`)],
   ["3.5km pavement stripe fixture", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_DIAGONAL_STRIPES") && roadFixturesSource.includes("count: 3") && roadFixturesSource.includes("spacingMeters: 6") && worldSource.includes("createPavementDiagonalStripeGeometry")],
   ["3.5km pavement diagonal stripes", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_DIAGONAL_STRIPES") && roadFixturesSource.includes("centerDistanceMeters: 3500") && worldSource.includes("const ObservedPavementDiagonalStripes") && worldSource.includes("<ObservedPavementDiagonalStripes points={points} />")],
+  ["3km yellow pavement stripes", roadFixturesSource.includes("export const OBSERVED_YELLOW_PAVEMENT_STRIPES") && roadFixturesSource.includes("centerDistanceMeters: 3010") && worldSource.includes("OBSERVED_YELLOW_PAVEMENT_STRIPES") && worldSource.includes("vertexColors")],
+  ["3km one-sided guardrail reference", roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAP") && worldSource.includes("hasGuardrailAt(point.distanceMeters - 0.5, side)") && worldSource.includes("hasGuardrailAt(point.distanceMeters + 0.5, side)")],
   ["retaining wall component", worldSource.includes("const RetainingWall")],
   ["caution sign component", worldSource.includes("const ObservedRoadsideCautionSign")],
   ["vertical sign texture", worldSource.includes("makeVerticalRoadsideSignTexture")],
@@ -161,7 +163,7 @@ const observedFixtureChecks = [
   ["pavement number component", worldSource.includes("const ObservedPavementNumber") && worldSource.includes("createPavementNumberGeometry")],
   ["chevron render", worldSource.includes("OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map")],
   ["retaining wall render", worldSource.includes("<RetainingWall points={points} />")],
-  ["guardrail replacement", worldSource.includes("hasObservedRetainingWall")],
+  ["guardrail sections", worldSource.includes("hasGuardrailAt")],
   ["old generic signs removed", !worldSource.includes("point.distanceMeters % 400 === 0")],
 ]
 const failedObservedFixtureChecks = observedFixtureChecks.filter(([, passed]) => !passed).map(([name]) => name)
@@ -180,6 +182,10 @@ if (!textureSource.includes("export const createTerrainTexture")
 }
 if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
   throw new Error("中央線が路面テクスチャに一体化されていません");
+}
+const roadBaseFillStyle = "context.fillStyle = " + String.fromCharCode(39) + "#777572" + String.fromCharCode(39);
+if (!textureSource.includes(roadBaseFillStyle) || !textureSource.includes("rgba(${shade}, ${shade}, ${shade}, ${alpha})")) {
+  throw new Error("中立的な灰色の舗装テクスチャがありません");
 }
 if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />") || !routeSource.includes("HISTORIC_PEDESTRIAN_BRIDGE")) {
   throw new Error("歴史的歩道橋の暫定再現がありません");

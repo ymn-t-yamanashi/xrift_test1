@@ -33,6 +33,13 @@ export const OBSERVED_CURVE_FIXTURE = {
   chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236],
 } as const
 
+// 2026年5月の3km付近Street Viewでは進行方向右側の防護柵のみが見える。反対側の途切れ範囲は画角からの概算。
+export const OBSERVED_GUARDRAIL_GAP = {
+  fromDistanceMeters: 2940,
+  toDistanceMeters: 3060,
+  side: -1,
+} as const
+
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
 export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
   distanceMeters: 3310,
@@ -73,10 +80,27 @@ export const OBSERVED_PAVEMENT_DIAGONAL_STRIPES = {
   color: '#c97d7c',
 } as const
 
+// 2026年5月、34.96446, 138.45078のStreet Viewで確認した黄色い斜線表示。枚数・間隔・幅・駅程は画像からの概算。
+export const OBSERVED_YELLOW_PAVEMENT_STRIPES = {
+  centerDistanceMeters: 3010,
+  count: 5,
+  spacingMeters: 3.5,
+  side: -1,
+  stripeWidthMeters: 0.45,
+  diagonalOffsetMeters: 1.1,
+  color: '#b5a55f',
+} as const
+
 export const hasObservedRetainingWall = (distanceMeters: number, side: number) =>
   side === OBSERVED_CURVE_FIXTURE.side
   && distanceMeters >= OBSERVED_CURVE_FIXTURE.fromDistanceMeters
   && distanceMeters <= OBSERVED_CURVE_FIXTURE.toDistanceMeters
+
+export const hasGuardrailAt = (distanceMeters: number, side: number) =>
+  !hasObservedRetainingWall(distanceMeters, side)
+  && !(side === OBSERVED_GUARDRAIL_GAP.side
+    && distanceMeters >= OBSERVED_GUARDRAIL_GAP.fromDistanceMeters
+    && distanceMeters <= OBSERVED_GUARDRAIL_GAP.toDistanceMeters)
 
 export const getGuardrailPostDistances = (routeLengthMeters: number) => {
   if (!Number.isFinite(routeLengthMeters) || routeLengthMeters <= 0) {

@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
+import { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, hasGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -67,9 +67,9 @@ const getGuardrailSampleIndices = (points: readonly RoadPoint[], side: number) =
   const isEndpoint = index === 0 || index === points.length - 1
   const isBeamSampleStation = point.distanceMeters % GUARDRAIL_BEAM_SAMPLE_SPACING_METERS === 0
   const isSharpTurn = getTurnAngle(points, index) >= 0.08
-  const wallBefore = hasObservedRetainingWall(point.distanceMeters - 0.5, side)
-  const wallAfter = hasObservedRetainingWall(point.distanceMeters + 0.5, side)
-  return isEndpoint || isBeamSampleStation || isSharpTurn || wallBefore !== wallAfter ? [index] : []
+  const guardrailBefore = hasGuardrailAt(point.distanceMeters - 0.5, side)
+  const guardrailAfter = hasGuardrailAt(point.distanceMeters + 0.5, side)
+  return isEndpoint || isBeamSampleStation || isSharpTurn || guardrailBefore !== guardrailAfter ? [index] : []
 })
 
 const getGuardrailCenter = (points: readonly RoadPoint[], pointIndex: number, side: number) => {
@@ -318,7 +318,7 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
 
     const segmentEnabled = sampleIndices.slice(0, -1).map((pointIndex, sampleIndex) => {
       const nextPoint = points[sampleIndices[sampleIndex + 1]]
-      return !hasObservedRetainingWall((points[pointIndex].distanceMeters + nextPoint.distanceMeters) / 2, side)
+      return hasGuardrailAt((points[pointIndex].distanceMeters + nextPoint.distanceMeters) / 2, side)
     })
 
     const appendCap = (sampleIndex: number) => {
@@ -596,7 +596,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     const pointIndex = pointIndexByDistance.get(distanceMeters)
     if (pointIndex === undefined) return []
     const point = points[pointIndex]
-    return [-1, 1].filter((side) => !hasObservedRetainingWall(distanceMeters, side)).map((side) => {
+    return [-1, 1].filter((side) => hasGuardrailAt(distanceMeters, side)).map((side) => {
       const center = getGuardrailCenter(points, pointIndex, side)
       return {
         position: [center.x, point.y + GUARDRAIL_GEOMETRY.postHeightMeters / 2, center.z] as [number, number, number],
@@ -609,7 +609,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
       return sampleIndices.slice(0, -1).flatMap((pointIndex, sampleIndex) => {
         const nextPointIndex = sampleIndices[sampleIndex + 1]
         const distanceMeters = (points[pointIndex].distanceMeters + points[nextPointIndex].distanceMeters) / 2
-        if (hasObservedRetainingWall(distanceMeters, side)) return []
+        if (!hasGuardrailAt(distanceMeters, side)) return []
         const start = getGuardrailCenter(points, pointIndex, side)
         const end = getGuardrailCenter(points, nextPointIndex, side)
         return [{ segment: getSegments([start, end])[0] }]
@@ -856,7 +856,7 @@ const ObservedPavementNumber = ({ points, marking }: { points: readonly RoadPoin
 }
 
 const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
-  const marking = OBSERVED_PAVEMENT_DIAGONAL_STRIPES
+  const markings = [OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_YELLOW_PAVEMENT_STRIPES]
   const positionAt = (distanceMeters: number, lateralOffsetMeters: number): [number, number, number] => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
@@ -866,29 +866,37 @@ const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
     ]
   }
   const vertices: number[] = []
+  const vertexColors: number[] = []
   const indices: number[] = []
-  const laneWidthMeters = getRoadWidthAtDistance(marking.centerDistanceMeters) / 2
-  const firstDistanceMeters = marking.centerDistanceMeters - ((marking.count - 1) * marking.spacingMeters) / 2
+  markings.forEach((marking) => {
+    const laneWidthMeters = getRoadWidthAtDistance(marking.centerDistanceMeters) / 2
+    const firstDistanceMeters = marking.centerDistanceMeters - ((marking.count - 1) * marking.spacingMeters) / 2
 
-  for (let index = 0; index < marking.count; index += 1) {
-    const distanceMeters = firstDistanceMeters + index * marking.spacingMeters
-    const innerDistanceMeters = distanceMeters - marking.side * marking.diagonalOffsetMeters / 2
-    const outerDistanceMeters = distanceMeters + marking.side * marking.diagonalOffsetMeters / 2
-    const halfStripeWidthMeters = marking.stripeWidthMeters / 2
-    const lateralOffsetMeters = marking.side * laneWidthMeters
-    const stripeVertices = [
-      ...positionAt(innerDistanceMeters - halfStripeWidthMeters, 0),
-      ...positionAt(outerDistanceMeters - halfStripeWidthMeters, lateralOffsetMeters),
-      ...positionAt(innerDistanceMeters + halfStripeWidthMeters, 0),
-      ...positionAt(outerDistanceMeters + halfStripeWidthMeters, lateralOffsetMeters),
-    ]
-    const baseVertex = vertices.length / 3
-    vertices.push(...stripeVertices)
-    indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
-  }
+    for (let index = 0; index < marking.count; index += 1) {
+      const distanceMeters = firstDistanceMeters + index * marking.spacingMeters
+      const innerDistanceMeters = distanceMeters - marking.side * marking.diagonalOffsetMeters / 2
+      const outerDistanceMeters = distanceMeters + marking.side * marking.diagonalOffsetMeters / 2
+      const halfStripeWidthMeters = marking.stripeWidthMeters / 2
+      const lateralOffsetMeters = marking.side * laneWidthMeters
+      const stripeVertices = [
+        ...positionAt(innerDistanceMeters - halfStripeWidthMeters, 0),
+        ...positionAt(outerDistanceMeters - halfStripeWidthMeters, lateralOffsetMeters),
+        ...positionAt(innerDistanceMeters + halfStripeWidthMeters, 0),
+        ...positionAt(outerDistanceMeters + halfStripeWidthMeters, lateralOffsetMeters),
+      ]
+      const baseVertex = vertices.length / 3
+      vertices.push(...stripeVertices)
+      const color = new Color(marking.color)
+      for (let vertexIndex = 0; vertexIndex < stripeVertices.length / 3; vertexIndex += 1) {
+        vertexColors.push(color.r, color.g, color.b)
+      }
+      indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
+    }
+  })
 
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(vertexColors, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
@@ -900,7 +908,7 @@ const ObservedPavementDiagonalStripes = ({ points }: { points: readonly RoadPoin
 
   return (
     <mesh geometry={geometry}>
-      <meshBasicMaterial color={OBSERVED_PAVEMENT_DIAGONAL_STRIPES.color} transparent opacity={0.88} depthWrite={false} toneMapped={false} side={DoubleSide} />
+      <meshBasicMaterial transparent opacity={0.88} depthWrite={false} toneMapped={false} side={DoubleSide} vertexColors />
     </mesh>
   )
 }

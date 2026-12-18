@@ -43,14 +43,14 @@ const fillWrappedEllipse = (
 }
 
 export const createRoadTexture = () => createTexture(256, 256, (context, width, height) => {
-  context.fillStyle = '#3b3e3d'
+  context.fillStyle = '#777572'
   context.fillRect(0, 0, width, height)
 
   for (let index = 0; index < 1440; index += 1) {
     const shade = 45 + Math.floor(sample(index + 4) * 48)
     const alpha = 0.1 + sample(index + 11) * 0.24
     const size = 0.6 + sample(index + 19) * 2.4
-    context.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade + 1}, ${alpha})`
+    context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
     context.fillRect(
       sample(index + 27) * width,
       sample(index + 35) * height,
@@ -62,7 +62,7 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
   for (let index = 0; index < 24; index += 1) {
     const shade = 46 + Math.floor(sample(index + 201) * 38)
     const alpha = 0.035 + sample(index + 209) * 0.055
-    context.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade + 1}, ${alpha})`
+    context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
     fillWrappedEllipse(
       context,
       width,
@@ -89,7 +89,7 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
 
   context.lineCap = 'round'
   for (let index = 0; index < 12; index += 1) {
-    context.strokeStyle = `rgba(18, 20, 20, ${0.08 + sample(index + 51) * 0.1})`
+    context.strokeStyle = `rgba(18, 18, 18, ${0.08 + sample(index + 51) * 0.1})`
     context.lineWidth = 1 + sample(index + 59) * 2
     context.beginPath()
     const x = sample(index + 67) * width
