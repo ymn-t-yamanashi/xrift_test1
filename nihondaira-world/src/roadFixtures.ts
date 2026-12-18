@@ -21,6 +21,17 @@ export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
   text: ['急カーブ', '速度落とそう'],
 } as const
 
+// 2026年5月の3km付近Street Viewで「50」に見える路面表示。位置と寸法は概算。
+export const OBSERVED_PAVEMENT_NUMBER_MARKING = {
+  distanceMeters: 3000,
+  side: 1,
+  lateralOffsetMeters: 0.75,
+  widthMeters: 1.35,
+  lengthMeters: 2,
+  text: '50',
+  color: '#d9782f',
+} as const
+
 export const hasObservedRetainingWall = (distanceMeters: number, side: number) =>
   side === OBSERVED_CURVE_FIXTURE.side
   && distanceMeters >= OBSERVED_CURVE_FIXTURE.fromDistanceMeters

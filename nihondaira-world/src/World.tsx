@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
+import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_NUMBER_MARKING, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
@@ -695,6 +695,66 @@ const ObservedRoadsideCautionSign = ({ points }: { points: readonly RoadPoint[] 
   )
 }
 
+const makePavementNumberTexture = (text: string, color: string) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 512
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.fillStyle = color
+  context.font = 'bold 390px sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.fillText(text, canvas.width / 2, canvas.height / 2)
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+const createPavementNumberGeometry = (points: readonly RoadPoint[]) => {
+  const marking = OBSERVED_PAVEMENT_NUMBER_MARKING
+  const startFrame = getRouteFrame(points, marking.distanceMeters - marking.lengthMeters / 2)
+  const endFrame = getRouteFrame(points, marking.distanceMeters + marking.lengthMeters / 2)
+  const lateralCenter = marking.lateralOffsetMeters * marking.side
+  const halfWidth = marking.widthMeters / 2
+  const heightOffset = 0.045
+  const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
+    frame.point.x + frame.normal.x * lateralOffset,
+    frame.point.y + heightOffset,
+    frame.point.z + frame.normal.z * lateralOffset,
+  ]
+  const vertices = [
+    ...positionAt(startFrame, lateralCenter + halfWidth),
+    ...positionAt(endFrame, lateralCenter + halfWidth),
+    ...positionAt(startFrame, lateralCenter - halfWidth),
+    ...positionAt(endFrame, lateralCenter - halfWidth),
+  ]
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute([1, 0, 1, 1, 0, 0, 0, 1], 2))
+  geometry.setIndex([0, 1, 2, 2, 1, 3])
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedPavementNumber = ({ points }: { points: readonly RoadPoint[] }) => {
+  const { text, color } = OBSERVED_PAVEMENT_NUMBER_MARKING
+  const geometry = useMemo(() => createPavementNumberGeometry(points), [points])
+  const texture = useMemo(() => makePavementNumberTexture(text, color), [text, color])
+  useEffect(() => () => {
+    geometry.dispose()
+    texture?.dispose()
+  }, [geometry, texture])
+
+  return (
+    <mesh geometry={geometry}>
+      {texture && <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} side={DoubleSide} />}
+    </mesh>
+  )
+}
+
 const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const wallData = useMemo(() => {
     const instances: BoxInstance[] = []
@@ -858,6 +918,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
         </mesh>
       </RigidBody>
       <RoadMarkings points={points} />
+      <ObservedPavementNumber points={points} />
       <Guardrails points={points} />
       <RetainingWall points={points} />
       <RoadsideMarkers points={points} />
