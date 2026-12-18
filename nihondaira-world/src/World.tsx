@@ -12,7 +12,7 @@ import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpati
 import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
-import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
+import { createBarkTexture, createFoliageTexture, createRoadTexture, createTerrainTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -159,11 +159,13 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
 
 const createConiferCanopyGeometry = () => {
   const layers = [
-    { radius: 1.05, height: 1.9, centerY: 1.2 },
-    { radius: 0.84, height: 1.85, centerY: 2.05 },
-    { radius: 0.62, height: 1.75, centerY: 2.85 },
-  ].map(({ radius, height, centerY }) => {
+    { radius: 1.05, height: 2.05, centerY: 1.18, rotationY: 0 },
+    { radius: 0.88, height: 1.8, centerY: 1.86, rotationY: 0.23 },
+    { radius: 0.68, height: 1.55, centerY: 2.53, rotationY: 0.46 },
+    { radius: 0.46, height: 1.3, centerY: 3.12, rotationY: 0.69 },
+  ].map(({ radius, height, centerY, rotationY }) => {
     const geometry = new ConeGeometry(radius, height, 12, 1)
+    geometry.rotateY(rotationY)
     geometry.translate(0, centerY, 0)
     return geometry
   })
@@ -176,9 +178,9 @@ const createConiferCanopyGeometry = () => {
 
 const createBroadleafCanopyGeometry = () => {
   const lobes = [
-    { position: [0, 2.5, 0] as const, scale: [1, 0.92, 1] as const },
-    { position: [-0.68, 2.25, 0.08] as const, scale: [0.76, 0.78, 0.8] as const },
-    { position: [0.66, 2.28, -0.12] as const, scale: [0.78, 0.8, 0.78] as const },
+    { position: [0, 2.5, 0] as const, scale: [1, 0.84, 0.92] as const },
+    { position: [-0.72, 2.2, 0.15] as const, scale: [0.74, 0.84, 0.74] as const },
+    { position: [0.7, 2.36, -0.16] as const, scale: [0.8, 0.72, 0.78] as const },
   ].map(({ position, scale }) => {
     const geometry = new IcosahedronGeometry(1, 1)
     geometry.scale(scale[0], scale[1], scale[2])
@@ -462,7 +464,12 @@ const createTerrainGeometry = (
   appendRoadShoulder(-1)
 
   const geometry = new BufferGeometry()
+  const uvs: number[] = []
+  for (let index = 0; index < vertices.length; index += 3) {
+    uvs.push(vertices[index] / 48, vertices[index + 2] / 48)
+  }
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
@@ -1316,12 +1323,16 @@ const Terrain = () => {
     ),
     [terrainBounds],
   )
-  useEffect(() => () => geometry.dispose(), [geometry])
+  const terrainTexture = useMemo(createTerrainTexture, [])
+  useEffect(() => () => {
+    geometry.dispose()
+    terrainTexture.dispose()
+  }, [geometry, terrainTexture])
 
   return (
     <RigidBody type="fixed" colliders="trimesh" restitution={0} friction={1}>
       <mesh geometry={geometry} receiveShadow>
-        <meshStandardMaterial color={COLORS.terrain} roughness={1} />
+        <meshStandardMaterial map={terrainTexture} roughness={1} />
       </mesh>
     </RigidBody>
   )
@@ -1512,8 +1523,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
 
   return (
     <>
+      <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
-        <Skybox radius={4000} />
         <AmbientSound />
         <ambientLight intensity={0.45} />
         <directionalLight

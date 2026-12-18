@@ -38,6 +38,7 @@ const shrubSpacing = Number(constantsSource.match(/shrubSpacingMeters: ([\d.]+)/
 const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
 const widthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
   .map((match) => ({ distance: Number(match[1]), width: Number(match[2]) }));
+const worldConfig = JSON.parse(fs.readFileSync("xrift.json", "utf8"));
 const tunnelBlock = routeSource.match(/export const TUNNEL = \{([\s\S]*?)\} as const/)?.[1] ?? "";
 const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
 const tunnelTo = Number(tunnelBlock.match(/toMeters: ([\d.]+)/)?.[1]);
@@ -101,8 +102,16 @@ if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
 if (courseStartDistance !== 3000 || spawnDistance !== 3005 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
   throw new Error("静岡側の道路上の開始位置が不正です");
 }
-if (!worldSource.includes("<Skybox radius={4000} />")) {
-  throw new Error("空の表示範囲が不正です");
+const skySource = fs.readFileSync("src/components/Skybox/index.tsx", "utf8");
+const skyRadius = Number(worldSource.match(/<Skybox radius=\{([\d.]+)\} \/>/)?.[1]);
+if (!Number.isFinite(skyRadius)
+  || skyRadius >= worldConfig.world.camera.far
+  || worldSource.indexOf("<Skybox") > worldSource.indexOf("<group ref={worldRootRef}")
+  || !skySource.includes("camera.getWorldPosition(cameraPosition)")
+  || !skySource.includes("vertexColors: true")
+  || !skySource.includes("renderOrder={-1000}")
+  || !skySource.includes("depthTest: false")) {
+  throw new Error("カメラ追従の空グラデーションまたは描画範囲が不正です");
 }
 const uvAttribute = "setAttribute(" + String.fromCharCode(39) + "uv";
 if (!worldSource.includes(uvAttribute)) {
@@ -111,7 +120,27 @@ if (!worldSource.includes(uvAttribute)) {
 if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("const createConiferCanopyGeometry") || !worldSource.includes("new ConeGeometry(radius, height, 12, 1)") || !worldSource.includes("const createBroadleafCanopyGeometry") || !worldSource.includes("new IcosahedronGeometry(1, 1)") || !worldSource.includes("mesh.setColorAt(index, colors[index])") || !worldSource.includes("canopyColor") || !worldSource.includes("mergeGeometries(layers)") || !worldSource.includes("mergeGeometries(lobes)") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 10 || shrubSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("WORLD_CONFIG.shrubSpacingMeters") || !worldSource.includes("species: variation(")) {
+if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />")
+  || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />")
+  || !worldSource.includes("const Forest")
+  || !worldSource.includes("const createConiferCanopyGeometry")
+  || !worldSource.includes("new ConeGeometry(radius, height, 12, 1)")
+  || !worldSource.includes("{ radius: 0.46, height: 1.3, centerY: 3.12, rotationY: 0.69 }")
+  || !worldSource.includes("const createBroadleafCanopyGeometry")
+  || !worldSource.includes("new IcosahedronGeometry(1, 1)")
+  || !worldSource.includes("mesh.setColorAt(index, colors[index])")
+  || !worldSource.includes("canopyColor")
+  || !worldSource.includes("mergeGeometries(layers)")
+  || !worldSource.includes("mergeGeometries(lobes)")
+  || !worldSource.includes("<instancedMesh ref={trunkRef}")
+  || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}")
+  || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}")
+  || !worldSource.includes("<instancedMesh ref={shrubRef}")
+  || forestSpacing !== 10
+  || shrubSpacing !== 40
+  || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters")
+  || !worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")
+  || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
 const observedFixtureChecks = [
@@ -141,6 +170,12 @@ if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGu
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
 }
 const textureSource = fs.readFileSync("src/textures.ts", "utf8");
+if (!textureSource.includes("export const createTerrainTexture")
+  || !worldSource.includes("uvs.push(vertices[index] / 48, vertices[index + 2] / 48)")
+  || !worldSource.includes(`geometry.setAttribute(${String.fromCharCode(39)}uv${String.fromCharCode(39)}, new Float32BufferAttribute(uvs, 2))`)
+  || !worldSource.includes("<meshStandardMaterial map={terrainTexture} roughness={1} />")) {
+  throw new Error("地形のタイルテクスチャ接続がありません");
+}
 if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
   throw new Error("中央線が路面テクスチャに一体化されていません");
 }

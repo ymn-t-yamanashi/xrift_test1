@@ -105,6 +105,54 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
   context.fillRect((width - centerLineWidth * 0.24) / 2, 0, centerLineWidth * 0.24, height)
 })
 
+export const createTerrainTexture = () => createTexture(512, 512, (context, width, height) => {
+  context.fillStyle = '#526c43'
+  context.fillRect(0, 0, width, height)
+
+  const patchColors = [
+    [54, 75, 48],
+    [102, 102, 64],
+    [39, 64, 45],
+    [121, 115, 73],
+  ] as const
+
+  for (let index = 0; index < 180; index += 1) {
+    const [red, green, blue] = patchColors[Math.floor(sample(index + 271) * patchColors.length)]
+    context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${0.1 + sample(index + 279) * 0.18})`
+    fillWrappedEllipse(
+      context,
+      width,
+      height,
+      sample(index + 287) * width,
+      sample(index + 295) * height,
+      5 + sample(index + 303) * 28,
+      4 + sample(index + 311) * 22,
+      (sample(index + 319) - 0.5) * 0.9,
+    )
+  }
+
+  context.lineCap = 'round'
+  for (let index = 0; index < 2600; index += 1) {
+    const x = sample(index + 327) * width
+    const y = sample(index + 335) * height
+    const length = 2 + sample(index + 343) * 6
+    const angle = (sample(index + 351) - 0.5) * 1.4
+    const shade = 42 + Math.floor(sample(index + 359) * 75)
+    const alpha = 0.14 + sample(index + 367) * 0.24
+    context.strokeStyle = `rgba(${shade - 8}, ${shade}, ${shade - 15}, ${alpha})`
+    context.lineWidth = 0.8 + sample(index + 375) * 0.9
+
+    for (const offsetX of [-width, 0, width]) {
+      for (const offsetY of [-height, 0, height]) {
+        context.beginPath()
+        context.moveTo(x + offsetX, y + offsetY)
+        context.lineTo(x + offsetX + Math.cos(angle) * length, y + offsetY + Math.sin(angle) * length)
+        context.stroke()
+      }
+    }
+  }
+})
+
 export const createBarkTexture = () => createTexture(128, 256, (context, width, height) => {
   context.fillStyle = '#4c3021'
   context.fillRect(0, 0, width, height)
