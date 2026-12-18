@@ -131,8 +131,11 @@ if (!routeMapSource.includes("export const getRouteMapPosition") || !minimapSour
 if (!minimapSource.includes("aria-label=\"現在位置とキロポスト\"") || !minimapSource.includes("通称位置は模式図からの推定") || !routeProgressSource.includes("通称未確認")) {
   throw new Error("ミニマップ下の通称・距離表示または暫定表示の説明がありません");
 }
-for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "２輪スリップ", "料金所跡最終コーナー"]) {
+for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "料金所跡最終コーナー"]) {
   if (!routeProgressSource.includes(nickname)) throw new Error(`通称表示がありません: ${nickname}`);
+}
+if (routeProgressSource.includes("name: '２輪スリップ'")) {
+  throw new Error("位置資料が矛盾する２輪スリップがミニマップへ表示されています");
 }
 console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 道幅9.2m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 徒歩導線 / 車両コードなし`);
 '

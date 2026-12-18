@@ -11,9 +11,10 @@ export const ROUTE_NICKNAMES = [
   { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 500, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 700, name: 'おでん屋コーナー' },
   { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 700, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 900, name: 'Z2コーナー' },
   { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 900, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, name: 'ヘアピン' },
-  { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 1400, name: '２輪スリップ' },
   { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2000, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2301, name: '料金所跡最終コーナー' },
 ] as const
+
+// ２輪スリップは古い模式図と現地投稿で位置関係が食い違うため、確認まで表示しない。
 
 export const getRouteDistance = (
   x: number,
