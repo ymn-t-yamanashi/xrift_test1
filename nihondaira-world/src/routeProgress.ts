@@ -1,8 +1,9 @@
 import {
   PREVIOUS_ROUTE_START_OFFSET_METERS,
-  ROAD_CENTERLINE_POINTS,
   type RoadPoint,
 } from './route'
+import { ROAD_RENDER_POINTS } from './roadGeometry'
+import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 
 export const ROUTE_NICKNAMES = [
   { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 200, name: 'アンデス直線' },
@@ -14,37 +15,17 @@ export const ROUTE_NICKNAMES = [
   { fromMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2000, toMeters: PREVIOUS_ROUTE_START_OFFSET_METERS + 2301, name: '料金所跡最終コーナー' },
 ] as const
 
+const ROUTE_SEGMENT_INDEX = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+
 // ２輪スリップは古い模式図と現地投稿で位置関係が食い違うため、確認まで表示しない。
 
 export const getRouteDistance = (
   x: number,
   z: number,
-  points: readonly RoadPoint[] = ROAD_CENTERLINE_POINTS,
+  points: readonly RoadPoint[] = ROAD_RENDER_POINTS,
 ) => {
-  let nearestDistanceSquared = Number.POSITIVE_INFINITY
-  let routeDistance = 0
-
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const startPoint = points[index]
-    const endPoint = points[index + 1]
-    const dx = endPoint.x - startPoint.x
-    const dz = endPoint.z - startPoint.z
-    const lengthSquared = dx * dx + dz * dz
-    const fraction = lengthSquared === 0
-      ? 0
-      : Math.min(1, Math.max(0, ((x - startPoint.x) * dx + (z - startPoint.z) * dz) / lengthSquared))
-    const nearestX = startPoint.x + dx * fraction
-    const nearestZ = startPoint.z + dz * fraction
-    const distanceSquared = (x - nearestX) ** 2 + (z - nearestZ) ** 2
-
-    if (distanceSquared < nearestDistanceSquared) {
-      nearestDistanceSquared = distanceSquared
-      routeDistance = startPoint.distanceMeters
-        + (endPoint.distanceMeters - startPoint.distanceMeters) * fraction
-    }
-  }
-
-  return routeDistance
+  const routeSegmentIndex = points === ROAD_RENDER_POINTS ? ROUTE_SEGMENT_INDEX : createRouteSegmentIndex(points)
+  return getNearestRouteProjection(x, z, points, routeSegmentIndex).nearestDistanceMeters
 }
 
 export const getRouteProgress = (x: number, z: number) => {

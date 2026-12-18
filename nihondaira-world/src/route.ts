@@ -17,7 +17,9 @@ export interface RoutePoint extends RouteWorldPoint {
   elevationMeters: number
 }
 
-export const SPAWN_DISTANCE_METERS = 5
+export const COURSE_START_DISTANCE_METERS = 3000
+export const COURSE_END_DISTANCE_METERS = 4569.858
+export const SPAWN_DISTANCE_METERS = COURSE_START_DISTANCE_METERS + 5
 
 export const ROUTE_POINTS: readonly RoutePoint[] = [
   { distanceMeters: 0.000, latitude: 34.9812895, longitude: 138.4385976, x: 0.00, y: 0.00, z: -0.00, elevationMeters: 73.87 },
@@ -1179,3 +1181,11 @@ export const HISTORIC_TOLL_SITES = [
     z: 1334.26,
   },
 ] as const
+
+/** 2018年のStreet Viewで確認した旧歩道橋。距離はOSM中心線への投影による暫定値。 */
+export const HISTORIC_PEDESTRIAN_BRIDGE = {
+  distanceMeters: 4214.829,
+  latitude: 34.967888,
+  longitude: 138.457044,
+  status: 'approximate',
+} as const

@@ -5,30 +5,13 @@ import { useTeleport } from '@xrift/world-components'
 import type { RefObject } from 'react'
 import { Vector3 } from 'three'
 import type { Group } from 'three'
-import { HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from '../route'
+import { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from '../route'
 import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from '../routeMap'
 import { getRouteProgress } from '../routeProgress'
+import { getRoadRenderPointAtDistance, getRoadRenderSlice } from '../roadGeometry'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
-}
-
-const getRoutePointAtDistance = (distanceMeters: number) => {
-  const index = ROAD_CENTERLINE_POINTS.findIndex((point, pointIndex) => pointIndex < ROAD_CENTERLINE_POINTS.length - 1
-    && point.distanceMeters <= distanceMeters
-    && ROAD_CENTERLINE_POINTS[pointIndex + 1].distanceMeters >= distanceMeters)
-  const boundedIndex = index < 0 ? ROAD_CENTERLINE_POINTS.length - 2 : index
-  const start = ROAD_CENTERLINE_POINTS[boundedIndex]
-  const end = ROAD_CENTERLINE_POINTS[boundedIndex + 1]
-  const fraction = (distanceMeters - start.distanceMeters) / (end.distanceMeters - start.distanceMeters)
-  const dx = end.x - start.x
-  const dz = end.z - start.z
-  return {
-    x: start.x + dx * fraction,
-    y: start.y + (end.y - start.y) * fraction,
-    z: start.z + dz * fraction,
-    heading: Math.atan2(dx, dz),
-  }
 }
 
 export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
@@ -42,7 +25,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const cameraLocalPosition = useRef<Vector3 | null>(null)
   const [confirmReturnToStart, setConfirmReturnToStart] = useState(false)
   const { teleport } = useTeleport()
-  const spawnPoint = useMemo(() => getRoutePointAtDistance(SPAWN_DISTANCE_METERS), [])
+  const spawnPoint = useMemo(() => getRoadRenderPointAtDistance(SPAWN_DISTANCE_METERS), [])
   const routePolyline = useMemo(
     () => ROAD_CENTERLINE_POINTS.map((point) => {
       const mapPoint = getRouteMapPosition(point.x, point.z)
@@ -50,11 +33,20 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     }).join(' '),
     [],
   )
-  const start = getRouteMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
-  const endPoint = ROUTE_POINTS[ROUTE_POINTS.length - 1]
-  const end = getRouteMapPosition(endPoint.x, endPoint.z)
-  const tunnelStartWorld = getRoutePointAtDistance(TUNNEL.fromMeters)
-  const tunnelEndWorld = getRoutePointAtDistance(TUNNEL.toMeters)
+  const coursePolyline = useMemo(
+    () => getRoadRenderSlice(COURSE_START_DISTANCE_METERS, COURSE_END_DISTANCE_METERS)
+      .map((point) => {
+        const mapPoint = getRouteMapPosition(point.x, point.z)
+        return `${mapPoint.x.toFixed(2)},${mapPoint.y.toFixed(2)}`
+      }).join(' '),
+    [],
+  )
+  const courseStartWorld = useMemo(() => getRoadRenderPointAtDistance(COURSE_START_DISTANCE_METERS), [])
+  const courseEndWorld = useMemo(() => getRoadRenderPointAtDistance(COURSE_END_DISTANCE_METERS), [])
+  const start = getRouteMapPosition(courseStartWorld.x, courseStartWorld.z)
+  const end = getRouteMapPosition(courseEndWorld.x, courseEndWorld.z)
+  const tunnelStartWorld = getRoadRenderPointAtDistance(TUNNEL.fromMeters)
+  const tunnelEndWorld = getRoadRenderPointAtDistance(TUNNEL.toMeters)
   const tunnelStart = getRouteMapPosition(tunnelStartWorld.x, tunnelStartWorld.z)
   const tunnelEnd = getRouteMapPosition(tunnelEndWorld.x, tunnelEndWorld.z)
 
@@ -180,6 +172,14 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
             strokeLinecap="round"
             strokeLinejoin="round"
           />
+          <polyline
+            points={coursePolyline}
+            fill="none"
+            stroke="#d9782f"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
           <circle cx={start.x} cy={start.y} r="3.5" fill="#267a55" stroke="#fff" strokeWidth="1.5" />
           <circle cx={end.x} cy={end.y} r="3.5" fill="#326ca8" stroke="#fff" strokeWidth="1.5" />
           <line x1={tunnelStart.x} y1={tunnelStart.y} x2={tunnelEnd.x} y2={tunnelEnd.y} stroke="#c17b28" strokeWidth="5" strokeLinecap="round" />
@@ -208,10 +208,10 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
             <strong ref={nicknameRef} style={{ textAlign: 'right' }}>通称未確認</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-            <span>起点から</span>
+            <span>モデル距離</span>
             <strong><span ref={distanceRef}>0.0km</span>（暫定）</strong>
           </div>
-          <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。実標識番号ではありません。</small>
+          <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。橙線は3km地点〜山頂側旧料金所跡。距離標は未確認です。</small>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', paddingTop: '7px', pointerEvents: 'auto' }}>
           {!confirmReturnToStart ? (

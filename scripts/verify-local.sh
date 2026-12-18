@@ -26,10 +26,12 @@ node --input-type=module -e '
 import fs from "node:fs";
 const routeSource = fs.readFileSync("src/route.ts", "utf8");
 const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
+const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
-const spawnDistance = Number(routeSource.match(/export const SPAWN_DISTANCE_METERS = ([\d.]+)/)?.[1]);
+const courseStartDistance = Number(routeSource.match(/export const COURSE_START_DISTANCE_METERS = ([\d.]+)/)?.[1]);
+const spawnDistance = Number(routeSource.match(/export const SPAWN_DISTANCE_METERS = COURSE_START_DISTANCE_METERS \+ ([\d.]+)/)?.[1]) + courseStartDistance;
 const forestSpacing = Number(constantsSource.match(/forestSpacingMeters: ([\d.]+)/)?.[1]);
 const shrubSpacing = Number(constantsSource.match(/shrubSpacingMeters: ([\d.]+)/)?.[1]);
 const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
@@ -88,14 +90,14 @@ const worldSource = fs.readFileSync("src/World.tsx", "utf8");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
   || !constantsSource.includes("export const getRoadWidthAtDistance")
-  || !worldSource.includes("ROAD_WIDTH_PROFILE.slice(1)")
+  || !roadGeometrySource.includes("ROAD_WIDTH_PROFILE.slice(1)")
   || !worldSource.includes("getRoadWidthAtDistance(point.distanceMeters)")) {
   throw new Error("道路交通センサスを反映した6m/7mの幅員プロファイルがありません");
 }
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
 }
-if (spawnDistance !== 5 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
+if (courseStartDistance !== 3000 || spawnDistance !== 3005 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
   throw new Error("静岡側の道路上の開始位置が不正です");
 }
 if (!worldSource.includes("<Skybox radius={4000} />")) {
@@ -114,8 +116,12 @@ if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") |
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
 }
-if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !worldSource.includes("point.distanceMeters % 10 === 0")) {
-  throw new Error("道路端ラインが連続形状または10m間隔の中央線表示になっていません");
+const textureSource = fs.readFileSync("src/textures.ts", "utf8");
+if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
+  throw new Error("中央線が路面テクスチャに一体化されていません");
+}
+if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />") || !routeSource.includes("HISTORIC_PEDESTRIAN_BRIDGE")) {
+  throw new Error("歴史的歩道橋の暫定再現がありません");
 }
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");

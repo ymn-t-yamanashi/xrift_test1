@@ -12,7 +12,8 @@ const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, GUARDRAIL_POST_SPACING_METERS } from './roadFixtures.ts'
-  export { PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
+  export { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
+  export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance, getRoadRenderSlice } from './roadGeometry.ts'
 `
 
 const bundle = await build({
@@ -24,13 +25,52 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_POST_SPACING_METERS, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_POST_SPACING_METERS, COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, getRoadRenderPointAtDistance, getRoadRenderSlice } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
 }
 
 assert.ok(ROAD_CENTERLINE_POINTS.length > 1000, '道路中心線にOSMの道路形状が追加されていません')
+const renderSteps = ROAD_RENDER_POINTS.slice(1).map((point, index) => point.distanceMeters - ROAD_RENDER_POINTS[index].distanceMeters)
+assert.ok(ROAD_RENDER_POINTS.length >= ROUTE_LENGTH_METERS, '描画道路の1m間隔サンプルが不足しています')
+assert.ok(renderSteps.every((step) => step > 0 && step <= 1.000001), '描画道路の最大間隔が1mを超えています')
+const maximumTurnAngle = (points) => points.slice(1, -1).reduce((maximum, point, index) => {
+  const previous = points[index]
+  const next = points[index + 2]
+  const incoming = [point.x - previous.x, point.z - previous.z]
+  const outgoing = [next.x - point.x, next.z - point.z]
+  const denominator = Math.hypot(...incoming) * Math.hypot(...outgoing) || 1
+  const cosine = Math.max(-1, Math.min(1, (incoming[0] * outgoing[0] + incoming[1] * outgoing[1]) / denominator))
+  return Math.max(maximum, Math.acos(cosine))
+}, 0)
+const rawMaximumTurn = maximumTurnAngle(ROAD_CENTERLINE_POINTS)
+const renderMaximumTurn = maximumTurnAngle(ROAD_RENDER_POINTS)
+assert.ok(renderMaximumTurn < rawMaximumTurn, '道路形状の平滑化で角度変化が減っていません')
+let rawSegmentIndex = 0
+let maximumSmoothingDeviation = 0
+for (const point of ROAD_RENDER_POINTS) {
+  while (rawSegmentIndex < ROAD_CENTERLINE_POINTS.length - 2 && ROAD_CENTERLINE_POINTS[rawSegmentIndex + 1].distanceMeters < point.distanceMeters) rawSegmentIndex += 1
+  const start = ROAD_CENTERLINE_POINTS[rawSegmentIndex]
+  const end = ROAD_CENTERLINE_POINTS[rawSegmentIndex + 1]
+  const fraction = (point.distanceMeters - start.distanceMeters) / (end.distanceMeters - start.distanceMeters)
+  maximumSmoothingDeviation = Math.max(maximumSmoothingDeviation, Math.hypot(
+    point.x - (start.x + (end.x - start.x) * fraction),
+    point.z - (start.z + (end.z - start.z) * fraction),
+  ))
+}
+assert.ok(maximumSmoothingDeviation < 0.5, `元の道路中心線からの平滑化偏差が大きすぎます: ${maximumSmoothingDeviation.toFixed(3)}m`)
+const rawHorizontalLength = ROAD_CENTERLINE_POINTS.slice(1).reduce((length, point, index) =>
+  length + Math.hypot(point.x - ROAD_CENTERLINE_POINTS[index].x, point.z - ROAD_CENTERLINE_POINTS[index].z), 0)
+const renderHorizontalLength = ROAD_RENDER_POINTS.slice(1).reduce((length, point, index) =>
+  length + Math.hypot(point.x - ROAD_RENDER_POINTS[index].x, point.z - ROAD_RENDER_POINTS[index].z), 0)
+assert.ok(Math.abs(renderHorizontalLength - rawHorizontalLength) < 2, '平滑化後の実長が原線から2m以上変化しています')
+assert.equal(COURSE_START_DISTANCE_METERS, 3000, 'コース起点')
+assert.equal(COURSE_END_DISTANCE_METERS, 4569.858, '山頂側旧料金所跡の暫定終点')
+assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_START_DISTANCE_METERS)?.distanceMeters, COURSE_START_DISTANCE_METERS, 'コース起点が描画点に含まれていません')
+assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_END_DISTANCE_METERS)?.distanceMeters, COURSE_END_DISTANCE_METERS, 'コース終点が描画点に含まれていません')
+assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters)?.distanceMeters, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters, '歩道橋位置が描画点に含まれていません')
+assert.ok(getRoadRenderSlice(COURSE_START_DISTANCE_METERS, COURSE_END_DISTANCE_METERS).length >= Math.floor(COURSE_END_DISTANCE_METERS - COURSE_START_DISTANCE_METERS) + 2, 'ミニマップのコース範囲')
 assert.equal(ROUTE_POINTS.length, 71, '100mアンカーの点数')
 assert.equal(ROUTE_POINTS[0].distanceMeters, 0, '起点距離')
 assert.equal(ROUTE_POINTS.at(-1).distanceMeters, ROUTE_LENGTH_METERS, '終点距離')
@@ -94,16 +134,7 @@ for (let index = 1; index < ROAD_CENTERLINE_POINTS.length - 1; index += 1) {
 }
 
 const getPointAtDistance = (distanceMeters) => {
-  const index = ROAD_CENTERLINE_POINTS.findIndex((point, pointIndex) => pointIndex < ROAD_CENTERLINE_POINTS.length - 1
-    && point.distanceMeters <= distanceMeters
-    && ROAD_CENTERLINE_POINTS[pointIndex + 1].distanceMeters >= distanceMeters)
-  const start = ROAD_CENTERLINE_POINTS[index]
-  const end = ROAD_CENTERLINE_POINTS[index + 1]
-  const fraction = (distanceMeters - start.distanceMeters) / (end.distanceMeters - start.distanceMeters)
-  return {
-    x: start.x + (end.x - start.x) * fraction,
-    z: start.z + (end.z - start.z) * fraction,
-  }
+  return getRoadRenderPointAtDistance(distanceMeters)
 }
 
 for (const point of ROUTE_POINTS) {
@@ -147,4 +178,4 @@ assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミ
 assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 
-console.log(`位置・表示検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 始点・終点 / 画面固定 / 前面表示`)
+console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 曲がり角最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 画面固定 / 前面表示`)

@@ -1,4 +1,5 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three'
+import { COLORS } from './constants'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -49,6 +50,12 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
     context.lineTo(x + (sample(index + 75) - 0.5) * 24, height)
     context.stroke()
   }
+
+  const centerLineWidth = width * 0.14 / 6
+  context.fillStyle = COLORS.roadCenterLine
+  context.fillRect((width - centerLineWidth) / 2, 0, centerLineWidth, height)
+  context.fillStyle = '#f1aa58'
+  context.fillRect((width - centerLineWidth * 0.24) / 2, 0, centerLineWidth * 0.24, height)
 })
 
 export const createBarkTexture = () => createTexture(128, 256, (context, width, height) => {

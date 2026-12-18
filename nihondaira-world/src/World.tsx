@@ -7,10 +7,11 @@ import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
-import { COLORS, getRoadWidthAtDistance, ROAD_WIDTH_PROFILE, WORLD_CONFIG } from './constants'
+import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getGuardrailPostDistances } from './roadFixtures'
-import { HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
 
 export interface WorldProps {
@@ -23,27 +24,6 @@ interface SegmentDecoration {
   length: number
   midpoint: RouteWorldPoint
 }
-
-const ROAD_RENDER_POINTS: readonly RoadPoint[] = (() => {
-  const breakpoints = ROAD_WIDTH_PROFILE.slice(1).map((segment) => segment.fromDistanceMeters)
-  const result: RoadPoint[] = []
-  ROAD_CENTERLINE_POINTS.forEach((point, index) => {
-    result.push(point)
-    const next = ROAD_CENTERLINE_POINTS[index + 1]
-    if (!next) return
-    for (const distanceMeters of breakpoints) {
-      if (distanceMeters <= point.distanceMeters || distanceMeters >= next.distanceMeters) continue
-      const fraction = (distanceMeters - point.distanceMeters) / (next.distanceMeters - point.distanceMeters)
-      result.push({
-        distanceMeters,
-        x: point.x + (next.x - point.x) * fraction,
-        y: point.y + (next.y - point.y) * fraction,
-        z: point.z + (next.z - point.z) * fraction,
-      })
-    }
-  })
-  return result
-})()
 
 const getNormal = (points: readonly RouteWorldPoint[], index: number) => {
   const previous = points[Math.max(0, index - 1)]
@@ -475,22 +455,14 @@ const createTerrainGeometry = (
 }
 
 const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
-  const markingSegments = useMemo(() => getSegments(points.filter((point) => point.distanceMeters % 10 === 0)), [points])
   const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points), [points])
   const edgeMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadLine, roughness: 0.8, side: DoubleSide }), [])
   useEffect(() => () => {
     edgeGeometry.dispose()
     edgeMaterial.dispose()
   }, [edgeGeometry, edgeMaterial])
-  const centerMarks = useMemo(() => markingSegments.map((segment) => ({
-    position: [segment.midpoint.x, segment.midpoint.y + 0.07, segment.midpoint.z] as [number, number, number],
-    yaw: segment.angle,
-    scale: [1, 1, segment.length * 0.48] as [number, number, number],
-  })), [markingSegments])
-
   return (
     <group>
-      <InstancedBoxes instances={centerMarks} dimensions={[0.16, 0.025, 1]} color={COLORS.roadCenterLine} roughness={0.8} />
       <mesh geometry={edgeGeometry} material={edgeMaterial} receiveShadow />
     </group>
   )
@@ -937,6 +909,62 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => (
   </group>
 )
 
+const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) => {
+  const frame = useMemo(() => getRouteFrame(points, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters), [points])
+  const stairs = useMemo(() => [-1, 1].flatMap((side) => Array.from({ length: 14 }, (_, index) => ({
+    side,
+    index,
+    z: side * (5.2 + index * 0.35),
+    y: 5.1 - index * 0.34,
+  }))), [])
+
+  return (
+    <group position={[frame.point.x, frame.point.y, frame.point.z]} rotation={[0, frame.heading + Math.PI / 2, 0]}>
+      <mesh position={[0, 5.4, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.9, 0.18, 11.2]} />
+        <meshStandardMaterial color="#57483f" metalness={0.38} roughness={0.82} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <group key={`bridge-truss-${side}`}>
+          <mesh position={[side * 0.86, 5.95, 0]} castShadow>
+            <boxGeometry args={[0.09, 1.1, 10.8]} />
+            <meshStandardMaterial color="#705342" metalness={0.4} roughness={0.82} />
+          </mesh>
+          {Array.from({ length: 11 }, (_, index) => (
+            <mesh key={`bridge-truss-post-${side}-${index}`} position={[side * 0.86, 5.95, -5 + index]} castShadow>
+              <boxGeometry args={[0.08, 1.1, 0.08]} />
+              <meshStandardMaterial color="#705342" metalness={0.4} roughness={0.82} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {[-1, 1].map((side) => (
+        <mesh key={`bridge-pier-${side}`} position={[0, 2.7, side * 5.2]} castShadow>
+          <boxGeometry args={[0.5, 5.4, 0.5]} />
+          <meshStandardMaterial color="#8a867d" roughness={0.95} />
+        </mesh>
+      ))}
+      {stairs.map(({ side, index, z, y }) => (
+        <mesh key={`bridge-step-${side}-${index}`} position={[0, y, z]} castShadow>
+          <boxGeometry args={[1.25, 0.14, 0.42]} />
+          <meshStandardMaterial color="#66564b" metalness={0.28} roughness={0.86} />
+        </mesh>
+      ))}
+      {[-1, 1].flatMap((side) => [-1, 1].map((edge) => (
+        <mesh
+          key={`bridge-stair-rail-${side}-${edge}`}
+          position={[edge * 0.72, 4.35, side * 7.55]}
+          rotation={[side * 0.62, 0, 0]}
+          castShadow
+        >
+          <boxGeometry args={[0.065, 0.065, 5.2]} />
+          <meshStandardMaterial color="#755847" metalness={0.38} roughness={0.8} />
+        </mesh>
+      )))}
+    </group>
+  )
+}
+
 const AmbientSound = () => {
   const { getContext, getDestination } = useWorldAudio()
 
@@ -1225,6 +1253,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <KilometerPosts points={ROUTE_POINTS} />
         <Tunnel points={ROAD_RENDER_POINTS} />
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
+        <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />
 
         <group position={spawnPosition}>
           <SpawnPoint yaw={spawnYaw} />
