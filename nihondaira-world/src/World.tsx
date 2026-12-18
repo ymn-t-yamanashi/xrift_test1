@@ -1,4 +1,4 @@
-import { RigidBody } from '@react-three/rapier'
+import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, SRGBColorSpace } from 'three'
@@ -216,40 +216,62 @@ const RoadMarkings = ({ segments }: { segments: readonly SegmentDecoration[] }) 
 const Guardrails = ({ points }: { points: readonly RouteWorldPoint[] }) => {
   const segments = useMemo(() => getSegments(points), [points])
   const posts = points.filter((_, index) => index % 2 === 1)
+  const sides = [-1, 1] as const
 
   return (
     <group>
-      {posts.map((point, index) => {
-        const sourceIndex = index * 2 + 1
-        const normal = getNormal(points, sourceIndex)
-        const x = point.x + normal.x * (WORLD_CONFIG.roadWidth / 2 + 0.35)
-        const z = point.z + normal.z * (WORLD_CONFIG.roadWidth / 2 + 0.35)
-        return (
-          <mesh key={`post-${index}`} position={[x, point.y + 0.55, z]} castShadow>
-            <boxGeometry args={[0.12, 1.1, 0.12]} />
-            <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.85} />
-          </mesh>
-        )
-      })}
-      {segments.map((segment, index) => {
-        const normal = getNormal(points, index)
-        const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
-        return (
-          <mesh
-            key={`rail-${index}`}
-            position={[
-              segment.midpoint.x + normal.x * offset,
-              segment.midpoint.y + 1.02,
-              segment.midpoint.z + normal.z * offset,
-            ]}
-            rotation={[0, segment.angle, 0]}
-            castShadow
-          >
-            <boxGeometry args={[0.12, 0.16, segment.length + 0.2]} />
-            <meshStandardMaterial color={COLORS.guardrail} metalness={0.45} roughness={0.65} />
-          </mesh>
-        )
-      })}
+      {sides.map((side) => (
+        <group key={`guardrail-side-${side}`}>
+          {posts.map((point, index) => {
+            const sourceIndex = index * 2 + 1
+            const normal = getNormal(points, sourceIndex)
+            const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
+            const x = point.x + normal.x * offset * side
+            const z = point.z + normal.z * offset * side
+            return (
+              <mesh key={`post-${side}-${index}`} position={[x, point.y + 0.55, z]} castShadow>
+                <boxGeometry args={[0.12, 1.1, 0.12]} />
+                <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.85} />
+              </mesh>
+            )
+          })}
+          {segments.map((segment, index) => {
+            const normal = getNormal(points, index)
+            const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
+            const x = segment.midpoint.x + normal.x * offset * side
+            const z = segment.midpoint.z + normal.z * offset * side
+            return (
+              <mesh
+                key={`rail-${side}-${index}`}
+                position={[x, segment.midpoint.y + 1.02, z]}
+                rotation={[0, segment.angle, 0]}
+                castShadow
+              >
+                <boxGeometry args={[0.12, 0.16, segment.length + 0.2]} />
+                <meshStandardMaterial color={COLORS.guardrail} metalness={0.45} roughness={0.65} />
+              </mesh>
+            )
+          })}
+        </group>
+      ))}
+      <RigidBody type="fixed" colliders={false}>
+        {sides.flatMap((side) => segments.map((segment, index) => {
+          const normal = getNormal(points, index)
+          const offset = WORLD_CONFIG.roadWidth / 2 + 0.35
+          return (
+            <CuboidCollider
+              key={`guardrail-collider-${side}-${index}`}
+              args={[0.08, 0.55, (segment.length + 0.2) / 2]}
+              position={[
+                segment.midpoint.x + normal.x * offset * side,
+                segment.midpoint.y + 0.55,
+                segment.midpoint.z + normal.z * offset * side,
+              ]}
+              rotation={[0, segment.angle, 0]}
+            />
+          )
+        }))}
+      </RigidBody>
     </group>
   )
 }

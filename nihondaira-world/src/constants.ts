@@ -4,7 +4,7 @@ export const WORLD_CONFIG = {
   terrainCenterX: 500,
   terrainCenterZ: 0,
   worldUnitsPerMeter: 1,
-  roadWidth: 4.6,
+  roadWidth: 9.2,
 } as const
 
 export const COLORS = {
