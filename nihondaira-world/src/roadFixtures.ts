@@ -14,6 +14,13 @@ export const OBSERVED_CURVE_FIXTURE = {
   chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236],
 } as const
 
+// 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
+export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
+  distanceMeters: 3310,
+  side: 1,
+  text: ['急カーブ', '速度落とそう'],
+} as const
+
 export const hasObservedRetainingWall = (distanceMeters: number, side: number) =>
   side === OBSERVED_CURVE_FIXTURE.side
   && distanceMeters >= OBSERVED_CURVE_FIXTURE.fromDistanceMeters

@@ -2,14 +2,14 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE } from './roadFixtures'
+import { getGuardrailPostDistances, hasObservedRetainingWall, OBSERVED_CURVE_FIXTURE, OBSERVED_ROADSIDE_CAUTION_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createRoadTexture } from './textures'
@@ -616,6 +616,81 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
           ))}
         </group>
       ))}
+    </group>
+  )
+}
+
+const makeVerticalRoadsideSignTexture = (columns: readonly string[]) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 320
+  canvas.height = 576
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.fillStyle = '#f4f4eb'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#285f91'
+  context.lineWidth = 12
+  context.strokeRect(8, 8, canvas.width - 16, canvas.height - 16)
+  context.strokeStyle = '#285f91'
+  context.lineWidth = 3
+  context.strokeRect(20, 20, canvas.width - 40, canvas.height - 40)
+  context.fillStyle = '#245b8c'
+  context.font = 'bold 54px sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+
+  const drawVerticalColumn = (text: string, x: number, startY: number) => {
+    Array.from(text).forEach((character, index) => {
+      const y = startY + index * 72
+      if (character === 'ー') {
+        context.save()
+        context.translate(x, y)
+        context.rotate(Math.PI / 2)
+        context.fillText(character, 0, 0)
+        context.restore()
+      } else {
+        context.fillText(character, x, y)
+      }
+    })
+  }
+
+  drawVerticalColumn(columns[0] ?? '', 226, 146)
+  drawVerticalColumn(columns[1] ?? '', 102, 74)
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+const ObservedRoadsideCautionSign = ({ points }: { points: readonly RoadPoint[] }) => {
+  const { distanceMeters, side, text } = OBSERVED_ROADSIDE_CAUTION_SIGN
+  const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
+  const texture = useMemo(() => makeVerticalRoadsideSignTexture(text), [text])
+  useEffect(() => () => texture?.dispose(), [texture])
+  const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.72
+  const position: [number, number, number] = [
+    frame.point.x + frame.normal.x * offset * side,
+    frame.point.y,
+    frame.point.z + frame.normal.z * offset * side,
+  ]
+
+  return (
+    <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
+      <mesh position={[0, 0.92, 0]} castShadow>
+        <cylinderGeometry args={[0.035, 0.045, 1.84, 7]} />
+        <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.12} />
+      </mesh>
+      <mesh position={[0, 1.78, 0]} castShadow>
+        <boxGeometry args={[0.55, 0.98, 0.07]} />
+        <meshStandardMaterial color="#f4f4eb" roughness={0.82} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, 1.78, 0.041]}>
+          <planeGeometry args={[0.50, 0.92]} />
+          <meshBasicMaterial map={texture} side={FrontSide} toneMapped={false} />
+        </mesh>
+      )}
     </group>
   )
 }
@@ -1331,6 +1406,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <DistantLandscape />
         <Road points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
+        <ObservedRoadsideCautionSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
         <Forest points={ROAD_RENDER_POINTS} />
         <KilometerPosts points={ROUTE_POINTS} />

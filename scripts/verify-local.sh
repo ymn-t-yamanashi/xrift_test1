@@ -114,14 +114,24 @@ if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: ba
 if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />") || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />") || !worldSource.includes("const Forest") || !worldSource.includes("const createConiferCanopyGeometry") || !worldSource.includes("const createBroadleafCanopyGeometry") || !worldSource.includes("mergeGeometries(layers)") || !worldSource.includes("mergeGeometries(lobes)") || !worldSource.includes("<instancedMesh ref={trunkRef}") || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}") || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") || !worldSource.includes("<instancedMesh ref={shrubRef}") || forestSpacing !== 20 || shrubSpacing !== 40 || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters") || !worldSource.includes("WORLD_CONFIG.shrubSpacingMeters") || !worldSource.includes("species: variation(")) {
   throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
 }
-if (!roadFixturesSource.includes("export const OBSERVED_CURVE_FIXTURE")
-  || !roadFixturesSource.includes("chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236]")
-  || !worldSource.includes("const RetainingWall")
-  || !worldSource.includes("OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map")
-  || !worldSource.includes("<RetainingWall points={points} />")
-  || !worldSource.includes("hasObservedRetainingWall")
-  || worldSource.includes("point.distanceMeters % 400 === 0")) {
-  throw new Error("Street Viewで確認した3.2km付近の擁壁・矢印板またはガードレール切替がありません");
+const observedFixtureChecks = [
+  ["3.2km fixture", roadFixturesSource.includes("export const OBSERVED_CURVE_FIXTURE")],
+  ["chevron positions", roadFixturesSource.includes("chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236]")],
+  ["3.3km sign fixture", roadFixturesSource.includes("export const OBSERVED_ROADSIDE_CAUTION_SIGN")],
+  ["3.3km sign station", roadFixturesSource.includes("distanceMeters: 3310")],
+  ["observed sign text", roadFixturesSource.includes(`text: [${String.fromCharCode(39)}急カーブ${String.fromCharCode(39)}, ${String.fromCharCode(39)}速度落とそう${String.fromCharCode(39)}]`)],
+  ["retaining wall component", worldSource.includes("const RetainingWall")],
+  ["caution sign component", worldSource.includes("const ObservedRoadsideCautionSign")],
+  ["vertical sign texture", worldSource.includes("makeVerticalRoadsideSignTexture")],
+  ["caution sign render", worldSource.includes("<ObservedRoadsideCautionSign points={ROAD_RENDER_POINTS} />")],
+  ["chevron render", worldSource.includes("OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map")],
+  ["retaining wall render", worldSource.includes("<RetainingWall points={points} />")],
+  ["guardrail replacement", worldSource.includes("hasObservedRetainingWall")],
+  ["old generic signs removed", !worldSource.includes("point.distanceMeters % 400 === 0")],
+]
+const failedObservedFixtureChecks = observedFixtureChecks.filter(([, passed]) => !passed).map(([name]) => name)
+if (failedObservedFixtureChecks.length > 0) {
+  throw new Error(`Street Viewアセットの検証に失敗しました: ${failedObservedFixtureChecks.join(", ")}`)
 }
 if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("getMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) > 0.18")) {
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
