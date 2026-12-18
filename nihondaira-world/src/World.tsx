@@ -1385,11 +1385,13 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       for (const side of [-1, 1]) {
         for (const row of [0, 1]) {
           const longitudinal = (variation(point.distanceMeters, side, row, 1) - 0.5) * (row === 0 ? 18 : 30)
-          const lateral = 12 + row * 14 + variation(point.distanceMeters, side, row, 2) * 10
+          const lateral = (row === 0 ? 8 : 16) + variation(point.distanceMeters, side, row, 2) * (row === 0 ? 4 : 8)
           const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
-          const scale = 1.8 + variation(point.distanceMeters, side, row, 3) * 1.4
+          const scale = row === 0
+            ? 1.6 + variation(point.distanceMeters, side, row, 3) * 0.9
+            : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
           trees.push({
             position: [x, ground.height, z],
             scale,
@@ -1437,7 +1439,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
-    const canopyColor = new Color().setHSL(0.28 + foliageHue * 0.07, 0.42, 0.32 + foliageLightness * 0.12)
+    const canopyColor = new Color().setHSL(0.28 + foliageHue * 0.07, 0.42, 0.35 + foliageLightness * 0.14)
     const broadleaf = species === 'broadleaf'
     return {
       canopyColor,
@@ -1526,7 +1528,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
       <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
         <AmbientSound />
-        <ambientLight intensity={0.45} />
+        <ambientLight intensity={0.35} />
+        <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
         <directionalLight
           position={[30, 45, 20]}
           intensity={1.7}

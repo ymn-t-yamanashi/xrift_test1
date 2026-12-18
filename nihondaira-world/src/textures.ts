@@ -184,7 +184,7 @@ export const createBarkTexture = () => createTexture(128, 256, (context, width, 
 })
 
 export const createFoliageTexture = () => createTexture(256, 256, (context, width, height) => {
-  context.fillStyle = '#355c39'
+  context.fillStyle = '#617853'
   context.fillRect(0, 0, width, height)
 
   for (let index = 0; index < 260; index += 1) {

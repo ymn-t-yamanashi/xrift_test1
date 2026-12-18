@@ -120,28 +120,30 @@ if (!worldSource.includes(uvAttribute)) {
 if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
-if (!worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />")
-  || !worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />")
-  || !worldSource.includes("const Forest")
-  || !worldSource.includes("const createConiferCanopyGeometry")
-  || !worldSource.includes("new ConeGeometry(radius, height, 12, 1)")
-  || !worldSource.includes("{ radius: 0.46, height: 1.3, centerY: 3.12, rotationY: 0.69 }")
-  || !worldSource.includes("const createBroadleafCanopyGeometry")
-  || !worldSource.includes("new IcosahedronGeometry(1, 1)")
-  || !worldSource.includes("mesh.setColorAt(index, colors[index])")
-  || !worldSource.includes("canopyColor")
-  || !worldSource.includes("mergeGeometries(layers)")
-  || !worldSource.includes("mergeGeometries(lobes)")
-  || !worldSource.includes("<instancedMesh ref={trunkRef}")
-  || !worldSource.includes("<instancedMesh ref={coniferCanopyRef}")
-  || !worldSource.includes("<instancedMesh ref={broadleafCanopyRef}")
-  || !worldSource.includes("<instancedMesh ref={shrubRef}")
-  || forestSpacing !== 10
-  || shrubSpacing !== 40
-  || !worldSource.includes("WORLD_CONFIG.forestSpacingMeters")
-  || !worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")
-  || !worldSource.includes("species: variation(")) {
-  throw new Error("実景レビューの下草・視線誘導標または植生インスタンスがありません");
+const vegetationChecks = [
+  ["curve warning signs", worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />")],
+  ["utility poles", worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />")],
+  ["forest component", worldSource.includes("const Forest")],
+  ["roadside tree rows", worldSource.includes("const lateral = (row === 0 ? 8 : 16) + variation(point.distanceMeters, side, row, 2) * (row === 0 ? 4 : 8)")],
+  ["near tree scale", worldSource.includes("1.6 + variation(point.distanceMeters, side, row, 3) * 0.9")],
+  ["far tree scale", worldSource.includes("2.1 + variation(point.distanceMeters, side, row, 3) * 1.2")],
+  ["conifer geometry", worldSource.includes("const createConiferCanopyGeometry") && worldSource.includes("new ConeGeometry(radius, height, 12, 1)") && worldSource.includes("{ radius: 0.46, height: 1.3, centerY: 3.12, rotationY: 0.69 }")],
+  ["broadleaf geometry", worldSource.includes("const createBroadleafCanopyGeometry") && worldSource.includes("new IcosahedronGeometry(1, 1)")],
+  ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, colors[index])") && worldSource.includes("canopyColor")],
+  ["merged canopy geometry", worldSource.includes("mergeGeometries(layers)") && worldSource.includes("mergeGeometries(lobes)")],
+  ["tree and shrub instances", worldSource.includes("<instancedMesh ref={trunkRef}") && worldSource.includes("<instancedMesh ref={coniferCanopyRef}") && worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") && worldSource.includes("<instancedMesh ref={shrubRef}")],
+  ["vegetation spacing", forestSpacing === 10 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
+  ["tree species variation", worldSource.includes("species: variation(")],
+  ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
+];
+const failedVegetationChecks = vegetationChecks.filter(([, passed]) => !passed).map(([name]) => name);
+if (failedVegetationChecks.length > 0) {
+  throw new Error(`実景レビューの植生・視線誘導標チェックに失敗しました: ${failedVegetationChecks.join(", ")}`);
+}
+const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
+const outerGuardrailEdge = 7 / 2 + 0.35 + 0.06;
+if (nearestRoadsideCanopy <= outerGuardrailEdge) {
+  throw new Error("道路側の樹冠がガードレール内へ入り込む可能性があります");
 }
 const observedFixtureChecks = [
   ["3.2km fixture", roadFixturesSource.includes("export const OBSERVED_CURVE_FIXTURE")],
