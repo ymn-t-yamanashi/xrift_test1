@@ -109,8 +109,15 @@ if (!worldSource.includes("point.distanceMeters % 100 === 0") || worldSource.inc
 }
 const minimapSource = fs.readFileSync("src/components/RouteMinimap.tsx", "utf8");
 const routeProgressSource = fs.readFileSync("src/routeProgress.ts", "utf8");
+const routeMapSource = fs.readFileSync("src/routeMap.ts", "utf8");
+const singleQuote = String.fromCharCode(39);
+const markerXAttribute = `marker.setAttribute(${singleQuote}cx${singleQuote}, mapPoint.x.toFixed(2))`;
+const markerYAttribute = `marker.setAttribute(${singleQuote}cy${singleQuote}, mapPoint.y.toFixed(2))`;
 if (!routeProgressSource.includes("export const getRouteDistance") || !routeProgressSource.includes("kilometerPostMeters: Math.round(distanceMeters / 100) * 100") || !minimapSource.includes("getRouteProgress(playerPosition.x, playerPosition.z)")) {
   throw new Error("ミニマップの100m単位の起点距離計算がありません");
+}
+if (!routeMapSource.includes("export const getRouteMapPosition") || !minimapSource.includes("getRouteMapPosition(playerPosition.x, playerPosition.z)") || !minimapSource.includes(markerXAttribute) || !minimapSource.includes(markerYAttribute)) {
+  throw new Error("ミニマップの現在位置座標更新がありません");
 }
 if (!minimapSource.includes("aria-label=\"現在位置とキロポスト\"") || !minimapSource.includes("通称位置は模式図からの推定") || !routeProgressSource.includes("通称未確認")) {
   throw new Error("ミニマップ下の通称・距離表示または暫定表示の説明がありません");

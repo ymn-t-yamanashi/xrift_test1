@@ -4,32 +4,12 @@ import { useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Group, Vector3 } from 'three'
 import { HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, ROUTE_POINTS, TUNNEL } from '../route'
+import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from '../routeMap'
 import { getRouteProgress } from '../routeProgress'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
 }
-
-const VIEW_WIDTH = 200
-const VIEW_HEIGHT = 150
-const VIEW_PADDING = 12
-
-const ROUTE_BOUNDS = ROAD_CENTERLINE_POINTS.reduce(
-  (bounds, point) => ({
-    minX: Math.min(bounds.minX, point.x),
-    maxX: Math.max(bounds.maxX, point.x),
-    minZ: Math.min(bounds.minZ, point.z),
-    maxZ: Math.max(bounds.maxZ, point.z),
-  }),
-  { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
-)
-
-const MAP_SCALE = Math.min(
-  (VIEW_WIDTH - VIEW_PADDING * 2) / (ROUTE_BOUNDS.maxX - ROUTE_BOUNDS.minX),
-  (VIEW_HEIGHT - VIEW_PADDING * 2) / (ROUTE_BOUNDS.maxZ - ROUTE_BOUNDS.minZ),
-)
-const MAP_OFFSET_X = (VIEW_WIDTH - (ROUTE_BOUNDS.maxX - ROUTE_BOUNDS.minX) * MAP_SCALE) / 2
-const MAP_OFFSET_Y = (VIEW_HEIGHT - (ROUTE_BOUNDS.maxZ - ROUTE_BOUNDS.minZ) * MAP_SCALE) / 2
 
 const getRoutePointAtDistance = (distanceMeters: number) => {
   const index = ROAD_CENTERLINE_POINTS.findIndex((point, pointIndex) => pointIndex < ROAD_CENTERLINE_POINTS.length - 1
@@ -45,16 +25,6 @@ const getRoutePointAtDistance = (distanceMeters: number) => {
   }
 }
 
-const toMapPosition = (x: number, z: number) => {
-  const mapX = Math.min(ROUTE_BOUNDS.maxX, Math.max(ROUTE_BOUNDS.minX, x))
-  const mapZ = Math.min(ROUTE_BOUNDS.maxZ, Math.max(ROUTE_BOUNDS.minZ, z))
-
-  return {
-    x: MAP_OFFSET_X + (mapX - ROUTE_BOUNDS.minX) * MAP_SCALE,
-    y: MAP_OFFSET_Y + (ROUTE_BOUNDS.maxZ - mapZ) * MAP_SCALE,
-  }
-}
-
 export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const camera = useThree((state) => state.camera)
   const markerRef = useRef<SVGCircleElement>(null)
@@ -63,18 +33,18 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const routePolyline = useMemo(
     () => ROAD_CENTERLINE_POINTS.map((point) => {
-      const mapPoint = toMapPosition(point.x, point.z)
+      const mapPoint = getRouteMapPosition(point.x, point.z)
       return `${mapPoint.x.toFixed(2)},${mapPoint.y.toFixed(2)}`
     }).join(' '),
     [],
   )
-  const start = toMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
+  const start = getRouteMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
   const endPoint = ROUTE_POINTS[ROUTE_POINTS.length - 1]
-  const end = toMapPosition(endPoint.x, endPoint.z)
+  const end = getRouteMapPosition(endPoint.x, endPoint.z)
   const tunnelStartWorld = getRoutePointAtDistance(TUNNEL.fromMeters)
   const tunnelEndWorld = getRoutePointAtDistance(TUNNEL.toMeters)
-  const tunnelStart = toMapPosition(tunnelStartWorld.x, tunnelStartWorld.z)
-  const tunnelEnd = toMapPosition(tunnelEndWorld.x, tunnelEndWorld.z)
+  const tunnelStart = getRouteMapPosition(tunnelStartWorld.x, tunnelStartWorld.z)
+  const tunnelEnd = getRouteMapPosition(tunnelEndWorld.x, tunnelEndWorld.z)
 
   useFrame(() => {
     const worldRoot = worldRootRef.current
@@ -85,7 +55,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     worldRoot.updateWorldMatrix(true, false)
     camera.getWorldPosition(cameraWorldPosition.current)
     const playerPosition = worldRoot.worldToLocal(cameraWorldPosition.current)
-    const mapPoint = toMapPosition(playerPosition.x, playerPosition.z)
+    const mapPoint = getRouteMapPosition(playerPosition.x, playerPosition.z)
     marker.setAttribute('cx', mapPoint.x.toFixed(2))
     marker.setAttribute('cy', mapPoint.y.toFixed(2))
 
@@ -139,10 +109,10 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
         <svg
           role="img"
           aria-label="静岡側の代表区間と現在位置"
-          viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+          viewBox={`0 0 ${ROUTE_MAP_VIEW_WIDTH} ${ROUTE_MAP_VIEW_HEIGHT}`}
           style={{ display: 'block', width: '100%', height: 'auto', overflow: 'visible' }}
         >
-          <rect x="0" y="0" width={VIEW_WIDTH} height={VIEW_HEIGHT} rx="8" fill="#eaf0f4" />
+          <rect x="0" y="0" width={ROUTE_MAP_VIEW_WIDTH} height={ROUTE_MAP_VIEW_HEIGHT} rx="8" fill="#eaf0f4" />
           <polyline
             points={routePolyline}
             fill="none"
@@ -163,7 +133,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           <circle cx={end.x} cy={end.y} r="3.5" fill="#326ca8" stroke="#fff" strokeWidth="1.5" />
           <line x1={tunnelStart.x} y1={tunnelStart.y} x2={tunnelEnd.x} y2={tunnelEnd.y} stroke="#c17b28" strokeWidth="5" strokeLinecap="round" />
           {HISTORIC_TOLL_SITES.map((site) => {
-            const marker = toMapPosition(site.x, site.z)
+            const marker = getRouteMapPosition(site.x, site.z)
             return (
               <circle key={`toll-site-${site.id}`} cx={marker.x} cy={marker.y} r="3.5" fill="#d47b23" stroke="#fff" strokeWidth="1.5">
                 <title>{site.name}の旧料金所跡{site.status === 'approximate' ? '（位置推定）' : ''}</title>

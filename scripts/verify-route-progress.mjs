@@ -7,6 +7,7 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const sourceDirectory = path.join(repositoryRoot, 'nihondaira-world', 'src')
 const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
+  export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
 `
 
@@ -19,7 +20,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteProgress, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -35,6 +36,16 @@ for (const point of ROAD_CENTERLINE_POINTS) {
 }
 
 let testedLaneOffsets = 0
+const mapPositions = ROAD_CENTERLINE_POINTS.map((point) => getRouteMapPosition(point.x, point.z))
+for (const [index, position] of mapPositions.entries()) {
+  assert.ok(position.x >= 12 && position.x <= ROUTE_MAP_VIEW_WIDTH - 12, `ミニマップX範囲 ${index}`)
+  assert.ok(position.y >= 12 && position.y <= ROUTE_MAP_VIEW_HEIGHT - 12, `ミニマップY範囲 ${index}`)
+  if (index > 0) {
+    const previous = mapPositions[index - 1]
+    assert.ok(Math.hypot(position.x - previous.x, position.y - previous.y) > 0, `ミニマップ経路の連続点 ${index}`)
+  }
+}
+
 for (let index = 1; index < ROAD_CENTERLINE_POINTS.length - 1; index += 1) {
   const previous = ROAD_CENTERLINE_POINTS[index - 1]
   const point = ROAD_CENTERLINE_POINTS[index]
@@ -91,5 +102,8 @@ const endpoint = getPointAtDistance(ROUTE_LENGTH_METERS)
 const endpointProgress = getRouteProgress(endpoint.x, endpoint.z)
 assertNear(endpointProgress.distanceMeters, ROUTE_LENGTH_METERS, 0.01, '終点での現在距離')
 assert.equal(endpointProgress.kilometerPostMeters, Math.round(ROUTE_LENGTH_METERS / 100) * 100, '終点の距離標表示')
+const startMapPosition = getRouteMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
+const endMapPosition = getRouteMapPosition(ROUTE_POINTS.at(-1).x, ROUTE_POINTS.at(-1).z)
+assert.ok(Math.hypot(endMapPosition.x - startMapPosition.x, endMapPosition.y - startMapPosition.y) > 20, '起点と終点のミニマップ位置')
 
-console.log(`位置計算検証成功: 中心線${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 道路端オフセット${testedLaneOffsets}方向 / 通称境界${nicknameCases.length}点 / 始点・終点`)
+console.log(`位置計算検証成功: 中心線・ミニマップ${ROAD_CENTERLINE_POINTS.length}点 / 距離アンカー${ROUTE_POINTS.length}点 / 道路端オフセット${testedLaneOffsets}方向 / 通称境界${nicknameCases.length}点 / 始点・終点`)
