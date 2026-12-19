@@ -210,7 +210,7 @@ export const OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN = {
   side: -1,
 } as const
 
-// 2026年5月の2km・3km・3.5km・4.4km付近Street Viewで読める路面数字。駅程と寸法は概算。
+// 2026年5月の2km・3km・3.5km・4.05km・4.4km・6.3km付近Street Viewで読める路面数字。駅程と寸法は概算。
 export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
   {
     distanceMeters: 2000,
@@ -238,6 +238,15 @@ export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
     lengthMeters: 2,
     text: '40',
     color: '#d9782f',
+  },
+  {
+    distanceMeters: 4050,
+    side: -1,
+    lateralOffsetMeters: 0.75,
+    widthMeters: 1.35,
+    lengthMeters: 2,
+    text: '40',
+    color: '#eeeae2',
   },
   {
     distanceMeters: 4400,
