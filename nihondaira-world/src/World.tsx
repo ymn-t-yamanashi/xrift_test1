@@ -698,10 +698,12 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         return [{ segment: getSegments([start, end])[0] }]
       })
       const transitionSegments = OBSERVED_GUARDRAIL_GAPS
-        .filter((gap) => gap.sides.some((gapSide) => gapSide === side))
+        .filter((gap) => !('virtualCollider' in gap && gap.virtualCollider === false)
+          && gap.sides.some((gapSide) => gapSide === side))
         .flatMap((gap) => [gap.fromDistanceMeters, gap.toDistanceMeters].flatMap((distanceMeters) => {
           const pointIndex = pointIndexByDistance.get(distanceMeters)
           if (pointIndex === undefined) return []
+          if (hasGuardrailAt(distanceMeters - 0.5, side) === hasGuardrailAt(distanceMeters + 0.5, side)) return []
           const physicalEdge = getGuardrailCenter(points, pointIndex, side)
           const virtualEdge = getGuardrailCenter(points, pointIndex, side, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS)
           return [{ segment: getSegments([physicalEdge, virtualEdge])[0] }]
@@ -1390,14 +1392,63 @@ const createTunnelLiningGeometry = (points: readonly RoadPoint[]) => {
   return geometry
 }
 
+const TUNNEL_WALL_COLLIDER_SPACING_METERS = 2
+const TUNNEL_WALL_COLLIDER_HALF_THICKNESS_METERS = 0.08
+const TUNNEL_WALL_COLLIDER_HALF_HEIGHT_METERS = 2.05
+const TUNNEL_WALL_COLLIDER_CENTER_OFFSET_METERS = 4.8 + TUNNEL_WALL_COLLIDER_HALF_THICKNESS_METERS
+
+const createTunnelWallColliders = (points: readonly RoadPoint[]) => {
+  const wallColliders: Array<{
+    key: string
+    args: [number, number, number]
+    position: [number, number, number]
+    rotation: [number, number, number]
+  }> = []
+
+  for (let startDistanceMeters = TUNNEL.fromMeters; startDistanceMeters < TUNNEL.toMeters; startDistanceMeters += TUNNEL_WALL_COLLIDER_SPACING_METERS) {
+    const endDistanceMeters = Math.min(startDistanceMeters + TUNNEL_WALL_COLLIDER_SPACING_METERS, TUNNEL.toMeters)
+    const centerDistanceMeters = (startDistanceMeters + endDistanceMeters) / 2
+    const frame = getRouteFrame(points, centerDistanceMeters)
+    const halfLengthMeters = (endDistanceMeters - startDistanceMeters) / 2 + 0.04
+
+    for (const side of [-1, 1]) {
+      const lateralOffsetMeters = side * TUNNEL_WALL_COLLIDER_CENTER_OFFSET_METERS
+      wallColliders.push({
+        key: `tunnel-wall-${side}-${startDistanceMeters.toFixed(3)}`,
+        args: [
+          TUNNEL_WALL_COLLIDER_HALF_THICKNESS_METERS,
+          TUNNEL_WALL_COLLIDER_HALF_HEIGHT_METERS,
+          halfLengthMeters,
+        ],
+        position: [
+          frame.point.x + frame.normal.x * lateralOffsetMeters,
+          frame.point.y + TUNNEL_WALL_COLLIDER_HALF_HEIGHT_METERS,
+          frame.point.z + frame.normal.z * lateralOffsetMeters,
+        ],
+        rotation: [0, frame.heading, 0],
+      })
+    }
+  }
+
+  return wallColliders
+}
+
 const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createTunnelLiningGeometry(points), [points])
+  const wallColliders = useMemo(() => createTunnelWallColliders(points), [points])
   useEffect(() => () => geometry.dispose(), [geometry])
 
   return (
-    <mesh geometry={geometry} receiveShadow castShadow>
-      <meshStandardMaterial color={COLORS.tunnelLining} roughness={0.95} side={DoubleSide} />
-    </mesh>
+    <>
+      <RigidBody type="fixed" colliders={false} friction={0.85} restitution={0}>
+        {wallColliders.map(({ key, args, position, rotation }) => (
+          <CuboidCollider key={key} args={args} position={position} rotation={rotation} />
+        ))}
+      </RigidBody>
+      <mesh geometry={geometry} receiveShadow castShadow>
+        <meshStandardMaterial color={COLORS.tunnelLining} roughness={0.95} side={DoubleSide} />
+      </mesh>
+    </>
   )
 }
 

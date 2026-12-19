@@ -1,9 +1,11 @@
+import { TUNNEL } from './route'
+
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
 export const GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1
 export const GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2
 export const GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 0.35
-// Issue #29の指定に合わせ、仮想柵は車道端から外側へ2m離して配置する。
+// Issue #29の指定に合わせ、仮想柵は路肩を含む道路表面の外端から外側へ2m離して配置する。
 export const VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 2
 
 export const getGuardrailOffsetFromCenterline = (roadWidthMeters: number, roadEdgeClearanceMeters: number) =>
@@ -57,7 +59,7 @@ export const OBSERVED_GUARDRAIL_GAP = {
   side: -1,
 } as const
 
-// 2026年5月の4.2km付近Street Viewでは両側に金属柵が見えない。前後端は画像範囲からの近似。
+// 2026年5月のStreet Viewから近似したガードレール欠落区間。駅程・左右・区間端は連続測量ではない。
 export const OBSERVED_GUARDRAIL_GAPS = [
   {
     fromDistanceMeters: OBSERVED_GUARDRAIL_GAP.fromDistanceMeters,
@@ -68,6 +70,23 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     fromDistanceMeters: 4180,
     toDistanceMeters: 4240,
     sides: [-1, 1],
+  },
+  {
+    fromDistanceMeters: 5050,
+    toDistanceMeters: 5320,
+    sides: [1],
+  },
+  {
+    fromDistanceMeters: 5250,
+    toDistanceMeters: TUNNEL.fromMeters,
+    sides: [-1],
+  },
+  {
+    fromDistanceMeters: TUNNEL.fromMeters,
+    toDistanceMeters: TUNNEL.toMeters,
+    sides: [-1, 1],
+    // トンネル内は仮想柵ではなく、コンクリート側壁の衝突形状で逸脱を防ぐ。
+    virtualCollider: false,
   },
 ] as const
 
@@ -135,7 +154,8 @@ export const hasGuardrailAt = (distanceMeters: number, side: number) =>
 
 // 実物の柵がない区間は見た目だけ開け、コース逸脱防止の見えない衝突柵を残す。
 export const hasVirtualGuardrailAt = (distanceMeters: number, side: number) =>
-  OBSERVED_GUARDRAIL_GAPS.some((gap) => gap.sides.some((gapSide) => gapSide === side)
+  OBSERVED_GUARDRAIL_GAPS.some((gap) => !('virtualCollider' in gap && gap.virtualCollider === false)
+    && gap.sides.some((gapSide) => gapSide === side)
     && distanceMeters >= gap.fromDistanceMeters
     && distanceMeters <= gap.toDistanceMeters)
   && !hasObservedRetainingWall(distanceMeters, side)
