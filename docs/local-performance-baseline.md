@@ -7,10 +7,10 @@
 
 | 指標 | 値 | 備考 |
 |---|---:|---|
-| 全JavaScript | 10,062,140 bytes | 34ファイル。version 38ビルド。XRift共有チャンクを含む |
-| 全JavaScriptのgzip合計 | 2,715,461 bytes | version 38。ファイル単位のgzipサイズ合計 |
-| 共有チャンク等を除くJavaScript | 1,364,459 bytes | 18ファイル。version 38。共有チャンク、Rapier、HLSを除外した暫定値 |
-| 共有チャンク等を除くgzip合計 | 528,017 bytes | version 38。共有チャンク、Rapier、HLSを除外した暫定値 |
+| 全JavaScript | 10,073,302 bytes | 34ファイル。version 43ビルド。XRift共有チャンクを含む |
+| 全JavaScriptのgzip合計 | 2,717,633 bytes | version 43。ファイル単位のgzipサイズ合計 |
+| 共有チャンク等を除くJavaScript | 1,375,621 bytes | 18ファイル。version 43。共有チャンク、Rapier、HLSを除外した暫定値 |
+| 共有チャンク等を除くgzip合計 | 530,189 bytes | version 43。共有チャンク、Rapier、HLSを除外した暫定値 |
 | 道路メッシュ中心線 | 元線1,038点 / 描画線7,328点 | 描画線は最大1m間隔。元線に対する最大偏差0.39m、水平長増分1.59m |
 | 距離アンカー | 71点 | 0〜6,900mを100m間隔、終点6,985.531mを含む |
 | プレイコース | 3,000〜4,569.858m | 開始位置は3,005m。終点は山頂側旧料金所跡の推定位置 |
@@ -20,6 +20,8 @@
 2026-12-19のversion 37ビルドでは、全JavaScriptが34ファイル・10,061,977 bytes（gzip合計2,715,413 bytes）、共有チャンクと大規模ベンダーを除く18ファイルが1,364,296 bytes（gzip合計527,969 bytes）だった。version 35基準から5,125 bytes、gzipで1,314 bytes増加。追加した草地テクスチャは512×512のRGBA CanvasTextureで、元画素データは約1MiB。GPU側の複製量、FPS、実機メモリは未計測。version 35時点の静止時59.27回/秒は旧ビルドの参考値として保持し、version 37の描画性能を示す値とは扱わない。
 
 version 38では全JavaScriptが10,062,140 bytes（gzip合計2,715,461 bytes）、共有チャンク等を除く18ファイルが1,364,459 bytes（gzip合計528,017 bytes）だった。version 37から163 bytes、gzipで48 bytes増加。針葉樹の樹冠は4段・各12分割に変更し、幹と樹冠の概算三角形数は約499,784から約535,280へ約7.1%増えた。FPS、描画時間、GPUメモリは未計測であり、この三角形数は実機性能を示さない。
+
+2026-12-19のversion 43では全JavaScriptが10,073,302 bytes（gzip合計2,717,633 bytes）、共有チャンク等を除く18ファイルが1,375,621 bytes（gzip合計530,189 bytes）だった。version 42から2,936 bytes、gzipで624 bytes増加。針葉樹を17リング・14分割の不規則メッシュ、広葉樹を変形した6房の球体メッシュにした。既存のインスタンシングを維持した。FPS、描画時間、GPUメモリは未計測。
 
 計測コマンドは `node scripts/measure-local-bundle.mjs`。値はローカルビルド成果物の参考基準で、XRift端末のメモリ・FPSを示さない。
 

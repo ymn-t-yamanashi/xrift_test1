@@ -2,7 +2,7 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BoxGeometry, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SphereGeometry, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
@@ -216,32 +216,101 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
   })
 
 const createConiferCanopyGeometry = () => {
-  const layers = [
-    { radius: 1.05, height: 2.05, centerY: 1.18, rotationY: 0 },
-    { radius: 0.88, height: 1.8, centerY: 1.86, rotationY: 0.23 },
-    { radius: 0.68, height: 1.55, centerY: 2.53, rotationY: 0.46 },
-    { radius: 0.46, height: 1.3, centerY: 3.12, rotationY: 0.69 },
-  ].map(({ radius, height, centerY, rotationY }) => {
-    const geometry = new ConeGeometry(radius, height, 12, 1)
-    geometry.rotateY(rotationY)
-    geometry.translate(0, centerY, 0)
-    return geometry
+  const rings = [
+    { height: 0.08, radius: 0.12 },
+    { height: 0.25, radius: 0.42 },
+    { height: 0.48, radius: 0.65 },
+    { height: 0.74, radius: 0.91 },
+    { height: 1.00, radius: 0.83 },
+    { height: 1.26, radius: 0.79 },
+    { height: 1.52, radius: 0.91 },
+    { height: 1.78, radius: 0.69 },
+    { height: 2.04, radius: 0.73 },
+    { height: 2.30, radius: 0.59 },
+    { height: 2.56, radius: 0.66 },
+    { height: 2.82, radius: 0.45 },
+    { height: 3.08, radius: 0.50 },
+    { height: 3.34, radius: 0.31 },
+    { height: 3.60, radius: 0.28 },
+    { height: 3.86, radius: 0.11 },
+    { height: 4.08, radius: 0.015 },
+  ] as const
+  const radialSegments = 14
+  const vertices: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+
+  rings.forEach(({ height, radius }, ringIndex) => {
+    for (let segment = 0; segment <= radialSegments; segment += 1) {
+      const angle = (segment / radialSegments) * Math.PI * 2 + (ringIndex % 2) * 0.08
+      const branchWave = Math.sin(angle * 3 + ringIndex * 0.71)
+      const fineWave = Math.sin(angle * 5 - ringIndex * 0.37)
+      const branchRadius = radius * (1 + branchWave * 0.13 + fineWave * 0.045)
+      const branchDroop = Math.sin(angle * 3 + ringIndex * 0.71) * Math.min(radius, 0.55) * 0.07
+      vertices.push(
+        Math.cos(angle) * branchRadius,
+        height + branchDroop,
+        Math.sin(angle) * branchRadius,
+      )
+      uvs.push(segment / radialSegments, height / 4.08)
+    }
   })
-  const geometry = mergeGeometries(layers)
-  layers.forEach((layer) => layer.dispose())
-  if (!geometry) throw new Error('針葉樹の樹冠ジオメトリを結合できません')
+
+  for (let ringIndex = 0; ringIndex < rings.length - 1; ringIndex += 1) {
+    const currentRing = ringIndex * (radialSegments + 1)
+    const nextRing = currentRing + radialSegments + 1
+    for (let segment = 0; segment < radialSegments; segment += 1) {
+      const current = currentRing + segment
+      const next = current + 1
+      const above = nextRing + segment
+      const aboveNext = above + 1
+      indices.push(current, above, next, above, aboveNext, next)
+    }
+  }
+
+  const topRingProfile = rings[rings.length - 1]
+  const bottomCenterIndex = vertices.length / 3
+  vertices.push(0, rings[0].height, 0)
+  uvs.push(0.5, 0)
+  const topCenterIndex = vertices.length / 3
+  vertices.push(0, topRingProfile.height + 0.015, 0)
+  uvs.push(0.5, 1)
+  const bottomRing = 0
+  const topRing = (rings.length - 1) * (radialSegments + 1)
+  for (let segment = 0; segment < radialSegments; segment += 1) {
+    indices.push(bottomCenterIndex, bottomRing + segment, bottomRing + segment + 1)
+    indices.push(topCenterIndex, topRing + segment + 1, topRing + segment)
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
 }
 
 const createBroadleafCanopyGeometry = () => {
   const lobes = [
-    { position: [0, 2.5, 0] as const, scale: [1, 0.84, 0.92] as const },
-    { position: [-0.72, 2.2, 0.15] as const, scale: [0.74, 0.84, 0.74] as const },
-    { position: [0.7, 2.36, -0.16] as const, scale: [0.8, 0.72, 0.78] as const },
-    { position: [0.12, 3.06, 0.38] as const, scale: [0.58, 0.62, 0.6] as const },
-  ].map(({ position, scale }) => {
-    const geometry = new IcosahedronGeometry(1, 1)
+    { position: [0, 2.34, 0] as const, scale: [0.94, 0.74, 0.91] as const },
+    { position: [-0.61, 2.12, 0.13] as const, scale: [0.67, 0.67, 0.72] as const },
+    { position: [0.63, 2.18, -0.11] as const, scale: [0.71, 0.65, 0.69] as const },
+    { position: [-0.12, 2.28, 0.57] as const, scale: [0.68, 0.62, 0.66] as const },
+    { position: [0.12, 2.52, -0.56] as const, scale: [0.65, 0.63, 0.68] as const },
+    { position: [0.09, 2.90, 0.03] as const, scale: [0.58, 0.58, 0.59] as const },
+  ].map(({ position, scale }, lobeIndex) => {
+    const geometry = new SphereGeometry(1, 8, 6)
+    const positionAttribute = geometry.getAttribute('position')
+    for (let vertexIndex = 0; vertexIndex < positionAttribute.count; vertexIndex += 1) {
+      const x = positionAttribute.getX(vertexIndex)
+      const y = positionAttribute.getY(vertexIndex)
+      const z = positionAttribute.getZ(vertexIndex)
+      const deformation = 1
+        + Math.sin(x * 4.3 + y * 3.1 + lobeIndex * 1.7) * 0.045
+        + Math.sin(z * 5.2 - y * 2.6 + lobeIndex * 0.9) * 0.035
+      positionAttribute.setXYZ(vertexIndex, x * deformation, y * deformation, z * deformation)
+    }
+    geometry.computeVertexNormals()
     geometry.scale(scale[0], scale[1], scale[2])
     geometry.translate(position[0], position[1], position[2])
     return geometry
@@ -1544,8 +1613,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
-    const canopyColor = new Color().setHSL(0.28 + foliageHue * 0.07, 0.42, 0.37 + foliageLightness * 0.14)
     const broadleaf = species === 'broadleaf'
+    const canopyColor = new Color().setHSL(
+      broadleaf ? 0.27 + foliageHue * 0.055 : 0.30 + foliageHue * 0.04,
+      broadleaf ? 0.36 : 0.46,
+      broadleaf ? 0.66 + foliageLightness * 0.1 : 0.55 + foliageLightness * 0.09,
+    )
     return {
       canopyColor,
       trunk: new Matrix4().compose(
