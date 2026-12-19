@@ -251,14 +251,25 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
             lineHeight: 1.25,
           }}
         >
-          <a
-            href="https://www.openstreetmap.org/copyright"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'inherit', pointerEvents: 'auto' }}
-          >
-            © OpenStreetMap contributors · ODbL 1.0
-          </a>
+          <span>
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}
+            >
+              © OpenStreetMap contributors
+            </a>
+            {' · '}
+            <a
+              href="https://opendatacommons.org/licenses/odbl/1-0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}
+            >
+              ODbL 1.0
+            </a>
+          </span>
           <a
             href="https://maps.gsi.go.jp/development/ichiran.html"
             target="_blank"
