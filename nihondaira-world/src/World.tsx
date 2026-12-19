@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -697,15 +697,15 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         const end = getGuardrailCenter(points, nextPointIndex, side, edgeClearanceMeters)
         return [{ segment: getSegments([start, end])[0] }]
       })
-      const transitionSegments = side === OBSERVED_GUARDRAIL_GAP.side
-        ? [OBSERVED_GUARDRAIL_GAP.fromDistanceMeters, OBSERVED_GUARDRAIL_GAP.toDistanceMeters].flatMap((distanceMeters) => {
+      const transitionSegments = OBSERVED_GUARDRAIL_GAPS
+        .filter((gap) => gap.sides.some((gapSide) => gapSide === side))
+        .flatMap((gap) => [gap.fromDistanceMeters, gap.toDistanceMeters].flatMap((distanceMeters) => {
           const pointIndex = pointIndexByDistance.get(distanceMeters)
           if (pointIndex === undefined) return []
           const physicalEdge = getGuardrailCenter(points, pointIndex, side)
           const virtualEdge = getGuardrailCenter(points, pointIndex, side, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS)
           return [{ segment: getSegments([physicalEdge, virtualEdge])[0] }]
-        })
-        : []
+        }))
       return [...barrierSegments, ...transitionSegments]
     })
   }, [points, pointIndexByDistance])

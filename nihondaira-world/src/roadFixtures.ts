@@ -57,6 +57,20 @@ export const OBSERVED_GUARDRAIL_GAP = {
   side: -1,
 } as const
 
+// 2026年5月の4.2km付近Street Viewでは両側に金属柵が見えない。前後端は画像範囲からの近似。
+export const OBSERVED_GUARDRAIL_GAPS = [
+  {
+    fromDistanceMeters: OBSERVED_GUARDRAIL_GAP.fromDistanceMeters,
+    toDistanceMeters: OBSERVED_GUARDRAIL_GAP.toDistanceMeters,
+    sides: [OBSERVED_GUARDRAIL_GAP.side],
+  },
+  {
+    fromDistanceMeters: 4180,
+    toDistanceMeters: 4240,
+    sides: [-1, 1],
+  },
+] as const
+
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
 export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
   distanceMeters: 3310,
@@ -115,15 +129,15 @@ export const hasObservedRetainingWall = (distanceMeters: number, side: number) =
 
 export const hasGuardrailAt = (distanceMeters: number, side: number) =>
   !hasObservedRetainingWall(distanceMeters, side)
-  && !(side === OBSERVED_GUARDRAIL_GAP.side
-    && distanceMeters >= OBSERVED_GUARDRAIL_GAP.fromDistanceMeters
-    && distanceMeters <= OBSERVED_GUARDRAIL_GAP.toDistanceMeters)
+  && !OBSERVED_GUARDRAIL_GAPS.some((gap) => gap.sides.some((gapSide) => gapSide === side)
+    && distanceMeters >= gap.fromDistanceMeters
+    && distanceMeters <= gap.toDistanceMeters)
 
 // 実物の柵がない区間は見た目だけ開け、コース逸脱防止の見えない衝突柵を残す。
 export const hasVirtualGuardrailAt = (distanceMeters: number, side: number) =>
-  side === OBSERVED_GUARDRAIL_GAP.side
-  && distanceMeters >= OBSERVED_GUARDRAIL_GAP.fromDistanceMeters
-  && distanceMeters <= OBSERVED_GUARDRAIL_GAP.toDistanceMeters
+  OBSERVED_GUARDRAIL_GAPS.some((gap) => gap.sides.some((gapSide) => gapSide === side)
+    && distanceMeters >= gap.fromDistanceMeters
+    && distanceMeters <= gap.toDistanceMeters)
   && !hasObservedRetainingWall(distanceMeters, side)
 
 export const hasGuardrailCollisionAt = (distanceMeters: number, side: number) =>
