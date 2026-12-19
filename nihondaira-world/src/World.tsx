@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -671,6 +671,7 @@ const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLin
   const vertices: number[] = []
   const indices: number[] = []
   const whiteCenterline = OBSERVED_WHITE_DASHED_CENTERLINE
+  const whiteCenterlineSections = [whiteCenterline, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
   const lineWidth = style === 'white-dashed'
     ? whiteCenterline.widthMeters
     : style === 'orange-highlight'
@@ -682,13 +683,14 @@ const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLin
     const start = points[index]
     const end = points[index + 1]
     const midpointDistance = (start.distanceMeters + end.distanceMeters) / 2
-    const inWhiteSection = midpointDistance >= whiteCenterline.fromDistanceMeters
-      && midpointDistance < whiteCenterline.toDistanceMeters
+    const whiteSection = whiteCenterlineSections.find((section) => midpointDistance >= section.fromDistanceMeters
+      && midpointDistance < section.toDistanceMeters)
+    const inWhiteSection = whiteSection !== undefined
     if (style === 'white-dashed') {
-      if (!inWhiteSection) continue
-      const progressInPattern = (midpointDistance - whiteCenterline.fromDistanceMeters)
-        % (whiteCenterline.dashLengthMeters + whiteCenterline.gapLengthMeters)
-      if (progressInPattern >= whiteCenterline.dashLengthMeters) continue
+      if (!whiteSection) continue
+      const progressInPattern = (midpointDistance - whiteSection.fromDistanceMeters)
+        % (whiteSection.dashLengthMeters + whiteSection.gapLengthMeters)
+      if (progressInPattern >= whiteSection.dashLengthMeters) continue
     } else if (inWhiteSection) {
       continue
     }
@@ -1075,6 +1077,105 @@ const ObservedRoadsideTrafficSignGroup = ({ points }: { points: readonly RoadPoi
   )
 }
 
+const ObservedRoadsideSpeedLimitSign = ({ points, sign }: { points: readonly RoadPoint[]; sign: typeof OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS[number] }) => {
+  const { distanceMeters, side, speedLimitKph } = sign
+  const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
+  const texture = useMemo(() => makeSpeedLimitSignTexture(speedLimitKph), [speedLimitKph])
+  useEffect(() => () => texture?.dispose(), [texture])
+  const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 0.95
+  const position: [number, number, number] = [
+    frame.point.x + frame.normal.x * offset * side,
+    frame.point.y,
+    frame.point.z + frame.normal.z * offset * side,
+  ]
+
+  return (
+    <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
+      <mesh position={[0, 1.05, 0]} castShadow>
+        <cylinderGeometry args={[0.032, 0.04, 2.1, 7]} />
+        <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, 2.02, 0.04]}>
+          <planeGeometry args={[0.74, 0.74]} />
+          <meshBasicMaterial map={texture} transparent toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
+const makeDoubleBendWarningTexture = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 256
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.beginPath()
+  context.moveTo(128, 8)
+  context.lineTo(248, 128)
+  context.lineTo(128, 248)
+  context.lineTo(8, 128)
+  context.closePath()
+  context.fillStyle = '#f4c529'
+  context.fill()
+  context.lineWidth = 13
+  context.strokeStyle = '#282720'
+  context.stroke()
+  context.beginPath()
+  context.moveTo(98, 222)
+  context.lineTo(98, 180)
+  context.quadraticCurveTo(98, 152, 126, 152)
+  context.lineTo(145, 152)
+  context.quadraticCurveTo(172, 152, 172, 124)
+  context.lineTo(172, 84)
+  context.quadraticCurveTo(172, 58, 146, 58)
+  context.strokeStyle = '#22221e'
+  context.lineWidth = 19
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  context.stroke()
+  context.beginPath()
+  context.moveTo(126, 74)
+  context.lineTo(146, 54)
+  context.lineTo(166, 74)
+  context.stroke()
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+const ObservedRoadsideDoubleBendWarningSign = ({ points }: { points: readonly RoadPoint[] }) => {
+  const { distanceMeters, side } = OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN
+  const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
+  const texture = useMemo(() => makeDoubleBendWarningTexture(), [])
+  useEffect(() => () => texture?.dispose(), [texture])
+  const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 0.95
+  const position: [number, number, number] = [
+    frame.point.x + frame.normal.x * offset * side,
+    frame.point.y,
+    frame.point.z + frame.normal.z * offset * side,
+  ]
+
+  return (
+    <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
+      <mesh position={[0, 1.05, 0]} castShadow>
+        <cylinderGeometry args={[0.032, 0.04, 2.1, 7]} />
+        <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, 2.02, 0.04]}>
+          <planeGeometry args={[0.74, 0.74]} />
+          <meshBasicMaterial map={texture} transparent toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
 const makeSharpCurveSymbolTexture = () => {
   const canvas = document.createElement('canvas')
   canvas.width = 640
@@ -1329,6 +1430,68 @@ const ObservedPavementDiagonalStripes = ({ points }: { points: readonly RoadPoin
   )
 }
 
+const createPavementChevronGeometry = (points: readonly RoadPoint[]) => {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const colors: number[] = []
+  const positionAt = (distanceMeters: number, lateralOffsetMeters: number): [number, number, number] => {
+    const frame = getRouteFrame(points, distanceMeters)
+    return [
+      frame.point.x + frame.normal.x * lateralOffsetMeters,
+      frame.point.y + 0.048,
+      frame.point.z + frame.normal.z * lateralOffsetMeters,
+    ]
+  }
+
+  for (const chevron of OBSERVED_PAVEMENT_CHEVRONS) {
+    const laneHalfWidth = getRoadWidthAtDistance(chevron.centerDistanceMeters) / 2
+    const firstDistance = chevron.centerDistanceMeters - ((chevron.count - 1) * chevron.spacingMeters) / 2
+    for (let index = 0; index < chevron.count; index += 1) {
+      const distanceMeters = firstDistance + index * chevron.spacingMeters
+      const tipDistance = distanceMeters + chevron.depthMeters / 2
+      const innerLaneOffset = chevron.side * laneHalfWidth / 2
+      const outerLaneOffset = chevron.side * laneHalfWidth
+      const appendArm = (start: [number, number], end: [number, number]) => {
+        const alongDistance = end[0] - start[0]
+        const alongSide = end[1] - start[1]
+        const segmentLength = Math.hypot(alongDistance, alongSide)
+        const halfStripeWidth = chevron.stripeWidthMeters / 2
+        const perpendicularDistance = -alongSide / segmentLength * halfStripeWidth
+        const perpendicularSide = alongDistance / segmentLength * halfStripeWidth
+        const baseVertex = vertices.length / 3
+        vertices.push(
+          ...positionAt(start[0] + perpendicularDistance, start[1] + perpendicularSide),
+          ...positionAt(end[0] + perpendicularDistance, end[1] + perpendicularSide),
+          ...positionAt(start[0] - perpendicularDistance, start[1] - perpendicularSide),
+          ...positionAt(end[0] - perpendicularDistance, end[1] - perpendicularSide),
+        )
+        const color = new Color(chevron.color)
+        for (let vertexIndex = 0; vertexIndex < 4; vertexIndex += 1) colors.push(color.r, color.g, color.b)
+        indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
+      }
+      appendArm([distanceMeters - chevron.depthMeters / 2, 0], [tipDistance, innerLaneOffset])
+      appendArm([tipDistance, innerLaneOffset], [distanceMeters - chevron.depthMeters / 2, outerLaneOffset])
+    }
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedPavementChevrons = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createPavementChevronGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial transparent opacity={0.9} depthWrite={false} toneMapped={false} side={DoubleSide} vertexColors />
+    </mesh>
+  )
+}
+
 const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const wallData = useMemo(() => {
     const instances: BoxInstance[] = []
@@ -1560,6 +1723,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <CenterLineMarkings points={points} />
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
+      <ObservedPavementChevrons points={points} />
       <Guardrails points={points} />
       <ObservedDrainageChannel points={points} />
       <RetainingWall points={points} />
@@ -2191,7 +2355,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
         <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
         {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
+        {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
         <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
+        <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
         <Forest points={ROAD_RENDER_POINTS} />
         <KilometerPosts points={ROUTE_POINTS} />

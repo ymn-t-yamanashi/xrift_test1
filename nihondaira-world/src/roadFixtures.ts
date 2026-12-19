@@ -135,6 +135,17 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     toDistanceMeters: 2140,
     sides: [1],
   },
+  // 6.0km付近は左右とも金属柵が見えず、6.1〜6.3kmは右側に擁壁が続く。
+  {
+    fromDistanceMeters: 5960,
+    toDistanceMeters: 6040,
+    sides: [-1, 1],
+  },
+  {
+    fromDistanceMeters: 6040,
+    toDistanceMeters: 6380,
+    sides: [1],
+  },
   // 4.3〜4.9kmの確認視点では左側に実柵が続き、右側は植生斜面で柵が見えない。
   {
     fromDistanceMeters: 4240,
@@ -151,6 +162,17 @@ export const OBSERVED_WHITE_DASHED_CENTERLINE = {
   gapLengthMeters: 6,
   widthMeters: 0.14,
 } as const
+
+// 隧道後の5.8〜5.9km付近でも白い破線が見える。区間端は隣接画像からの概算。
+export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES = [
+  {
+    fromDistanceMeters: 5760,
+    toDistanceMeters: 5970,
+    dashLengthMeters: 4,
+    gapLengthMeters: 6,
+    widthMeters: 0.14,
+  },
+] as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
 export const OBSERVED_ROADSIDE_CAUTION_SIGNS = [
@@ -171,6 +193,21 @@ export const OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP = {
   distanceMeters: 4700,
   side: -1,
   speedLimitKph: 40,
+} as const
+
+// 2026年5月の4.4km付近で見えた円形40km/h標識。駅程・左右は概算。
+export const OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS = [
+  {
+    distanceMeters: 4400,
+    side: -1,
+    speedLimitKph: 40,
+  },
+] as const
+
+// 2026年5月の6.1km付近で見えた連続カーブ警戒標識。駅程・左右は概算。
+export const OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN = {
+  distanceMeters: 6100,
+  side: -1,
 } as const
 
 // 2026年5月の2km・3km・3.5km・4.4km付近Street Viewで読める路面数字。駅程と寸法は概算。
@@ -211,6 +248,15 @@ export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
     text: '40',
     color: '#d9782f',
   },
+  {
+    distanceMeters: 6300,
+    side: -1,
+    lateralOffsetMeters: 0.75,
+    widthMeters: 1.35,
+    lengthMeters: 2,
+    text: '40',
+    color: '#d9782f',
+  },
 ] as const
 
 // 3.5km付近Street Viewの赤い斜線状路面表示。枚数・間隔・太さは画像からの概算。
@@ -244,6 +290,28 @@ export const OBSERVED_PAVEMENT_WARNING_STRIPES = [
     diagonalOffsetMeters: 1.25,
     color: '#b96866',
   },
+] as const
+
+// 5.9kmと6.2km付近の赤いV字状路面表示。枚数・間隔・寸法・左右は画像からの視覚近似。
+export const OBSERVED_PAVEMENT_CHEVRONS = [
+  ...[-1, 1].map((side) => ({
+    centerDistanceMeters: 5900,
+    count: 3,
+    spacingMeters: 10,
+    side,
+    stripeWidthMeters: 0.7,
+    depthMeters: 2.8,
+    color: '#bd7772',
+  })),
+  ...[-1, 1].map((side) => ({
+    centerDistanceMeters: 6200,
+    count: 3,
+    spacingMeters: 10,
+    side,
+    stripeWidthMeters: 0.7,
+    depthMeters: 2.8,
+    color: '#bd7772',
+  })),
 ] as const
 
 // 2026年5月、34.96446, 138.45078のStreet Viewで確認した黄色い斜線表示。枚数・間隔・幅・駅程は画像からの概算。

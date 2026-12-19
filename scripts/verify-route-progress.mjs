@@ -11,7 +11,7 @@ const worldSource = fs.readFileSync(path.join(sourceDirectory, 'World.tsx'), 'ut
 const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
-  export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
+  export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from './route.ts'
   export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance, getRoadRenderSlice } from './roadGeometry.ts'
   export { getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } from './constants.ts'
@@ -26,7 +26,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -143,15 +143,29 @@ assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[0].distanceMeters, 2000, '2.0km�
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[0].text, '40', '2.0km付近の路面数字')
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[3].distanceMeters, 4400, '4.4km付近の路面数字の駅程')
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[3].text, '40', '4.4km付近の路面数字')
+assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[4].distanceMeters, 6300, '6.3km付近の路面数字の駅程')
+assert.deepEqual(OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES[0], { fromDistanceMeters: 5760, toDistanceMeters: 5970, dashLengthMeters: 4, gapLengthMeters: 6, widthMeters: 0.14 }, '5.8〜5.9kmの白い破線中央線')
 assert.deepEqual(OBSERVED_GUARDRAIL_GAPS.at(-1), { fromDistanceMeters: 4240, toDistanceMeters: 4990, sides: [1] }, '4.3〜4.9kmの右側柵欠落区間')
 assert.equal(hasGuardrailAt(4300, -1), true, '4.3km左側の実柵を維持')
 assert.equal(hasGuardrailAt(4300, 1), false, '4.3km右側の実柵を非表示')
 assert.equal(hasVirtualGuardrailAt(4700, 1), true, '4.7km右側の実柵欠落部に仮想柵を維持')
 assert.equal(hasGuardrailAt(4990, 1), false, '4.9km右側の実柵を非表示')
 assert.equal(hasGuardrailAt(5000, 1), true, '5.0km地点で右側実柵へ復帰')
+assert.equal(hasGuardrailAt(6000, -1), false, '6.0km付近の左側実柵を非表示')
+assert.equal(hasGuardrailAt(6000, 1), false, '6.0km付近の右側実柵を非表示')
+assert.equal(hasVirtualGuardrailAt(6000, -1), true, '6.0km付近の左側仮想柵を維持')
+assert.equal(hasVirtualGuardrailAt(6000, 1), true, '6.0km付近の右側仮想柵を維持')
+assert.equal(hasGuardrailAt(6100, -1), true, '6.1km付近の左側実柵を維持')
+assert.equal(hasGuardrailAt(6100, 1), false, '6.1km付近の右側実柵を非表示')
+assert.equal(hasVirtualGuardrailAt(6100, 1), true, '6.1km付近の右側仮想柵を維持')
+assert.equal(hasGuardrailAt(6380, 1), false, '6.38kmの右側実柵欠落区間終端')
+assert.equal(hasGuardrailAt(6400, 1), true, '6.4km分岐付近の右側実柵を復帰')
 assert.equal(OBSERVED_ROADSIDE_CAUTION_SIGNS[1].distanceMeters, 4700, '4.7kmの急カーブ注意看板')
 assert.deepEqual(OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, { distanceMeters: 4700, side: -1, speedLimitKph: 40 }, '4.7kmの40標識と右カーブ警戒標識')
+assert.deepEqual(OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS[0], { distanceMeters: 4400, side: -1, speedLimitKph: 40 }, '4.4kmの40標識')
+assert.deepEqual(OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, { distanceMeters: 6100, side: -1 }, '6.1kmの連続カーブ警戒標識')
 assert.deepEqual(OBSERVED_PAVEMENT_WARNING_STRIPES.map(({ centerDistanceMeters, side }) => ({ centerDistanceMeters, side })), [{ centerDistanceMeters: 4700, side: -1 }, { centerDistanceMeters: 4900, side: 1 }], '4.7km・4.9kmの斜線状路面表示')
+assert.deepEqual(OBSERVED_PAVEMENT_CHEVRONS.map(({ centerDistanceMeters, count, side }) => ({ centerDistanceMeters, count, side })), [{ centerDistanceMeters: 5900, count: 3, side: -1 }, { centerDistanceMeters: 5900, count: 3, side: 1 }, { centerDistanceMeters: 6200, count: 3, side: -1 }, { centerDistanceMeters: 6200, count: 3, side: 1 }], '5.9km・6.2kmの赤いV字路面表示')
 assert.equal(OBSERVED_GUARDRAIL_GAPS[1].fromDistanceMeters, 4180, '4.2km付近の両側防護柵欠落区間の開始')
 assert.equal(OBSERVED_GUARDRAIL_GAPS[1].toDistanceMeters, 4240, '4.2km付近の両側防護柵欠落区間の終了')
 assert.deepEqual(OBSERVED_GUARDRAIL_GAPS[1].sides, [-1, 1], '4.2km付近は両側とも実柵表示なし')
