@@ -1465,10 +1465,57 @@ const ObservedPavementChevrons = ({ points }: { points: readonly RoadPoint[] }) 
   )
 }
 
+const createMossPatchGeometry = () => {
+  const geometry = new BufferGeometry()
+  const positions: number[] = [0, 0, 0]
+  const colors: number[] = []
+  const indices: number[] = []
+  const segments = 8
+  const centerColor = [1, 1, 1] as const
+  const edgeColor = [1, 1, 1] as const
+  colors.push(...centerColor, 0.72)
+
+  for (let ring = 1; ring <= 2; ring += 1) {
+    const radius = ring === 1 ? 0.46 : 1
+    const alpha = ring === 1 ? 0.58 : 0
+    const color = ring === 1 ? centerColor : edgeColor
+    for (let segment = 0; segment < segments; segment += 1) {
+      const angle = (segment / segments) * Math.PI * 2
+      const irregularity = 1 + Math.sin(segment * 2.71 + ring * 3.1) * 0.16
+      positions.push(Math.cos(angle) * radius * irregularity, Math.sin(angle) * radius * irregularity, 0)
+      colors.push(...color, alpha)
+    }
+  }
+
+  for (let segment = 0; segment < segments; segment += 1) {
+    const next = (segment + 1) % segments
+    indices.push(0, 1 + segment, 1 + next)
+
+    const innerStart = 1 + segment
+    const innerNext = 1 + next
+    const outerStart = 1 + segments + segment
+    const outerNext = 1 + segments + next
+    indices.push(innerStart, outerStart, innerNext, innerNext, outerStart, outerNext)
+  }
+
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 4))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
+  const mossRef = useRef<InstancedMesh>(null)
+  const mossGeometry = useMemo(createMossPatchGeometry, [])
+  const mossMaterial = useMemo(
+    () => new MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
+    [],
+  )
   const wallData = useMemo(() => {
     const instances: BoxInstance[] = []
     const collisionBoxes: Array<{ position: [number, number, number]; yaw: number }> = []
+    const mossInstances: Array<{ position: [number, number, number]; rotation: Quaternion; scale: [number, number, number]; color: Color }> = []
     const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
     const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + OBSERVED_DRAINAGE_CHANNEL.widthMeters + 0.25
@@ -1500,8 +1547,54 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       })
     }
 
-    return { instances, collisionBoxes }
+    const sample = (index: number, salt: number) => {
+      const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
+      return value - Math.floor(value)
+    }
+    const mossPatchCount = 128
+    for (let index = 0; index < mossPatchCount; index += 1) {
+      const distanceMeters = fromDistanceMeters + (index + sample(index, 1)) / mossPatchCount * (toDistanceMeters - fromDistanceMeters)
+      const frame = getRouteFrame(points, distanceMeters)
+      const faceOffset = lateralOffset - 0.22 - 0.008
+      const faceNormalYaw = frame.heading + side * Math.PI / 2
+      const roll = (sample(index, 2) - 0.5) * Math.PI
+      const wallFacing = new Quaternion().setFromEuler(new Euler(0, faceNormalYaw, 0))
+      const patchRoll = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll)
+      wallFacing.multiply(patchRoll)
+      const patchHalfHeight = 0.055 + sample(index, 5) * 0.075
+      const wallBottom = frame.point.y - 0.15
+      const position: [number, number, number] = [
+        frame.point.x + frame.normal.x * faceOffset * side,
+        wallBottom + patchHalfHeight + sample(index, 3) * (wallHeight - patchHalfHeight * 2),
+        frame.point.z + frame.normal.z * faceOffset * side,
+      ]
+      mossInstances.push({
+        position,
+        rotation: wallFacing,
+        scale: [0.3 + sample(index, 4) * 0.3, patchHalfHeight, 1],
+        color: new Color().setHSL(0.23 + sample(index, 6) * 0.05, 0.28 + sample(index, 7) * 0.16, 0.27 + sample(index, 8) * 0.09),
+      })
+    }
+
+    return { instances, collisionBoxes, mossInstances }
   }, [points])
+
+  useLayoutEffect(() => {
+    const mesh = mossRef.current
+    if (!mesh) return
+    wallData.mossInstances.forEach(({ position, rotation, scale, color }, index) => {
+      mesh.setMatrixAt(index, new Matrix4().compose(new Vector3(...position), rotation, new Vector3(...scale)))
+      mesh.setColorAt(index, color)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [wallData])
+
+  useEffect(() => () => {
+    mossGeometry.dispose()
+    mossMaterial.dispose()
+  }, [mossGeometry, mossMaterial])
 
   return (
     <group>
@@ -1511,6 +1604,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
         color="#96948e"
         roughness={0.96}
       />
+      <instancedMesh ref={mossRef} args={[mossGeometry, mossMaterial, wallData.mossInstances.length]} />
       <RigidBody type="fixed" colliders={false}>
         {wallData.collisionBoxes.map((box, index) => (
           <CuboidCollider
