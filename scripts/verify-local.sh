@@ -294,11 +294,12 @@ if (!minimapSource.includes("aria-label=\"現在位置とキロポスト\"") || 
 if (!minimapSource.includes("useTeleport()") || !minimapSource.includes("起点へ戻る") || !minimapSource.includes("起点へ移動") || !minimapSource.includes("キャンセル")) {
   throw new Error("確認操作付きの起点再配置がありません");
 }
-for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "料金所跡最終コーナー"]) {
-  if (!routeProgressSource.includes(nickname)) throw new Error(`通称表示がありません: ${nickname}`);
+for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "２輪スリップ", "料金所跡最終コーナー"]) {
+  if (routeProgressSource.includes(nickname)) throw new Error(`未確認の通称が進捗データに残っています: ${nickname}`);
 }
-if (routeProgressSource.includes("name: '２輪スリップ'")) {
-  throw new Error("位置資料が矛盾する２輪スリップがミニマップへ表示されています");
+const unconfirmedNickname = "nickname: " + String.fromCharCode(39) + "通称未確認" + String.fromCharCode(39);
+if (!routeProgressSource.includes(unconfirmedNickname)) {
+  throw new Error("未確認区間の通称表示が明示されていません");
 }
 console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / 路肩は暫定左右各${shoulderWidthPerSide}m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m間隔・低木${shrubSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
 '

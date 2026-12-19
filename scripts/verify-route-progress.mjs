@@ -373,27 +373,27 @@ for (const point of ROUTE_POINTS) {
   assert.equal(progress.kilometerPostMeters, Math.round(point.distanceMeters / 100) * 100, `距離表示 ${point.distanceMeters}m`)
 }
 
-const nicknameCases = [
-  [0, '通称未確認'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS - 0.01, '通称未確認'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS, 'アンデス直線'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 199.99, 'アンデス直線'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 200, 'S字'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 399.99, 'S字'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 400, '小おでん'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 500, 'おでん屋コーナー'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 700, 'Z2コーナー'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 900, 'ヘアピン'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 1100, '通称未確認'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 1399.99, '通称未確認'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 1400, '通称未確認'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 2000, '料金所跡最終コーナー'],
-  [PREVIOUS_ROUTE_START_OFFSET_METERS + 2301, '通称未確認'],
+const nicknameProbeDistances = [
+  0,
+  PREVIOUS_ROUTE_START_OFFSET_METERS - 0.01,
+  PREVIOUS_ROUTE_START_OFFSET_METERS,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 199.99,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 200,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 399.99,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 400,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 500,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 700,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 900,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 1100,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 1399.99,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 1400,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 2000,
+  PREVIOUS_ROUTE_START_OFFSET_METERS + 2301,
 ]
 
-for (const [distanceMeters, nickname] of nicknameCases) {
+for (const distanceMeters of nicknameProbeDistances) {
   const point = getPointAtDistance(distanceMeters)
-  assert.equal(getRouteProgress(point.x, point.z).nickname, nickname, `通称境界 ${distanceMeters}m`)
+  assert.equal(getRouteProgress(point.x, point.z).nickname, '通称未確認', `未確認通称を表示しない ${distanceMeters}m`)
 }
 
 const endpoint = getPointAtDistance(ROUTE_LENGTH_METERS)
@@ -408,4 +408,4 @@ assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミ
 assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 
-console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 通称境界${nicknameCases.length}点 / 画面固定 / 前面表示`)
+console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 未確認通称プローブ${nicknameProbeDistances.length}点 / 画面固定 / 前面表示`)
