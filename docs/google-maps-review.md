@@ -131,7 +131,7 @@ Google Street Viewは2026年5月撮影。位置は暫定中心線の100m地点�
 | 約6.3km | 橙色中央線と「40」に見える路面数字、白い斜線状表示。左側に金属柵、右側に高い石積み状擁壁。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9750746,138.464314&heading=25&pitch=0&fov=80) |
 | 約6.4km | 観光地名を含む案内標識、道路の分岐、白い導流帯と低い防護柵。標識の個別意匠・文言は権利確認をせず転用しない。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9758832,138.4638478&heading=350&pitch=0&fov=80) |
 | 約6.5km | 山頂側施設へ向かう大きな分岐と三角形の植栽島、複数方向の白線・導流帯。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9765183,138.4644517&heading=55&pitch=0&fov=80) |
-| 約6.6km | 広い施設進入路、路面矢印と文字、歩行者用の白い柵、植栽帯。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9764267,138.4655402&heading=90&pitch=0&fov=80) |
+| 約6.6km | 広い施設進入路、路面矢印と導流帯、横断歩道、歩行者標識、歩行者用の白い柵、植栽・石積み。 | [山頂側を見る](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.97643,138.46596&heading=90&pitch=0&fov=80) / [反対方向を見る](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.97643,138.46596&heading=270&pitch=0&fov=80) |
 | 約6.7km | 道路沿いの低い金属柵、樹木、建物脇の空地。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9760266,138.4657317&heading=170&pitch=0&fov=80) |
 | 約6.8km | 駐車場脇を通る橙色中央線の道路。左カーブ先に金属柵と視線誘導標が見える。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.975656,138.4647331&heading=250&pitch=0&fov=80) |
 | 終点付近 | 大規模な駐車場舗装、区画線、案内文字、建物と歩行者動線が見える。駐車車両・バスはモデル化しない。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9742293,138.4648988&heading=180&pitch=0&fov=80) |
@@ -148,7 +148,7 @@ Google Street Viewの2026年5月画像で、静岡側の入口手前とトンネ
 
 ### 山頂駐車場入口のカーブ
 
-2026-12-18に、約6,641.7m地点（34.97644, 138.4659948）でOSM道路ノード列に大きな方向変化があることを確認した。Google Street Viewの2026年5月画像では、山頂駐車場へ入る広い舗装分岐・交差部が見える。[確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.97644,138.4659948&heading=45&pitch=0&fov=80)。このため交差部を平滑化で消さず、OSMノード形状を残した。画像は道路の正確な車線中心や旋回半径を示さず、線形は暫定のまま。
+2026-12-18に、約6,641.7m地点（34.97644, 138.4659948）でOSM道路ノード列に大きな方向変化があることを確認した。2026-12-19に同地点近傍を別方向から再確認し、山頂駐車場へ入る広い交差部、白い横断歩道、路面矢印・導流帯、歩行者標識、植栽帯・石積み、片側の白い柵を確認した。[山頂側を見る](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.97643,138.46596&heading=90&pitch=0&fov=80) / [反対方向を見る](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.97643,138.46596&heading=270&pitch=0&fov=80)。描画中心線で最大の折れ角65.21度となるモデル距離6,641.735m地点と同じ交差部付近で、パノラマ座標の中心線からの水平差は約3.17m。単純な道路カーブとして曲線だけを丸めず、交差部・施設進入路として扱う。車線幅と路面表示の駅程・寸法は未測量のため、モデルの道路幅・路面表示は変更していない。画像は保存・同梱していない。
 
 ### 「２輪スリップ」の位置照合（2026-12-18）
 
