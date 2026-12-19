@@ -2,6 +2,12 @@
 export const GUARDRAIL_POST_SPACING_METERS = 4
 export const GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1
 export const GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2
+export const GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 0.35
+// Issue #29の指定に合わせ、仮想柵は車道端から外側へ2m離して配置する。
+export const VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 2
+
+export const getGuardrailOffsetFromCenterline = (roadWidthMeters: number, roadEdgeClearanceMeters: number) =>
+  roadWidthMeters / 2 + roadEdgeClearanceMeters
 
 // 一般道路向け2山ガードレールの公開寸法を使った外観仮置き。日本平の現地形式・種別は未照合。
 export const GUARDRAIL_GEOMETRY = {
