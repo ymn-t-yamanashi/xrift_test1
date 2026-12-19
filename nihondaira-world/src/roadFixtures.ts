@@ -135,6 +135,12 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     toDistanceMeters: 2140,
     sides: [1],
   },
+  // 4.3〜4.9kmの確認視点では左側に実柵が続き、右側は植生斜面で柵が見えない。
+  {
+    fromDistanceMeters: 4240,
+    toDistanceMeters: 4990,
+    sides: [1],
+  },
 ] as const
 
 // 2026年5月、1.8〜2.2kmで白い破線中央線、2.5kmで橙色実線を確認。駅程と破線間隔は概算。
@@ -147,13 +153,27 @@ export const OBSERVED_WHITE_DASHED_CENTERLINE = {
 } as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
-export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
-  distanceMeters: 3310,
-  side: 1,
-  text: ['急カーブ', '速度落とそう'],
+export const OBSERVED_ROADSIDE_CAUTION_SIGNS = [
+  {
+    distanceMeters: 3310,
+    side: 1,
+    text: ['急カーブ', '速度落とそう'],
+  },
+  {
+    distanceMeters: 4700,
+    side: -1,
+    text: ['急カーブ', '速度落とそう'],
+  },
+] as const
+
+// 2026年5月の4.7km付近Street View。40km/h標識と右カーブ警戒標識を同じ側に近似配置する。
+export const OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP = {
+  distanceMeters: 4700,
+  side: -1,
+  speedLimitKph: 40,
 } as const
 
-// 2026年5月の2km・3km・3.5km付近Street Viewで読める路面数字。駅程と寸法は概算。
+// 2026年5月の2km・3km・3.5km・4.4km付近Street Viewで読める路面数字。駅程と寸法は概算。
 export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
   {
     distanceMeters: 2000,
@@ -182,6 +202,15 @@ export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
     text: '40',
     color: '#d9782f',
   },
+  {
+    distanceMeters: 4400,
+    side: -1,
+    lateralOffsetMeters: 0.75,
+    widthMeters: 1.35,
+    lengthMeters: 2,
+    text: '40',
+    color: '#d9782f',
+  },
 ] as const
 
 // 3.5km付近Street Viewの赤い斜線状路面表示。枚数・間隔・太さは画像からの概算。
@@ -194,6 +223,28 @@ export const OBSERVED_PAVEMENT_DIAGONAL_STRIPES = {
   diagonalOffsetMeters: 1.2,
   color: '#c97d7c',
 } as const
+
+// 4.7kmと4.9km付近の赤い斜線状路面表示。形状・寸法・駅程はStreet Viewからの概算。
+export const OBSERVED_PAVEMENT_WARNING_STRIPES = [
+  {
+    centerDistanceMeters: 4700,
+    count: 3,
+    spacingMeters: 8,
+    side: -1,
+    stripeWidthMeters: 0.3,
+    diagonalOffsetMeters: 0.8,
+    color: '#bf7772',
+  },
+  {
+    centerDistanceMeters: 4900,
+    count: 4,
+    spacingMeters: 8,
+    side: 1,
+    stripeWidthMeters: 0.85,
+    diagonalOffsetMeters: 1.25,
+    color: '#b96866',
+  },
+] as const
 
 // 2026年5月、34.96446, 138.45078のStreet Viewで確認した黄色い斜線表示。枚数・間隔・幅・駅程は画像からの概算。
 export const OBSERVED_YELLOW_PAVEMENT_STRIPES = {

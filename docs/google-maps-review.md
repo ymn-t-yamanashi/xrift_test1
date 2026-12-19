@@ -89,6 +89,22 @@ Street Viewの表示撮影時期は2026年5月。座標を暫定中心線へ重�
 
 [モデル距離4,200m付近のStreet View](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9679813,138.4568890&heading=110&pitch=0&fov=80)は2026年5月撮影で、暫定中心線の4,200m地点から約3mの位置にある。進行方向の画面で道路両側を確認したところ、左側は植生が路端まで達し、右側にも金属ガードレールは見えなかった。この一視点を中心に、モデル距離4,180〜4,240mの両側を金属柵なしとする表示用近似を追加し、舗装路肩外端から2m外側の仮想衝突柵を残す。約4,300m付近の[反対向き画角](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9674877,138.4578025&heading=298&pitch=0&fov=80)では道路片側にガードレールが見えるため、欠落近似は4,240mで区切った。いずれも画像からの推定で、区間端・実柵の有無は連続調査や測量で確定した値ではない。画像は保存・同梱していない。
 
+### 4.3〜4.9km付近の路面・沿道設備（2026-12-19）
+
+Street Viewの表示撮影時期は2026年5月。各座標は暫定中心線の100m地点に近いパノラマを選んだもので、設備の駅程は測量値ではない。
+
+| モデル距離 | 観察 | Street View |
+|---:|---|---|
+| 約4.3km | 橙色の実線中央線、白い路端線、進行方向左側のガードレールと密な植生。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9674877,138.4578025&heading=39&pitch=0&fov=80) |
+| 約4.4km | 左側にガードレール、橙色の実線中央線と「40」に見える橙色の路面数字、円形の40標識。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9681034,138.4584216&heading=344&pitch=0&fov=80) |
+| 約4.5km | 樹林に囲まれたカーブ、左側のガードレール、橙色の実線中央線。白い斜線状表示が反対側車線に見える。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9689334,138.4581411&heading=309&pitch=0&fov=80) |
+| 約4.6km | 道路外側に植生と低い擁壁状の路端が見える画角。画面内で金属柵は確認できない。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9694977,138.4573003&heading=64&pitch=0&fov=80) |
+| 約4.7km | 左側にガードレールと「急カーブ／速度落そう」の縦看板、円形40標識、右カーブ警戒標識。橙色中央線に赤い横斜線と白い斜線状路面表示が重なって見える。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9698180,138.4580147&heading=88&pitch=0&fov=80) |
+| 約4.8km | 植生に囲まれた右カーブ。路端に短いガードレールが見える。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9698437,138.4590191&heading=314&pitch=0&fov=80) |
+| 約4.9km | 左側にガードレール、反対側は植生斜面。橙色中央線と反対側車線の広い赤い斜線状表示が見える。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9704538,138.4583673&heading=335&pitch=0&fov=80) |
+
+4.3〜4.9kmの確認視点では左側に柵が見え、右側は植生斜面で柵が見えない場面が続いたため、実柵の表示欠落を4,240〜4,990mの右側に近似した。5.0km付近では両側の金属柵が見える。4.4kmの「40」に見える数字を4,400mへ、4.7kmの急カーブ縦看板・40標識・右カーブ警戒標識を同地点付近へ概算配置した。赤い路面表示は4.7km・4.9kmに簡略な斜線形状を追加した。駅程、実柵の連続範囲、各表示の意味・寸法・枚数は画像からの推定であり、連続調査や現地測量ではない。XRift上の表示・衝突挙動は未確認。画像は保存・同梱していない。
+
 ### 5.0〜5.7km付近のガードレールとトンネル側壁（2026-12-19）
 
 2026年5月画像の[5.0km付近](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9712279,138.4578344&heading=330&pitch=0&fov=80)では道路両側に金属柵が見える。[5.1km付近](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9720514,138.4573965&heading=0&pitch=0&fov=80)と[5.2km付近](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9729372,138.4574042&heading=90&pitch=0&fov=80)では、進行方向右側に擁壁・植生が続き、金属柵が見えない一方、左側には柵が見える。[5.3km付近の前向き画角](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9729044,138.4581036&heading=150&pitch=0&fov=80)では、近景の両側に連続金属柵が見えないが、カーブの先には短い柵が写る。位置と端部は特定できない。[5.4km](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9722348,138.4585801&heading=90&pitch=0&fov=80)、[5.5km](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9721533,138.4596718&heading=90&pitch=0&fov=80)、[5.6km](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9717138,138.4606101&heading=90&pitch=0&fov=80)付近では進行方向左側の擁壁沿いに金属柵が見えず、右側には柵が続く。これらのサンプルに合わせ、モデル距離5,050〜5,320mを右側、5,250m〜隧道入口を左側の非表示区間とし、5,250〜5,320mは両側を非表示にする近似を実装した。区間端は画像間を推定した値で、連続調査・測量ではない。
