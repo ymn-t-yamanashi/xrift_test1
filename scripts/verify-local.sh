@@ -159,7 +159,7 @@ const uvAttribute = "setAttribute(" + String.fromCharCode(39) + "uv";
 if (!worldSource.includes(uvAttribute)) {
   throw new Error("道路メッシュのテクスチャUVがありません");
 }
-if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("map: needleTexture") || !worldSource.includes("flatShading: true")) {
+if (!worldSource.includes("map: roadTexture") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("map: needleTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
 const vegetationChecks = [
@@ -213,7 +213,7 @@ const observedFixtureChecks = [
   ["4.7km-4.9km warning stripes", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_WARNING_STRIPES") && roadFixturesSource.includes("centerDistanceMeters: 4700") && roadFixturesSource.includes("centerDistanceMeters: 4900") && worldSource.includes("...OBSERVED_PAVEMENT_WARNING_STRIPES")],
   ["5.9km red pavement chevrons", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_CHEVRONS") && roadFixturesSource.includes("centerDistanceMeters: 5900") && roadFixturesSource.includes("centerDistanceMeters: 6200") && worldSource.includes("const createPavementChevronGeometry") && worldSource.includes("<ObservedPavementChevrons points={points} />")],
   ["3.2km localized moss overlay", roadFixturesSource.includes("fromDistanceMeters: 3160") && roadFixturesSource.includes("toDistanceMeters: 3250") && roadFixturesSource.includes("side: -1") && worldSource.includes("const createMossPatchGeometry") && worldSource.includes("const mossPatchCount = 128") && worldSource.includes("const faceOffset = lateralOffset - 0.22 - 0.008") && worldSource.includes("<instancedMesh ref={mossRef} args={[mossGeometry, mossMaterial, wallData.mossInstances.length]} />")],
-  ["1.8-2.2km and 5.8-5.9km white dashed centerline", roadFixturesSource.includes("export const OBSERVED_WHITE_DASHED_CENTERLINE") && roadFixturesSource.includes("fromDistanceMeters: 1750") && roadFixturesSource.includes("toDistanceMeters: 2300") && roadFixturesSource.includes("export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES") && roadFixturesSource.includes("fromDistanceMeters: 5760") && roadFixturesSource.includes("toDistanceMeters: 5970") && worldSource.includes("const CenterLineMarkings") && worldSource.includes("<CenterLineMarkings points={points} />") && worldSource.includes("whiteCenterlineSections") && worldSource.includes("white-dashed")],
+  ["1.8-2.2km and 5.8-5.9km white dashed centerline", roadFixturesSource.includes("export const OBSERVED_WHITE_DASHED_CENTERLINE") && roadFixturesSource.includes("fromDistanceMeters: 1750") && roadFixturesSource.includes("toDistanceMeters: 2300") && roadFixturesSource.includes("export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES") && roadFixturesSource.includes("fromDistanceMeters: 5760") && roadFixturesSource.includes("toDistanceMeters: 5970") && worldSource.includes("const CenterLineMarkings") && worldSource.includes("<CenterLineMarkings points={points} />") && worldSource.includes("WHITE_CENTERLINE_SECTIONS") && worldSource.includes("progressInPattern")],
   ["4.3-4.9km right-side guardrail gap", roadFixturesSource.includes("fromDistanceMeters: 4240") && roadFixturesSource.includes("toDistanceMeters: 4990") && roadFixturesSource.includes("sides: [1]")],
   ["6.0-6.4km observed guardrail gaps", roadFixturesSource.includes("fromDistanceMeters: 5960") && roadFixturesSource.includes("toDistanceMeters: 6040") && roadFixturesSource.includes("fromDistanceMeters: 6040") && roadFixturesSource.includes("toDistanceMeters: 6380")],
   ["observed guardrail gaps and widened virtual collider", roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAP") && roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAPS") && roadFixturesSource.includes("export const hasVirtualGuardrailAt") && roadFixturesSource.includes("export const hasGuardrailCollisionAt") && roadFixturesSource.includes("VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 2") && worldSource.includes("barrierAt = hasGuardrailAt") && worldSource.includes("barrierAt(point.distanceMeters - 0.5, side)") && worldSource.includes("barrierAt(point.distanceMeters + 0.5, side)") && worldSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt") && worldSource.includes("transitionSegments") && worldSource.includes("OBSERVED_GUARDRAIL_GAPS")],
@@ -245,12 +245,21 @@ if (!textureSource.includes("export const createTerrainTexture")
   throw new Error("地形のタイルテクスチャ接続がありません");
 }
 if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
-  throw new Error("観察区間に応じた中央線の色・破線表示がありません");
+  throw new Error("観察区間に応じた道路標示の色・破線表示がありません");
+}
+if (!worldSource.includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
+  || !worldSource.includes("orangeCenterLineIndices")
+  || !worldSource.includes("if (!hasOrangeCenterLineAt(midpointDistance))")
+  || !worldSource.includes("appendRoadQuadIndices(asphaltIndices, current, next, current + 3, next + 3)")
+  || !worldSource.includes("geometry.addGroup(0, asphaltIndices.length, 0)")
+  || !worldSource.includes("material={[roadMaterial, orangeCenterLineMaterial]}")
+  || worldSource.includes("createCenterLineGeometry(points, 'orange')")
+  || worldSource.includes("orange-highlight")) {
+  throw new Error("オレンジ中央線が道路面と同一ジオメトリに統合されていません");
 }
 const roadSurfaceYOffset = Number(worldSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
 const paintThickness = Number(worldSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
 if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS")
-  || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS * 2")
   || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
   || !Number.isFinite(roadSurfaceYOffset)
   || !Number.isFinite(paintThickness)

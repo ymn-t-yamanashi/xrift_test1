@@ -308,37 +308,58 @@ const createBroadleafCanopyGeometry = () => {
 
 const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
 const PAVEMENT_MARKING_THICKNESS_METERS = 0.001
+const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14
+const WHITE_CENTERLINE_SECTIONS = [OBSERVED_WHITE_DASHED_CENTERLINE, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
+
+const hasOrangeCenterLineAt = (distanceMeters: number) => {
+  return !WHITE_CENTERLINE_SECTIONS.some((section) => distanceMeters >= section.fromDistanceMeters && distanceMeters < section.toDistanceMeters)
+}
+
+const appendRoadQuadIndices = (indices: number[], leftCurrent: number, leftNext: number, rightCurrent: number, rightNext: number) => {
+  indices.push(leftCurrent, leftNext, rightCurrent, rightCurrent, leftNext, rightNext)
+}
 
 const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const uvs: number[] = []
-  const indices: number[] = []
+  const asphaltIndices: number[] = []
+  const orangeCenterLineIndices: number[] = []
 
   points.forEach((point, index) => {
     const normal = getRouteMiterNormal(points, index)
     const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
-    vertices.push(
-      point.x + normal.x * halfWidth,
-      point.y + ROAD_SURFACE_Y_OFFSET_METERS,
-      point.z + normal.z * halfWidth,
-      point.x - normal.x * halfWidth,
-      point.y + ROAD_SURFACE_Y_OFFSET_METERS,
-      point.z - normal.z * halfWidth,
-    )
+    const lineHalfWidth = ORANGE_CENTER_LINE_WIDTH_METERS / 2
+    const centerLineEdgeU = 0.5 - lineHalfWidth / (2 * halfWidth)
+    for (const lateralOffset of [halfWidth, lineHalfWidth, -lineHalfWidth, -halfWidth]) {
+      vertices.push(
+        point.x + normal.x * lateralOffset,
+        point.y + ROAD_SURFACE_Y_OFFSET_METERS,
+        point.z + normal.z * lateralOffset,
+      )
+    }
     const textureV = point.distanceMeters / 12
-    uvs.push(0, textureV, 1, textureV)
+    uvs.push(0, textureV, centerLineEdgeU, textureV, 1 - centerLineEdgeU, textureV, 1, textureV)
   })
 
   for (let index = 0; index < points.length - 1; index += 1) {
-    const current = index * 2
-    const next = current + 2
-    indices.push(current, next, current + 1, current + 1, next, next + 1)
+    const current = index * 4
+    const next = current + 4
+    const midpointDistance = (points[index].distanceMeters + points[index + 1].distanceMeters) / 2
+    if (!hasOrangeCenterLineAt(midpointDistance)) {
+      appendRoadQuadIndices(asphaltIndices, current, next, current + 3, next + 3)
+      continue
+    }
+    appendRoadQuadIndices(asphaltIndices, current, next, current + 1, next + 1)
+    appendRoadQuadIndices(orangeCenterLineIndices, current + 1, next + 1, current + 2, next + 2)
+    appendRoadQuadIndices(asphaltIndices, current + 2, next + 2, current + 3, next + 3)
   }
 
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
+  geometry.setIndex([...asphaltIndices, ...orangeCenterLineIndices])
+  geometry.addGroup(0, asphaltIndices.length, 0)
+  if (orangeCenterLineIndices.length > 0) geometry.addGroup(asphaltIndices.length, orangeCenterLineIndices.length, 1)
   geometry.computeVertexNormals()
   return geometry
 }
@@ -641,38 +662,24 @@ const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-type CenterLineGeometryStyle = 'orange' | 'orange-highlight' | 'white-dashed'
-
-const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLineGeometryStyle) => {
+const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
   const whiteCenterline = OBSERVED_WHITE_DASHED_CENTERLINE
-  const whiteCenterlineSections = [whiteCenterline, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
-  const lineWidth = style === 'white-dashed'
-    ? whiteCenterline.widthMeters
-    : style === 'orange-highlight'
-      ? whiteCenterline.widthMeters * 0.24
-      : 0.14
-  const verticalOffset = style === 'orange-highlight'
-    ? ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS * 2
-    : ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS
+  const lineWidth = whiteCenterline.widthMeters
+  const verticalOffset = ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS
 
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index]
     const end = points[index + 1]
     const midpointDistance = (start.distanceMeters + end.distanceMeters) / 2
-    const whiteSection = whiteCenterlineSections.find((section) => midpointDistance >= section.fromDistanceMeters
+    const whiteSection = WHITE_CENTERLINE_SECTIONS.find((section) => midpointDistance >= section.fromDistanceMeters
       && midpointDistance < section.toDistanceMeters)
-    const inWhiteSection = whiteSection !== undefined
-    if (style === 'white-dashed') {
-      if (!whiteSection) continue
-      const progressInPattern = (midpointDistance - whiteSection.fromDistanceMeters)
-        % (whiteSection.dashLengthMeters + whiteSection.gapLengthMeters)
-      if (progressInPattern >= whiteSection.dashLengthMeters) continue
-    } else if (inWhiteSection) {
-      continue
-    }
+    if (!whiteSection) continue
+    const progressInPattern = (midpointDistance - whiteSection.fromDistanceMeters)
+      % (whiteSection.dashLengthMeters + whiteSection.gapLengthMeters)
+    if (progressInPattern >= whiteSection.dashLengthMeters) continue
 
     const startNormal = getRouteMiterNormal(points, index)
     const endNormal = getRouteMiterNormal(points, index + 1)
@@ -695,28 +702,14 @@ const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLin
 }
 
 const CenterLineMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
-  const orangeGeometry = useMemo(() => createCenterLineGeometry(points, 'orange'), [points])
-  const orangeHighlightGeometry = useMemo(() => createCenterLineGeometry(points, 'orange-highlight'), [points])
-  const whiteDashedGeometry = useMemo(() => createCenterLineGeometry(points, 'white-dashed'), [points])
-  const orangeMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadCenterLine, roughness: 0.84, side: DoubleSide }), [])
-  const orangeHighlightMaterial = useMemo(() => new MeshStandardMaterial({ color: '#f1aa58', roughness: 0.84, side: DoubleSide }), [])
+  const whiteDashedGeometry = useMemo(() => createWhiteCenterLineGeometry(points), [points])
   const whiteMaterial = useMemo(() => new MeshStandardMaterial({ color: '#e8e7e0', roughness: 0.88, side: DoubleSide }), [])
   useEffect(() => () => {
-    orangeGeometry.dispose()
-    orangeHighlightGeometry.dispose()
     whiteDashedGeometry.dispose()
-    orangeMaterial.dispose()
-    orangeHighlightMaterial.dispose()
     whiteMaterial.dispose()
-  }, [orangeGeometry, orangeHighlightGeometry, whiteDashedGeometry, orangeMaterial, orangeHighlightMaterial, whiteMaterial])
+  }, [whiteDashedGeometry, whiteMaterial])
 
-  return (
-    <group>
-      <mesh geometry={orangeGeometry} material={orangeMaterial} receiveShadow />
-      <mesh geometry={orangeHighlightGeometry} material={orangeHighlightMaterial} receiveShadow />
-      <mesh geometry={whiteDashedGeometry} material={whiteMaterial} receiveShadow />
-    </group>
-  )
+  return <mesh geometry={whiteDashedGeometry} material={whiteMaterial} receiveShadow />
 }
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
@@ -1782,15 +1775,20 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     [points],
   )
   const roadTexture = useMemo(createRoadTexture, [])
+  const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture])
+  const orangeCenterLineMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadCenterLine, roughness: 0.84 }), [])
 
-  useEffect(() => () => roadTexture.dispose(), [roadTexture])
+  useEffect(() => () => {
+    roadGeometry.dispose()
+    roadTexture.dispose()
+    roadMaterial.dispose()
+    orangeCenterLineMaterial.dispose()
+  }, [roadGeometry, roadTexture, roadMaterial, orangeCenterLineMaterial])
 
   return (
     <>
       <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
-        <mesh geometry={roadGeometry} receiveShadow castShadow>
-          <meshStandardMaterial map={roadTexture} color="#ffffff" roughness={0.95} metalness={0.05} />
-        </mesh>
+        <mesh geometry={roadGeometry} material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow />
       </RigidBody>
       <RoadMarkings points={points} />
       <CenterLineMarkings points={points} />
