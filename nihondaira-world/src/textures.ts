@@ -46,22 +46,22 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
   context.fillStyle = '#777572'
   context.fillRect(0, 0, width, height)
 
-  for (let index = 0; index < 1440; index += 1) {
-    const shade = 45 + Math.floor(sample(index + 4) * 48)
-    const alpha = 0.1 + sample(index + 11) * 0.24
-    const size = 0.6 + sample(index + 19) * 2.4
+  const aggregateGrainCount = 3200
+  for (let index = 0; index < aggregateGrainCount; index += 1) {
+    const shade = 82 + Math.floor(sample(index + 4) * 58)
+    const alpha = 0.08 + sample(index + 11) * 0.14
+    const size = 0.45 + sample(index + 19) * 1.4
     context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
-    context.fillRect(
-      sample(index + 27) * width,
-      sample(index + 35) * height,
-      size,
-      size * (0.5 + sample(index + 43)),
-    )
+    const x = sample(index + 27) * width
+    const y = sample(index + 35) * height
+    const radiusX = size / 2
+    const radiusY = size * (0.25 + sample(index + 43) * 0.35)
+    fillWrappedEllipse(context, width, height, x, y, radiusX, radiusY, sample(index + 47) * Math.PI)
   }
 
-  for (let index = 0; index < 24; index += 1) {
-    const shade = 46 + Math.floor(sample(index + 201) * 38)
-    const alpha = 0.035 + sample(index + 209) * 0.055
+  for (let index = 0; index < 48; index += 1) {
+    const shade = 58 + Math.floor(sample(index + 201) * 64)
+    const alpha = 0.035 + sample(index + 209) * 0.065
     context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
     fillWrappedEllipse(
       context,
@@ -69,33 +69,41 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
       height,
       sample(index + 217) * width,
       sample(index + 225) * height,
-      7 + sample(index + 233) * 20,
-      12 + sample(index + 241) * 35,
+      8 + sample(index + 233) * 16,
+      12 + sample(index + 241) * 22,
       (sample(index + 249) - 0.5) * 0.28,
     )
   }
 
-  for (const center of [0.28, 0.4, 0.6, 0.72]) {
+  for (const center of [0.36, 0.64]) {
     const trackX = center * width
-    const track = context.createLinearGradient(trackX - 7, 0, trackX + 7, 0)
+    const track = context.createLinearGradient(trackX - 5, 0, trackX + 5, 0)
     track.addColorStop(0, 'rgba(27, 29, 29, 0)')
-    track.addColorStop(0.35, 'rgba(27, 29, 29, 0.035)')
-    track.addColorStop(0.5, 'rgba(27, 29, 29, 0.07)')
-    track.addColorStop(0.65, 'rgba(27, 29, 29, 0.035)')
+    track.addColorStop(0.35, 'rgba(27, 29, 29, 0.012)')
+    track.addColorStop(0.5, 'rgba(27, 29, 29, 0.028)')
+    track.addColorStop(0.65, 'rgba(27, 29, 29, 0.012)')
     track.addColorStop(1, 'rgba(27, 29, 29, 0)')
     context.fillStyle = track
-    context.fillRect(trackX - 7, 0, 14, height)
+    context.fillRect(trackX - 5, 0, 10, height)
   }
 
   context.lineCap = 'round'
-  for (let index = 0; index < 12; index += 1) {
-    context.strokeStyle = `rgba(18, 18, 18, ${0.08 + sample(index + 51) * 0.1})`
-    context.lineWidth = 1 + sample(index + 59) * 2
-    context.beginPath()
-    const x = sample(index + 67) * width
-    context.moveTo(x, 0)
-    context.lineTo(x + (sample(index + 75) - 0.5) * 24, height)
-    context.stroke()
+  for (let index = 0; index < 36; index += 1) {
+    const x = sample(index + 51) * width
+    const y = sample(index + 59) * height
+    const length = 6 + sample(index + 67) * 18
+    const drift = (sample(index + 75) - 0.5) * 7
+    context.strokeStyle = `rgba(26, 27, 27, ${0.025 + sample(index + 83) * 0.045})`
+    context.lineWidth = 0.45 + sample(index + 91) * 0.65
+    for (const offsetX of [-width, 0, width]) {
+      for (const offsetY of [-height, 0, height]) {
+        context.beginPath()
+        context.moveTo(x + offsetX, y + offsetY)
+        context.lineTo(x + offsetX + drift * 0.4, y + offsetY + length * 0.45)
+        context.lineTo(x + offsetX + drift, y + offsetY + length)
+        context.stroke()
+      }
+    }
   }
 
   const centerLineWidth = width * 0.14 / 6
