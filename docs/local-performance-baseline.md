@@ -7,10 +7,10 @@
 
 | 指標 | 値 | 備考 |
 |---|---:|---|
-| 全JavaScript | 10,073,316 bytes | 34ファイル。version 44ビルド。XRift共有チャンクを含む |
-| 全JavaScriptのgzip合計 | 2,717,650 bytes | version 44。ファイル単位のgzipサイズ合計 |
-| 共有チャンク等を除くJavaScript | 1,375,635 bytes | 18ファイル。version 44。共有チャンク、Rapier、HLSを除外した暫定値 |
-| 共有チャンク等を除くgzip合計 | 530,206 bytes | version 44。共有チャンク、Rapier、HLSを除外した暫定値 |
+| 全JavaScript | 10,073,380 bytes | 34ファイル。version 45ビルド。XRift共有チャンクを含む |
+| 全JavaScriptのgzip合計 | 2,717,709 bytes | version 45。ファイル単位のgzipサイズ合計 |
+| 共有チャンク等を除くJavaScript | 1,375,699 bytes | 18ファイル。version 45。共有チャンク、Rapier、HLSを除外した暫定値 |
+| 共有チャンク等を除くgzip合計 | 530,265 bytes | version 45。共有チャンク、Rapier、HLSを除外した暫定値 |
 | 道路メッシュ中心線 | 元線1,038点 / 描画線7,329点 | 描画線は最大1m間隔。元線に対する最大偏差0.39m、水平長増分1.59m |
 | 距離アンカー | 71点 | 0〜6,900mを100m間隔、終点6,985.531mを含む |
 | プレイコース | 2,283.018〜4,569.858m | 開始座標を暫定中心線へ投影。スポーンは2,288.018m。終点は山頂側旧料金所跡の推定位置 |
@@ -24,6 +24,8 @@ version 38では全JavaScriptが10,062,140 bytes（gzip合計2,715,461 bytes）�
 2026-12-19のversion 43では全JavaScriptが10,073,302 bytes（gzip合計2,717,633 bytes）、共有チャンク等を除く18ファイルが1,375,621 bytes（gzip合計530,189 bytes）だった。version 42から2,936 bytes、gzipで624 bytes増加。針葉樹を17リング・14分割の不規則メッシュ、広葉樹を変形した6房の球体メッシュにした。既存のインスタンシングを維持した。FPS、描画時間、GPUメモリは未計測。
 
 2026-12-19のversion 44では全JavaScriptが10,073,316 bytes（gzip合計2,717,650 bytes）、共有チャンク等を除く18ファイルが1,375,635 bytes（gzip合計530,206 bytes）だった。version 43から14 bytes、gzipで17 bytes増加。Issue #28の開始地点を設定したビルドをローカル総合検証後にアップロードした。FPS、描画時間、GPUメモリは未計測。
+
+2026-12-19のversion 45では全JavaScriptが10,073,380 bytes（gzip合計2,717,709 bytes）、共有チャンク等を除く18ファイルが1,375,699 bytes（gzip合計530,265 bytes）だった。version 44から64 bytes、gzipで59 bytes増加。Issue #20のKポスト優先表示をローカル総合検証後にアップロードした。FPS、描画時間、GPUメモリは未計測。
 
 計測コマンドは `node scripts/measure-local-bundle.mjs`。値はローカルビルド成果物の参考基準で、XRift端末のメモリ・FPSを示さない。
 

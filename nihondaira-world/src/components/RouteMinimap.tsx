@@ -18,7 +18,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const camera = useThree((state) => state.camera)
   const overlayAnchorRef = useRef<Group>(null)
   const markerRef = useRef<SVGCircleElement>(null)
-  const nicknameRef = useRef<HTMLSpanElement>(null)
+  const kilometerPostRef = useRef<HTMLSpanElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const cameraWorldDirection = useRef<Vector3 | null>(null)
@@ -97,12 +97,11 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
 
     const routeProgress = getRouteProgress(playerPosition.x, playerPosition.z)
     const kilometerPost = `${(routeProgress.kilometerPostMeters / 1000).toFixed(1)}km`
-    const nickname = routeProgress.nickname
-
-    const nicknameLabel = nicknameRef.current
-    if (nicknameLabel && nicknameLabel.textContent !== nickname) nicknameLabel.textContent = nickname
+    const kilometerPostLabel = kilometerPostRef.current
+    if (kilometerPostLabel && kilometerPostLabel.textContent !== kilometerPost) kilometerPostLabel.textContent = kilometerPost
     const distanceLabel = distanceRef.current
-    if (distanceLabel && distanceLabel.textContent !== kilometerPost) distanceLabel.textContent = kilometerPost
+    const modelDistance = `${Math.round(routeProgress.distanceMeters).toLocaleString('ja-JP')}m`
+    if (distanceLabel && distanceLabel.textContent !== modelDistance) distanceLabel.textContent = modelDistance
   })
 
   return (
@@ -204,14 +203,14 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-            <span>区間通称</span>
-            <strong ref={nicknameRef} style={{ textAlign: 'right' }}>通称未確認</strong>
+            <span>Kポスト</span>
+            <strong ref={kilometerPostRef} style={{ textAlign: 'right' }}>0.0km</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
             <span>モデル距離</span>
-            <strong><span ref={distanceRef}>0.0km</span>（暫定）</strong>
+            <strong><span ref={distanceRef}>0m</span></strong>
           </div>
-          <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。橙線は指定開始地点〜山頂側旧料金所跡。距離標は未確認です。</small>
+          <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂側旧料金所跡です。</small>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', paddingTop: '7px', pointerEvents: 'auto' }}>
           {!confirmReturnToStart ? (
