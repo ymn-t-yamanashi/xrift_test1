@@ -5,7 +5,35 @@ import {
   HISTORIC_PEDESTRIAN_BRIDGE,
   ROAD_CENTERLINE_POINTS,
   type RoadPoint,
+  type RouteWorldPoint,
 } from './route'
+
+export const getRouteNormal = (points: readonly RouteWorldPoint[], index: number) => {
+  const previous = points[Math.max(0, index - 1)]
+  const next = points[Math.min(points.length - 1, index + 1)]
+  const dx = next.x - previous.x
+  const dz = next.z - previous.z
+  const length = Math.hypot(dx, dz) || 1
+  return { x: -dz / length, z: dx / length }
+}
+
+export const getRouteMiterNormal = (points: readonly RouteWorldPoint[], index: number) => {
+  if (index === 0 || index === points.length - 1) return getRouteNormal(points, index)
+  const previous = points[index - 1]
+  const point = points[index]
+  const next = points[index + 1]
+  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
+  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
+  const incomingNormal = { x: -(point.z - previous.z) / incomingLength, z: (point.x - previous.x) / incomingLength }
+  const outgoingNormal = { x: -(next.z - point.z) / outgoingLength, z: (next.x - point.x) / outgoingLength }
+  const bisectorLength = Math.hypot(incomingNormal.x + outgoingNormal.x, incomingNormal.z + outgoingNormal.z)
+  if (bisectorLength < 0.001) return outgoingNormal
+  const x = (incomingNormal.x + outgoingNormal.x) / bisectorLength
+  const z = (incomingNormal.z + outgoingNormal.z) / bisectorLength
+  const alignment = Math.max(0.25, Math.abs(x * incomingNormal.x + z * incomingNormal.z))
+  const scale = Math.min(4, 1 / alignment)
+  return { x: x * scale, z: z * scale }
+}
 
 const getTangent = (points: readonly RoadPoint[], index: number, axis: 'x' | 'y' | 'z') => {
   const previous = points[Math.max(0, index - 1)]

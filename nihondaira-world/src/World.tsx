@@ -11,7 +11,7 @@ import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CO
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
-import { ROAD_RENDER_POINTS } from './roadGeometry'
+import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
 
 export interface WorldProps {
@@ -23,33 +23,6 @@ interface SegmentDecoration {
   angle: number
   length: number
   midpoint: RouteWorldPoint
-}
-
-const getNormal = (points: readonly RouteWorldPoint[], index: number) => {
-  const previous = points[Math.max(0, index - 1)]
-  const next = points[Math.min(points.length - 1, index + 1)]
-  const dx = next.x - previous.x
-  const dz = next.z - previous.z
-  const length = Math.hypot(dx, dz) || 1
-  return { x: -dz / length, z: dx / length }
-}
-
-const getMiterNormal = (points: readonly RouteWorldPoint[], index: number) => {
-  if (index === 0 || index === points.length - 1) return getNormal(points, index)
-  const previous = points[index - 1]
-  const point = points[index]
-  const next = points[index + 1]
-  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
-  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
-  const incomingNormal = { x: -(point.z - previous.z) / incomingLength, z: (point.x - previous.x) / incomingLength }
-  const outgoingNormal = { x: -(next.z - point.z) / outgoingLength, z: (next.x - point.x) / outgoingLength }
-  const bisectorLength = Math.hypot(incomingNormal.x + outgoingNormal.x, incomingNormal.z + outgoingNormal.z)
-  if (bisectorLength < 0.001) return outgoingNormal
-  const x = (incomingNormal.x + outgoingNormal.x) / bisectorLength
-  const z = (incomingNormal.z + outgoingNormal.z) / bisectorLength
-  const alignment = Math.max(0.25, Math.abs(x * incomingNormal.x + z * incomingNormal.z))
-  const scale = Math.min(4, 1 / alignment)
-  return { x: x * scale, z: z * scale }
 }
 
 const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
@@ -84,7 +57,7 @@ const getGuardrailCenter = (
   roadEdgeClearanceMeters = GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS,
 ) => {
   const point = points[pointIndex]
-  const miter = getMiterNormal(points, pointIndex)
+  const miter = getRouteMiterNormal(points, pointIndex)
   const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
   return {
     x: point.x + miter.x * offset * side,
@@ -338,7 +311,7 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const indices: number[] = []
 
   points.forEach((point, index) => {
-    const normal = getMiterNormal(points, index)
+    const normal = getRouteMiterNormal(points, index)
     const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     vertices.push(
       point.x + normal.x * halfWidth,
@@ -376,7 +349,7 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
     const sideStart = vertices.length / 3
     sampleIndices.forEach((pointIndex) => {
       const point = points[pointIndex]
-      const miter = getMiterNormal(points, pointIndex)
+      const miter = getRouteMiterNormal(points, pointIndex)
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const normalX = miter.x / normalLength
       const normalZ = miter.z / normalLength
@@ -481,7 +454,7 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   for (const side of [-1, 1]) {
     const sideStart = vertices.length / 3
     points.forEach((point, index) => {
-      const miter = getMiterNormal(points, index)
+      const miter = getRouteMiterNormal(points, index)
       const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.18
       const centerX = point.x + miter.x * offset * side
       const centerZ = point.z + miter.z * offset * side
@@ -608,7 +581,7 @@ const createTerrainGeometry = (
   const appendRoadShoulder = (side: number) => {
     const firstIndex = vertices.length / 3
     points.forEach((point, index) => {
-      const normal = getNormal(points, index)
+      const normal = getRouteNormal(points, index)
       const roadCutDistance = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
       const innerOffset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15
       const outerOffset = roadCutDistance
@@ -695,8 +668,8 @@ const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLin
       continue
     }
 
-    const startNormal = getMiterNormal(points, index)
-    const endNormal = getMiterNormal(points, index + 1)
+    const startNormal = getRouteMiterNormal(points, index)
+    const endNormal = getRouteMiterNormal(points, index + 1)
     const startHalfWidth = lineWidth / 2
     const endHalfWidth = lineWidth / 2
     const firstVertex = vertices.length / 3
@@ -814,7 +787,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
 const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
   const markers = useMemo(() => points.flatMap((point, index) => {
     if (point.distanceMeters % 40 !== 20) return []
-    const normal = getNormal(points, index)
+    const normal = getRouteNormal(points, index)
     const side = Math.floor(point.distanceMeters / 40) % 2 === 0 ? 1 : -1
     const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.72
     const position: [number, number, number] = [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]
@@ -1793,7 +1766,7 @@ const KilometerPost = ({ point, previousPoint, nextPoint, index }: {
     [point.distanceMeters],
   )
   useEffect(() => () => texture?.dispose(), [texture])
-  const normal = getNormal([previousPoint, point, nextPoint], 1)
+  const normal = getRouteNormal([previousPoint, point, nextPoint], 1)
   const side = index % 2 === 0 ? 1 : -1
   const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.6
   const rotation = Math.atan2(nextPoint.x - previousPoint.x, nextPoint.z - previousPoint.z)
@@ -2171,7 +2144,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
 
     forestPoints.forEach((point) => {
       const sourceIndex = points.indexOf(point)
-      const normal = getNormal(points, sourceIndex)
+      const normal = getRouteNormal(points, sourceIndex)
       const previous = points[Math.max(0, sourceIndex - 1)]
       const next = points[Math.min(points.length - 1, sourceIndex + 1)]
       const tangentLength = Math.hypot(next.x - previous.x, next.z - previous.z) || 1
