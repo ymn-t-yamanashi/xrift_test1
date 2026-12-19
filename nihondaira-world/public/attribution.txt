@@ -4,7 +4,7 @@
 
 参照データ
 - OpenStreetMap contributors: https://www.openstreetmap.org/copyright
-  Open Database License (ODbL) 1.0。道路中心線の参照に使用。公開利用時はOpenStreetMapと貢献者の帰属、およびODbLの表示が必要です。
+  Open Database License (ODbL) 1.0。道路中心線の参照に使用。公開利用時の帰属は、ワールドに触れる利用者がOSM由来と分かる形で表示し、出典とライセンス情報へアクセスできるようにします。経路データと公開物のODbL上の分類・配布条件は確認中です。
 - OSRM: https://project-osrm.org/
   OpenStreetMapデータに基づく暫定経路の参照に使用。デモサーバーの利用条件（合理的な非商用利用、1秒1回以下、可用性等の無保証）を確認し、公開版からリアルタイム接続しません。
 - 国土地理院「地理院タイル一覧」: https://maps.gsi.go.jp/development/ichiran.html
