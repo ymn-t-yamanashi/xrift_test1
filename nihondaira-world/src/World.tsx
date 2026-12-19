@@ -306,6 +306,9 @@ const createBroadleafCanopyGeometry = () => {
   return geometry
 }
 
+const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
+const PAVEMENT_MARKING_THICKNESS_METERS = 0.001
+
 const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const uvs: number[] = []
@@ -316,10 +319,10 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
     const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     vertices.push(
       point.x + normal.x * halfWidth,
-      point.y + 0.02,
+      point.y + ROAD_SURFACE_Y_OFFSET_METERS,
       point.z + normal.z * halfWidth,
       point.x - normal.x * halfWidth,
-      point.y + 0.02,
+      point.y + ROAD_SURFACE_Y_OFFSET_METERS,
       point.z - normal.z * halfWidth,
     )
     const textureV = point.distanceMeters / 12
@@ -651,7 +654,9 @@ const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLin
     : style === 'orange-highlight'
       ? whiteCenterline.widthMeters * 0.24
       : 0.14
-  const verticalOffset = style === 'orange-highlight' ? 0.048 : 0.045
+  const verticalOffset = style === 'orange-highlight'
+    ? ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS * 2
+    : ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS
 
   for (let index = 0; index < points.length - 1; index += 1) {
     const start = points[index]

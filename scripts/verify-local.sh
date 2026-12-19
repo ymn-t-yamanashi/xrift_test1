@@ -247,6 +247,16 @@ if (!textureSource.includes("export const createTerrainTexture")
 if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
   throw new Error("観察区間に応じた中央線の色・破線表示がありません");
 }
+const roadSurfaceYOffset = Number(worldSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
+const paintThickness = Number(worldSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
+if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS")
+  || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS * 2")
+  || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
+  || !Number.isFinite(roadSurfaceYOffset)
+  || !Number.isFinite(paintThickness)
+  || paintThickness > 0.001) {
+  throw new Error("道路中央線が路面から浮かない舗装面オフセットになっていません");
+}
 const roadBaseFillStyle = "context.fillStyle = " + String.fromCharCode(39) + "#777572" + String.fromCharCode(39);
 if (!textureSource.includes(roadBaseFillStyle) || !textureSource.includes("rgba(${shade}, ${shade}, ${shade}, ${alpha})")) {
   throw new Error("中立的な灰色の舗装テクスチャがありません");
