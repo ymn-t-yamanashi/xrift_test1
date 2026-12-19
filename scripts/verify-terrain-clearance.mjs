@@ -15,6 +15,8 @@ const roadWidthAtDistance = (distance) => roadWidthProfile.reduce(
   (width, segment) => distance >= segment.from ? segment.width : width,
   roadWidthProfile[0]?.width ?? Number.NaN,
 )
+const shoulderWidthPerSide = Number(constantsSource.match(/export const ROAD_SHOULDER_WIDTH_PER_SIDE_METERS = ([\d.]+)/)?.[1])
+const roadSurfaceWidthAtDistance = (distance) => roadWidthAtDistance(distance) + shoulderWidthPerSide * 2
 const points = []
 for (let index = 0; index < rawPoints.length; index += 1) {
   const point = rawPoints[index]
@@ -37,6 +39,8 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 assert(points.length >= 600, `道路中心線が不足しています: ${points.length}点`)
 assert(Number.isFinite(cellSize) && cellSize <= 7, `地形グリッドが粗すぎます: ${cellSize}m`)
 assert(Number.isFinite(cutMargin) && cutMargin > 0, '道路周囲の地形カット幅がありません')
+assert(shoulderWidthPerSide === 0.5 && worldSource.includes('getRoadSurfaceWidthAtDistance(point.distanceMeters)'),
+  '代表幅員から暫定配分した路肩が道路断面に反映されていません')
 assert(roadWidthProfile.length === 2 && roadWidthProfile[0].width === 6
   && roadWidthProfile[1].from === 5719.113 && roadWidthProfile[1].width === 7,
 '道路交通センサスの幅員プロファイルがありません')
@@ -46,7 +50,7 @@ assert(worldSource.includes('const appendTerrainTriangle')
 assert(worldSource.includes('const appendRoadShoulder')
   && worldSource.includes('appendRoadShoulder(1)')
   && worldSource.includes('appendRoadShoulder(-1)')
-  && worldSource.includes('getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.15')
+  && worldSource.includes('getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15')
   && worldSource.includes('const outerOffset = roadCutDistance'), '道路脇の地形ショルダーがありません')
 
 const bounds = {
@@ -144,8 +148,8 @@ for (let index = 0; index < points.length - 1; index += 1) {
   const end = points[index + 1]
   const startNormal = getMiterNormal(index)
   const endNormal = getMiterNormal(index + 1)
-  const startWidth = roadWidthAtDistance(start.distance)
-  const endWidth = roadWidthAtDistance(end.distance)
+  const startWidth = roadSurfaceWidthAtDistance(start.distance)
+  const endWidth = roadSurfaceWidthAtDistance(end.distance)
   const startOffsetX = startNormal.x * startWidth / 2
   const startOffsetZ = startNormal.z * startWidth / 2
   const endOffsetX = endNormal.x * endWidth / 2

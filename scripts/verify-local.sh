@@ -41,6 +41,7 @@ const shrubSpacing = Number(constantsSource.match(/shrubSpacingMeters: ([\d.]+)/
 const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
 const widthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
   .map((match) => ({ distance: Number(match[1]), width: Number(match[2]) }));
+const shoulderWidthPerSide = Number(constantsSource.match(/export const ROAD_SHOULDER_WIDTH_PER_SIDE_METERS = ([\d.]+)/)?.[1]);
 const worldConfig = JSON.parse(fs.readFileSync("xrift.json", "utf8"));
 const tunnelBlock = routeSource.match(/export const TUNNEL = \{([\s\S]*?)\} as const/)?.[1] ?? "";
 const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
@@ -129,10 +130,13 @@ if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1
 const worldSource = fs.readFileSync("src/World.tsx", "utf8");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
+  || shoulderWidthPerSide !== 0.5
   || !constantsSource.includes("export const getRoadWidthAtDistance")
+  || !constantsSource.includes("export const getRoadSurfaceWidthAtDistance")
+  || !worldSource.includes("const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2")
   || !roadGeometrySource.includes("ROAD_WIDTH_PROFILE.slice(1)")
-  || !worldSource.includes("getRoadWidthAtDistance(point.distanceMeters)")) {
-  throw new Error("道路交通センサスを反映した6m/7mの幅員プロファイルがありません");
+  || !worldSource.includes("getRoadSurfaceWidthAtDistance(point.distanceMeters)")) {
+  throw new Error("道路交通センサスを反映した6m/7mの車道と片側0.5mの路肩設定がありません");
 }
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
@@ -181,7 +185,7 @@ if (failedVegetationChecks.length > 0) {
   throw new Error(`実景レビューの植生・視線誘導標チェックに失敗しました: ${failedVegetationChecks.join(", ")}`);
 }
 const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
-const outerGuardrailEdge = 7 / 2 + 0.35 + 0.0023;
+const outerGuardrailEdge = (7 + shoulderWidthPerSide * 2) / 2 + 0.35 + 0.0023;
 if (nearestRoadsideCanopy <= outerGuardrailEdge) {
   throw new Error("道路側の樹冠がガードレール内へ入り込む可能性があります");
 }
@@ -233,7 +237,7 @@ if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS}
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");
 }
-if (!worldSource.includes("nearestDistance - getRoadWidthAtDistance(nearestDistanceMeters) / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
+if (!worldSource.includes("nearestDistance - getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
   throw new Error("道路脇地形と路面の段差調整がありません");
 }
 if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnelLiningGeometry") || !worldSource.includes("const HistoricTollMarkers")) {
@@ -266,7 +270,7 @@ for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん
 if (routeProgressSource.includes("name: '２輪スリップ'")) {
   throw new Error("位置資料が矛盾する２輪スリップがミニマップへ表示されています");
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m間隔・低木${shrubSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / 路肩は暫定左右各${shoulderWidthPerSide}m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m間隔・低木${shrubSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"

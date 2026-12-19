@@ -7,7 +7,7 @@ import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
-import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
+import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_GUARDRAIL_GAP, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
@@ -85,7 +85,7 @@ const getGuardrailCenter = (
 ) => {
   const point = points[pointIndex]
   const miter = getMiterNormal(points, pointIndex)
-  const offset = getGuardrailOffsetFromCenterline(getRoadWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
+  const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
   return {
     x: point.x + miter.x * offset * side,
     y: point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
@@ -339,7 +339,7 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
 
   points.forEach((point, index) => {
     const normal = getMiterNormal(points, index)
-    const halfWidth = getRoadWidthAtDistance(point.distanceMeters) / 2
+    const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     vertices.push(
       point.x + normal.x * halfWidth,
       point.y + 0.02,
@@ -514,7 +514,7 @@ const getTerrainHeight = (
 ) => {
   const { nearestDistance, nearestHeight, nearestDistanceMeters } = getNearestRouteProjection(x, z, points, routeSegmentIndex)
 
-  const roadEdgeDistance = Math.max(0, nearestDistance - getRoadWidthAtDistance(nearestDistanceMeters) / 2)
+  const roadEdgeDistance = Math.max(0, nearestDistance - getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2)
   const falloff = Math.min(roadEdgeDistance * 0.025, 14)
   const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
     * Math.min(roadEdgeDistance / 8, 1)
@@ -550,7 +550,7 @@ const createTerrainGeometry = (
       const terrainSample = getTerrainHeight(x, z, points, routeSegmentIndex)
       vertices.push(x, terrainSample.height, z)
       roadDistances.push(terrainSample.distanceToRoad)
-      roadCutDistances.push(getRoadWidthAtDistance(terrainSample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin)
+      roadCutDistances.push(getRoadSurfaceWidthAtDistance(terrainSample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin)
     }
   }
 
@@ -609,8 +609,8 @@ const createTerrainGeometry = (
     const firstIndex = vertices.length / 3
     points.forEach((point, index) => {
       const normal = getNormal(points, index)
-      const roadCutDistance = getRoadWidthAtDistance(point.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
-      const innerOffset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.15
+      const roadCutDistance = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
+      const innerOffset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15
       const outerOffset = roadCutDistance
       const innerX = point.x + normal.x * innerOffset * side
       const innerZ = point.z + normal.z * innerOffset * side
@@ -738,7 +738,7 @@ const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
     if (point.distanceMeters % 40 !== 20) return []
     const normal = getNormal(points, index)
     const side = Math.floor(point.distanceMeters / 40) % 2 === 0 ? 1 : -1
-    const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.72
+    const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.72
     const position: [number, number, number] = [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]
     return [
       { position: [position[0], position[1] + 0.38, position[2]] as [number, number, number] },
@@ -764,7 +764,7 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
         const after = getRouteFrame(points, distanceMeters + 4)
         const turn = Math.atan2(Math.sin(after.heading - before.heading), Math.cos(after.heading - before.heading))
         const side = OBSERVED_CURVE_FIXTURE.side
-        const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.95
+        const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 0.95
         return {
           distanceMeters,
           rotation: frame.heading,
@@ -862,7 +862,7 @@ const ObservedRoadsideCautionSign = ({ points }: { points: readonly RoadPoint[] 
   const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
   const texture = useMemo(() => makeVerticalRoadsideSignTexture(text), [text])
   useEffect(() => () => texture?.dispose(), [texture])
-  const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 0.72
+  const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 0.72
   const position: [number, number, number] = [
     frame.point.x + frame.normal.x * offset * side,
     frame.point.y,
@@ -1012,7 +1012,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     const collisionBoxes: Array<{ position: [number, number, number]; yaw: number }> = []
     const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
-    const lateralOffset = getRoadWidthAtDistance(fromDistanceMeters) / 2 + 0.36
+    const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + 0.36
 
     for (let course = 0; course < retainingWallCourseCount; course += 1) {
       const staggerOffset = course % 2 === 0 ? 0 : retainingWallBlockSpacingMeters / 2
@@ -1102,7 +1102,7 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
         const normal = frame.normal
         const heading = frame.heading
         const side = 1
-        const offset = getRoadWidthAtDistance(distanceMeters) / 2 + 3.2
+        const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 3.2
         const base: [number, number, number] = [
           point.x + normal.x * offset * side,
           point.y - 0.35,
@@ -1241,7 +1241,7 @@ const KilometerPost = ({ point, previousPoint, nextPoint, index }: {
   useEffect(() => () => texture?.dispose(), [texture])
   const normal = getNormal([previousPoint, point, nextPoint], 1)
   const side = index % 2 === 0 ? 1 : -1
-  const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 + 0.6
+  const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.6
   const rotation = Math.atan2(nextPoint.x - previousPoint.x, nextPoint.z - previousPoint.z)
 
   return (
@@ -1346,7 +1346,7 @@ const HistoricTollMarker = ({ site, points }: {
   )
   useEffect(() => () => texture?.dispose(), [texture])
   const side = -1
-  const offset = getRoadWidthAtDistance(site.distanceMeters) / 2 + 2.6
+  const offset = getRoadSurfaceWidthAtDistance(site.distanceMeters) / 2 + 2.6
   const position: [number, number, number] = [
     frame.point.x + frame.normal.x * offset * side,
     frame.point.y,
