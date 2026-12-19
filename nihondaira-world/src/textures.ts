@@ -58,9 +58,9 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
     fillWrappedEllipse(context, width, height, x, y, radiusX, radiusY, sample(index + 47) * Math.PI)
   }
 
-  for (let index = 0; index < 48; index += 1) {
-    const shade = 58 + Math.floor(sample(index + 201) * 64)
-    const alpha = 0.035 + sample(index + 209) * 0.065
+  for (let index = 0; index < 64; index += 1) {
+    const shade = 60 + Math.floor(sample(index + 201) * 68)
+    const alpha = 0.06 + sample(index + 209) * 0.10
     context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
     fillWrappedEllipse(
       context,
@@ -78,9 +78,9 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
     const trackX = center * width
     const track = context.createLinearGradient(trackX - 5, 0, trackX + 5, 0)
     track.addColorStop(0, 'rgba(27, 29, 29, 0)')
-    track.addColorStop(0.35, 'rgba(27, 29, 29, 0.012)')
-    track.addColorStop(0.5, 'rgba(27, 29, 29, 0.028)')
-    track.addColorStop(0.65, 'rgba(27, 29, 29, 0.012)')
+    track.addColorStop(0.35, 'rgba(27, 29, 29, 0.018)')
+    track.addColorStop(0.5, 'rgba(27, 29, 29, 0.042)')
+    track.addColorStop(0.65, 'rgba(27, 29, 29, 0.018)')
     track.addColorStop(1, 'rgba(27, 29, 29, 0)')
     context.fillStyle = track
     context.fillRect(trackX - 5, 0, 10, height)
