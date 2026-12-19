@@ -28,6 +28,7 @@ const routeSource = fs.readFileSync("src/route.ts", "utf8");
 const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
 const roadFixturesSource = fs.readFileSync("src/roadFixtures.ts", "utf8");
+const foliageTextureSource = fs.readFileSync("src/textures.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
@@ -117,7 +118,7 @@ const uvAttribute = "setAttribute(" + String.fromCharCode(39) + "uv";
 if (!worldSource.includes(uvAttribute)) {
   throw new Error("道路メッシュのテクスチャUVがありません");
 }
-if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("flatShading: true")) {
+if (!worldSource.includes("map={roadTexture}") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("map: needleTexture") || !worldSource.includes("flatShading: true")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
 const vegetationChecks = [
@@ -128,7 +129,9 @@ const vegetationChecks = [
   ["near tree scale", worldSource.includes("1.6 + variation(point.distanceMeters, side, row, 3) * 0.9")],
   ["far tree scale", worldSource.includes("2.1 + variation(point.distanceMeters, side, row, 3) * 1.2")],
   ["conifer geometry", worldSource.includes("const createConiferCanopyGeometry") && worldSource.includes("new ConeGeometry(radius, height, 12, 1)") && worldSource.includes("{ radius: 0.46, height: 1.3, centerY: 3.12, rotationY: 0.69 }")],
-  ["broadleaf geometry", worldSource.includes("const createBroadleafCanopyGeometry") && worldSource.includes("new IcosahedronGeometry(1, 1)")],
+  ["broadleaf geometry", worldSource.includes("const createBroadleafCanopyGeometry") && worldSource.includes("new IcosahedronGeometry(1, 1)") && worldSource.includes("{ position: [0.12, 3.06, 0.38] as const, scale: [0.58, 0.62, 0.6] as const }")],
+  ["separate conifer needle texture", foliageTextureSource.includes("export const createNeedleTexture") && worldSource.includes("map: needleTexture") && worldSource.includes("needleMaterial")],
+  ["leaf-shaped broadleaf texture", foliageTextureSource.includes("export const createFoliageTexture") && foliageTextureSource.includes("0.9 + sample(index + 203) * 1.8") && foliageTextureSource.includes("fillWrappedEllipse")],
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, colors[index])") && worldSource.includes("canopyColor")],
   ["merged canopy geometry", worldSource.includes("mergeGeometries(layers)") && worldSource.includes("mergeGeometries(lobes)")],
   ["tree and shrub instances", worldSource.includes("<instancedMesh ref={trunkRef}") && worldSource.includes("<instancedMesh ref={coniferCanopyRef}") && worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") && worldSource.includes("<instancedMesh ref={shrubRef}")],

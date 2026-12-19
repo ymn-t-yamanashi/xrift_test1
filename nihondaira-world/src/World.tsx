@@ -12,7 +12,7 @@ import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpati
 import { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, hasGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
-import { createBarkTexture, createFoliageTexture, createRoadTexture, createTerrainTexture } from './textures'
+import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -239,6 +239,7 @@ const createBroadleafCanopyGeometry = () => {
     { position: [0, 2.5, 0] as const, scale: [1, 0.84, 0.92] as const },
     { position: [-0.72, 2.2, 0.15] as const, scale: [0.74, 0.84, 0.74] as const },
     { position: [0.7, 2.36, -0.16] as const, scale: [0.8, 0.72, 0.78] as const },
+    { position: [0.12, 3.06, 0.38] as const, scale: [0.58, 0.62, 0.6] as const },
   ].map(({ position, scale }) => {
     const geometry = new IcosahedronGeometry(1, 1)
     geometry.scale(scale[0], scale[1], scale[2])
@@ -1523,12 +1524,14 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
+  const needleTexture = useMemo(createNeedleTexture, [])
   const trunkGeometry = useMemo(() => new CylinderGeometry(0.08, 0.16, 1.6, 7), [])
   const canopyGeometry = useMemo(createConiferCanopyGeometry, [])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
-  const foliageMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
+  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
+  const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, roughness: 1 }), [needleTexture])
   const shrubMaterial = useMemo(
     () => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, flatShading: true }),
     [foliageTexture],
@@ -1541,7 +1544,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
-    const canopyColor = new Color().setHSL(0.28 + foliageHue * 0.07, 0.42, 0.35 + foliageLightness * 0.14)
+    const canopyColor = new Color().setHSL(0.28 + foliageHue * 0.07, 0.42, 0.37 + foliageLightness * 0.14)
     const broadleaf = species === 'broadleaf'
     return {
       canopyColor,
@@ -1596,20 +1599,22 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   useEffect(() => () => {
     barkTexture.dispose()
     foliageTexture.dispose()
+    needleTexture.dispose()
     trunkGeometry.dispose()
     canopyGeometry.dispose()
     broadleafGeometry.dispose()
     shrubGeometry.dispose()
     barkMaterial.dispose()
-    foliageMaterial.dispose()
+    broadleafMaterial.dispose()
+    needleMaterial.dispose()
     shrubMaterial.dispose()
-  }, [barkTexture, foliageTexture, trunkGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, barkMaterial, foliageMaterial, shrubMaterial])
+  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial])
 
   return (
     <>
       <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, forestPlacements.trees.length]} castShadow receiveShadow />
-      <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, foliageMaterial, coniferCount]} castShadow receiveShadow />
-      <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, foliageMaterial, broadleafCount]} castShadow receiveShadow />
+      <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, needleMaterial, coniferCount]} castShadow receiveShadow />
+      <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, broadleafMaterial, broadleafCount]} castShadow receiveShadow />
       <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow receiveShadow />
     </>
   )

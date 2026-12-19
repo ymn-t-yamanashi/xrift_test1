@@ -184,16 +184,76 @@ export const createBarkTexture = () => createTexture(128, 256, (context, width, 
 })
 
 export const createFoliageTexture = () => createTexture(256, 256, (context, width, height) => {
-  context.fillStyle = '#617853'
+  context.fillStyle = '#718466'
   context.fillRect(0, 0, width, height)
 
-  for (let index = 0; index < 260; index += 1) {
-    const green = 66 + Math.floor(sample(index + 163) * 68)
-    const alpha = 0.16 + sample(index + 171) * 0.3
-    const radius = 1.5 + sample(index + 179) * 5.5
-    context.fillStyle = `rgba(${28 + Math.floor(green * 0.35)}, ${green}, ${35 + Math.floor(green * 0.28)}, ${alpha})`
-    context.beginPath()
-    context.arc(sample(index + 187) * width, sample(index + 195) * height, radius, 0, Math.PI * 2)
-    context.fill()
+  for (let index = 0; index < 48; index += 1) {
+    const green = 60 + Math.floor(sample(index + 401) * 58)
+    context.fillStyle = `rgba(${30 + Math.floor(green * 0.38)}, ${green}, ${32 + Math.floor(green * 0.3)}, ${0.06 + sample(index + 409) * 0.12})`
+    fillWrappedEllipse(
+      context,
+      width,
+      height,
+      sample(index + 417) * width,
+      sample(index + 425) * height,
+      8 + sample(index + 433) * 20,
+      7 + sample(index + 441) * 16,
+      (sample(index + 449) - 0.5) * 1.2,
+    )
+  }
+
+  for (let index = 0; index < 380; index += 1) {
+    const green = 74 + Math.floor(sample(index + 163) * 72)
+    context.fillStyle = `rgba(${32 + Math.floor(green * 0.36)}, ${green}, ${34 + Math.floor(green * 0.3)}, ${0.15 + sample(index + 171) * 0.24})`
+    fillWrappedEllipse(
+      context,
+      width,
+      height,
+      sample(index + 179) * width,
+      sample(index + 187) * height,
+      2 + sample(index + 195) * 4,
+      0.9 + sample(index + 203) * 1.8,
+      (sample(index + 211) - 0.5) * 2.4,
+    )
+  }
+})
+
+export const createNeedleTexture = () => createTexture(256, 256, (context, width, height) => {
+  context.fillStyle = '#687b50'
+  context.fillRect(0, 0, width, height)
+
+  for (let index = 0; index < 38; index += 1) {
+    const green = 58 + Math.floor(sample(index + 457) * 50)
+    context.fillStyle = `rgba(${28 + Math.floor(green * 0.36)}, ${green}, ${30 + Math.floor(green * 0.25)}, ${0.08 + sample(index + 465) * 0.12})`
+    fillWrappedEllipse(
+      context,
+      width,
+      height,
+      sample(index + 473) * width,
+      sample(index + 481) * height,
+      10 + sample(index + 489) * 18,
+      5 + sample(index + 497) * 10,
+      (sample(index + 505) - 0.5) * 1.6,
+    )
+  }
+
+  context.lineCap = 'round'
+  for (let index = 0; index < 820; index += 1) {
+    const green = 80 + Math.floor(sample(index + 513) * 60)
+    context.strokeStyle = `rgba(${30 + Math.floor(green * 0.34)}, ${green}, ${30 + Math.floor(green * 0.23)}, ${0.16 + sample(index + 521) * 0.26})`
+    context.lineWidth = 0.65 + sample(index + 529) * 0.95
+    const x = sample(index + 537) * width
+    const y = sample(index + 545) * height
+    const length = 2.5 + sample(index + 553) * 7
+    const angle = (sample(index + 561) - 0.5) * 1.2
+
+    for (const offsetX of [-width, 0, width]) {
+      for (const offsetY of [-height, 0, height]) {
+        context.beginPath()
+        context.moveTo(x + offsetX, y + offsetY)
+        context.lineTo(x + offsetX + Math.cos(angle) * length, y + offsetY + Math.sin(angle) * length)
+        context.stroke()
+      }
+    }
   }
 })
