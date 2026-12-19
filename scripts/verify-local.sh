@@ -184,6 +184,14 @@ const failedVegetationChecks = vegetationChecks.filter(([, passed]) => !passed).
 if (failedVegetationChecks.length > 0) {
   throw new Error(`実景レビューの植生・視線誘導標チェックに失敗しました: ${failedVegetationChecks.join(", ")}`);
 }
+const groundCoverFrom = Number(worldSource.match(/const GROUND_COVER_PROTOTYPE_FROM_METERS = ([\d.]+)/)?.[1]);
+const groundCoverTo = Number(worldSource.match(/const GROUND_COVER_PROTOTYPE_TO_METERS = ([\d.]+)/)?.[1]);
+const groundCoverStations = centerline.filter(({ distance }) => distance >= groundCoverFrom && distance <= groundCoverTo && distance % forestSpacing === 0).length;
+if (groundCoverFrom !== 1180 || groundCoverTo !== 1220 || groundCoverStations !== 5 || groundCoverStations * 2 * 3 !== 30
+  || !worldSource.includes("point.distanceMeters >= GROUND_COVER_PROTOTYPE_FROM_METERS && point.distanceMeters <= GROUND_COVER_PROTOTYPE_TO_METERS")
+  || !worldSource.includes("<instancedMesh ref={groundCoverRef} args={[groundCoverGeometry, groundCoverMaterial, forestPlacements.groundCover.length]} />")) {
+  throw new Error(`草地プロトタイプの区間または配置数が想定外です: ${groundCoverFrom}–${groundCoverTo}m, ${groundCoverStations * 2 * 3}株`);
+}
 const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
 const outerGuardrailEdge = (7 + shoulderWidthPerSide * 2) / 2 + 0.35 + 0.0023;
 if (nearestRoadsideCanopy <= outerGuardrailEdge) {

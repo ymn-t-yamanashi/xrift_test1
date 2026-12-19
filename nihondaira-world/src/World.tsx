@@ -2130,11 +2130,67 @@ const DistantLandscape = () => (
   </group>
 )
 
+const createGroundCoverGeometry = () => {
+  const geometry = new BufferGeometry()
+  const positions: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  const baseColor = new Color('#536b3e')
+  const tipColor = new Color('#71854d')
+
+  for (let bladeIndex = 0; bladeIndex < 7; bladeIndex += 1) {
+    const angle = (bladeIndex / 7) * Math.PI * 2 + (bladeIndex % 2) * 0.17
+    const directionX = Math.cos(angle)
+    const directionZ = Math.sin(angle)
+    const sideX = -directionZ
+    const sideZ = directionX
+    const height = 0.27 + ((bladeIndex * 7) % 5) * 0.035
+    const lean = 0.07 + (bladeIndex % 3) * 0.018
+    const rootOffset = 0.025 + (bladeIndex % 3) * 0.018
+    const halfWidth = 0.027 + (bladeIndex % 2) * 0.006
+    const rootX = directionX * rootOffset
+    const rootZ = directionZ * rootOffset
+    const middleX = rootX + directionX * lean * 0.45
+    const middleZ = rootZ + directionZ * lean * 0.45
+    const tipX = rootX + directionX * lean
+    const tipZ = rootZ + directionZ * lean
+    const baseIndex = positions.length / 3
+
+    positions.push(
+      rootX - sideX * halfWidth, 0, rootZ - sideZ * halfWidth,
+      rootX + sideX * halfWidth, 0, rootZ + sideZ * halfWidth,
+      middleX - sideX * halfWidth * 0.38, height * 0.58, middleZ - sideZ * halfWidth * 0.38,
+      middleX + sideX * halfWidth * 0.38, height * 0.58, middleZ + sideZ * halfWidth * 0.38,
+      tipX, height, tipZ,
+    )
+    for (let vertexIndex = 0; vertexIndex < 5; vertexIndex += 1) {
+      const color = vertexIndex < 2 ? baseColor : tipColor
+      colors.push(color.r, color.g, color.b)
+    }
+    indices.push(
+      baseIndex, baseIndex + 1, baseIndex + 3,
+      baseIndex, baseIndex + 3, baseIndex + 2,
+      baseIndex + 2, baseIndex + 3, baseIndex + 4,
+    )
+  }
+
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+// 1.2km地点のStreet Viewを基準にした、比較用の40m限定プロトタイプ。
+const GROUND_COVER_PROTOTYPE_FROM_METERS = 1180
+const GROUND_COVER_PROTOTYPE_TO_METERS = 1220
+
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createRouteSegmentIndex(points)
     const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
+    const groundCover: Array<{ position: [number, number, number]; scale: [number, number, number]; yaw: number }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
 
     const variation = (distanceMeters: number, side: number, row: number, salt: number) => {
@@ -2172,6 +2228,25 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           })
         }
 
+        if (point.distanceMeters >= GROUND_COVER_PROTOTYPE_FROM_METERS && point.distanceMeters <= GROUND_COVER_PROTOTYPE_TO_METERS) {
+          for (const clusterIndex of [0, 1, 2]) {
+            const longitudinal = (clusterIndex - 1) * 2 + (variation(point.distanceMeters, side, clusterIndex, 12) - 0.5) * 1.2
+            const lateral = 5.25 + clusterIndex * 0.55 + variation(point.distanceMeters, side, clusterIndex, 13) * 0.45
+            const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
+            const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
+            const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
+            groundCover.push({
+              position: [x, ground.height + 0.015, z],
+              scale: [
+                0.85 + variation(point.distanceMeters, side, clusterIndex, 14) * 0.35,
+                0.8 + variation(point.distanceMeters, side, clusterIndex, 15) * 0.35,
+                0.85 + variation(point.distanceMeters, side, clusterIndex, 16) * 0.35,
+              ],
+              yaw: variation(point.distanceMeters, side, clusterIndex, 17) * Math.PI * 2,
+            })
+          }
+        }
+
         if (point.distanceMeters % WORLD_CONFIG.shrubSpacingMeters !== 0) continue
         for (const shrubIndex of [0, 1, 2]) {
           const longitudinal = (shrubIndex - 1) * 4 + (variation(point.distanceMeters, side, shrubIndex, 5) - 0.5) * 3
@@ -2188,7 +2263,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       }
     })
 
-    return { trees, shrubs }
+    return { trees, shrubs, groundCover }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
@@ -2197,6 +2272,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const canopyGeometry = useMemo(createConiferCanopyGeometry, [])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
+  const groundCoverGeometry = useMemo(createGroundCoverGeometry, [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
   const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
   const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, roughness: 1 }), [needleTexture])
@@ -2204,10 +2280,15 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     () => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, flatShading: true }),
     [foliageTexture],
   )
+  const groundCoverMaterial = useMemo(
+    () => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }),
+    [],
+  )
   const trunkRef = useRef<InstancedMesh>(null)
   const coniferCanopyRef = useRef<InstancedMesh>(null)
   const broadleafCanopyRef = useRef<InstancedMesh>(null)
   const shrubRef = useRef<InstancedMesh>(null)
+  const groundCoverRef = useRef<InstancedMesh>(null)
 
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
@@ -2242,6 +2323,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const shrubMatrices = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) =>
     new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
   ), [forestPlacements])
+  const groundCoverMatrices = useMemo(() => forestPlacements.groundCover.map(({ position, scale, yaw }) =>
+    new Matrix4().compose(new Vector3(...position), new Quaternion().setFromEuler(new Euler(0, yaw, 0)), new Vector3(...scale)),
+  ), [forestPlacements])
 
   useLayoutEffect(() => {
     const setInstances = (mesh: InstancedMesh | null, matrices: readonly Matrix4[], colors?: readonly Color[]) => {
@@ -2266,7 +2350,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       treeMatrices.flatMap(({ broadleafCanopy, canopyColor }) => broadleafCanopy ? [canopyColor] : []),
     )
     setInstances(shrubRef.current, shrubMatrices)
-  }, [treeMatrices, shrubMatrices])
+    setInstances(groundCoverRef.current, groundCoverMatrices)
+  }, [treeMatrices, shrubMatrices, groundCoverMatrices])
 
   useEffect(() => () => {
     barkTexture.dispose()
@@ -2276,11 +2361,13 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     canopyGeometry.dispose()
     broadleafGeometry.dispose()
     shrubGeometry.dispose()
+    groundCoverGeometry.dispose()
     barkMaterial.dispose()
     broadleafMaterial.dispose()
     needleMaterial.dispose()
     shrubMaterial.dispose()
-  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial])
+    groundCoverMaterial.dispose()
+  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -2288,6 +2375,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, needleMaterial, coniferCount]} castShadow receiveShadow />
       <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, broadleafMaterial, broadleafCount]} castShadow receiveShadow />
       <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow receiveShadow />
+      <instancedMesh ref={groundCoverRef} args={[groundCoverGeometry, groundCoverMaterial, forestPlacements.groundCover.length]} />
     </>
   )
 }
