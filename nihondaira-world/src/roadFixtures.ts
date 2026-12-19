@@ -118,7 +118,33 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     toDistanceMeters: 1710,
     sides: [-1, 1],
   },
+  // 1.8km地点では両側の路端に金属柵が見えない。
+  {
+    fromDistanceMeters: 1760,
+    toDistanceMeters: 1840,
+    sides: [-1, 1],
+  },
+  // 2.0km地点では左側に柵がなく右側にあり、2.1km地点では左右が入れ替わる。
+  {
+    fromDistanceMeters: 1910,
+    toDistanceMeters: 2030,
+    sides: [-1],
+  },
+  {
+    fromDistanceMeters: 2040,
+    toDistanceMeters: 2140,
+    sides: [1],
+  },
 ] as const
+
+// 2026年5月、1.8〜2.2kmで白い破線中央線、2.5kmで橙色実線を確認。駅程と破線間隔は概算。
+export const OBSERVED_WHITE_DASHED_CENTERLINE = {
+  fromDistanceMeters: 1750,
+  toDistanceMeters: 2300,
+  dashLengthMeters: 4,
+  gapLengthMeters: 6,
+  widthMeters: 0.14,
+} as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
 export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
@@ -127,8 +153,17 @@ export const OBSERVED_ROADSIDE_CAUTION_SIGN = {
   text: ['急カーブ', '速度落とそう'],
 } as const
 
-// 2026年5月の3km・3.5km付近Street Viewで読める路面数字。駅程と寸法は概算。
+// 2026年5月の2km・3km・3.5km付近Street Viewで読める路面数字。駅程と寸法は概算。
 export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
+  {
+    distanceMeters: 2000,
+    side: -1,
+    lateralOffsetMeters: 0.75,
+    widthMeters: 1.35,
+    lengthMeters: 2,
+    text: '40',
+    color: '#d9782f',
+  },
   {
     distanceMeters: 3000,
     side: 1,

@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -660,6 +660,80 @@ const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
   return (
     <group>
       <mesh geometry={edgeGeometry} material={edgeMaterial} receiveShadow />
+    </group>
+  )
+}
+
+type CenterLineGeometryStyle = 'orange' | 'orange-highlight' | 'white-dashed'
+
+const createCenterLineGeometry = (points: readonly RoadPoint[], style: CenterLineGeometryStyle) => {
+  const geometry = new BufferGeometry()
+  const vertices: number[] = []
+  const indices: number[] = []
+  const whiteCenterline = OBSERVED_WHITE_DASHED_CENTERLINE
+  const lineWidth = style === 'white-dashed'
+    ? whiteCenterline.widthMeters
+    : style === 'orange-highlight'
+      ? whiteCenterline.widthMeters * 0.24
+      : 0.14
+  const verticalOffset = style === 'orange-highlight' ? 0.048 : 0.045
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index]
+    const end = points[index + 1]
+    const midpointDistance = (start.distanceMeters + end.distanceMeters) / 2
+    const inWhiteSection = midpointDistance >= whiteCenterline.fromDistanceMeters
+      && midpointDistance < whiteCenterline.toDistanceMeters
+    if (style === 'white-dashed') {
+      if (!inWhiteSection) continue
+      const progressInPattern = (midpointDistance - whiteCenterline.fromDistanceMeters)
+        % (whiteCenterline.dashLengthMeters + whiteCenterline.gapLengthMeters)
+      if (progressInPattern >= whiteCenterline.dashLengthMeters) continue
+    } else if (inWhiteSection) {
+      continue
+    }
+
+    const startNormal = getMiterNormal(points, index)
+    const endNormal = getMiterNormal(points, index + 1)
+    const startHalfWidth = lineWidth / 2
+    const endHalfWidth = lineWidth / 2
+    const firstVertex = vertices.length / 3
+    vertices.push(
+      start.x + startNormal.x * startHalfWidth, start.y + verticalOffset, start.z + startNormal.z * startHalfWidth,
+      start.x - startNormal.x * startHalfWidth, start.y + verticalOffset, start.z - startNormal.z * startHalfWidth,
+      end.x + endNormal.x * endHalfWidth, end.y + verticalOffset, end.z + endNormal.z * endHalfWidth,
+      end.x - endNormal.x * endHalfWidth, end.y + verticalOffset, end.z - endNormal.z * endHalfWidth,
+    )
+    indices.push(firstVertex, firstVertex + 2, firstVertex + 1, firstVertex + 1, firstVertex + 2, firstVertex + 3)
+  }
+
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const CenterLineMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
+  const orangeGeometry = useMemo(() => createCenterLineGeometry(points, 'orange'), [points])
+  const orangeHighlightGeometry = useMemo(() => createCenterLineGeometry(points, 'orange-highlight'), [points])
+  const whiteDashedGeometry = useMemo(() => createCenterLineGeometry(points, 'white-dashed'), [points])
+  const orangeMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadCenterLine, roughness: 0.84, side: DoubleSide }), [])
+  const orangeHighlightMaterial = useMemo(() => new MeshStandardMaterial({ color: '#f1aa58', roughness: 0.84, side: DoubleSide }), [])
+  const whiteMaterial = useMemo(() => new MeshStandardMaterial({ color: '#e8e7e0', roughness: 0.88, side: DoubleSide }), [])
+  useEffect(() => () => {
+    orangeGeometry.dispose()
+    orangeHighlightGeometry.dispose()
+    whiteDashedGeometry.dispose()
+    orangeMaterial.dispose()
+    orangeHighlightMaterial.dispose()
+    whiteMaterial.dispose()
+  }, [orangeGeometry, orangeHighlightGeometry, whiteDashedGeometry, orangeMaterial, orangeHighlightMaterial, whiteMaterial])
+
+  return (
+    <group>
+      <mesh geometry={orangeGeometry} material={orangeMaterial} receiveShadow />
+      <mesh geometry={orangeHighlightGeometry} material={orangeHighlightMaterial} receiveShadow />
+      <mesh geometry={whiteDashedGeometry} material={whiteMaterial} receiveShadow />
     </group>
   )
 }
@@ -1373,6 +1447,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
         </mesh>
       </RigidBody>
       <RoadMarkings points={points} />
+      <CenterLineMarkings points={points} />
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
       <Guardrails points={points} />

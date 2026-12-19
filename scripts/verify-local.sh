@@ -201,6 +201,7 @@ const observedFixtureChecks = [
   ["3.5km pavement diagonal stripes", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_DIAGONAL_STRIPES") && roadFixturesSource.includes("centerDistanceMeters: 3500") && worldSource.includes("const ObservedPavementDiagonalStripes") && worldSource.includes("<ObservedPavementDiagonalStripes points={points} />")],
   ["3km yellow pavement stripes", roadFixturesSource.includes("export const OBSERVED_YELLOW_PAVEMENT_STRIPES") && roadFixturesSource.includes("centerDistanceMeters: 3010") && worldSource.includes("OBSERVED_YELLOW_PAVEMENT_STRIPES") && worldSource.includes("vertexColors")],
   ["2.8km sharp-curve signs and hatching", roadFixturesSource.includes("export const OBSERVED_SHARP_CURVE_SIGN") && roadFixturesSource.includes("distanceMeters: 2800") && roadFixturesSource.includes("export const OBSERVED_SHARP_CURVE_HATCHING") && worldSource.includes("const ObservedSharpCurveSigns") && worldSource.includes("<ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />") && worldSource.includes("OBSERVED_SHARP_CURVE_HATCHING")],
+  ["1.8-2.2km white dashed centerline", roadFixturesSource.includes("export const OBSERVED_WHITE_DASHED_CENTERLINE") && roadFixturesSource.includes("fromDistanceMeters: 1750") && roadFixturesSource.includes("toDistanceMeters: 2300") && worldSource.includes("const CenterLineMarkings") && worldSource.includes("<CenterLineMarkings points={points} />") && worldSource.includes("white-dashed")],
   ["observed guardrail gaps and widened virtual collider", roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAP") && roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAPS") && roadFixturesSource.includes("export const hasVirtualGuardrailAt") && roadFixturesSource.includes("export const hasGuardrailCollisionAt") && roadFixturesSource.includes("VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 2") && worldSource.includes("barrierAt = hasGuardrailAt") && worldSource.includes("barrierAt(point.distanceMeters - 0.5, side)") && worldSource.includes("barrierAt(point.distanceMeters + 0.5, side)") && worldSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt") && worldSource.includes("transitionSegments") && worldSource.includes("OBSERVED_GUARDRAIL_GAPS")],
   ["tunnel rail omission and side-wall collision", roadFixturesSource.includes("virtualCollider: false") && worldSource.includes("createTunnelWallColliders") && worldSource.includes("TUNNEL_WALL_COLLIDER_SPACING_METERS = 2") && worldSource.includes("<CuboidCollider key={key} args={args} position={position} rotation={rotation} />")],
   ["retaining wall component", worldSource.includes("const RetainingWall")],
@@ -227,8 +228,8 @@ if (!textureSource.includes("export const createTerrainTexture")
   || !worldSource.includes("<meshStandardMaterial map={terrainTexture} roughness={1} />")) {
   throw new Error("地形のタイルテクスチャ接続がありません");
 }
-if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
-  throw new Error("中央線が路面テクスチャに一体化されていません");
+if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
+  throw new Error("観察区間に応じた中央線の色・破線表示がありません");
 }
 const roadBaseFillStyle = "context.fillStyle = " + String.fromCharCode(39) + "#777572" + String.fromCharCode(39);
 if (!textureSource.includes(roadBaseFillStyle) || !textureSource.includes("rgba(${shade}, ${shade}, ${shade}, ${alpha})")) {
