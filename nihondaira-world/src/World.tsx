@@ -43,7 +43,8 @@ const getGuardrailSampleIndices = (
   barrierAt = hasGuardrailAt,
 ) => points.flatMap((point, index) => {
   const isEndpoint = index === 0 || index === points.length - 1
-  const isBeamSampleStation = point.distanceMeters % sampleSpacingMeters === 0
+  const samplePosition = (point.distanceMeters - points[0].distanceMeters) / sampleSpacingMeters
+  const isBeamSampleStation = Math.abs(samplePosition - Math.round(samplePosition)) < 1e-7
   const isSharpTurn = getTurnAngle(points, index) >= 0.08
   const guardrailBefore = barrierAt(point.distanceMeters - 0.5, side)
   const guardrailAfter = barrierAt(point.distanceMeters + 0.5, side)

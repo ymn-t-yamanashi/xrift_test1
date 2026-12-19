@@ -35,6 +35,8 @@ export const getRouteMiterNormal = (points: readonly RouteWorldPoint[], index: n
   return { x: x * scale, z: z * scale }
 }
 
+export const ROAD_RENDER_SAMPLE_SPACING_METERS = 0.1
+
 const getTangent = (points: readonly RoadPoint[], index: number, axis: 'x' | 'y' | 'z') => {
   const previous = points[Math.max(0, index - 1)]
   const next = points[Math.min(points.length - 1, index + 1)]
@@ -64,8 +66,13 @@ const interpolateHermite = (
 
 export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD_CENTERLINE_POINTS) => {
   const distances = new Set<number>()
+  const routeStart = sourcePoints[0].distanceMeters
   const routeEnd = sourcePoints[sourcePoints.length - 1].distanceMeters
-  for (let distance = sourcePoints[0].distanceMeters; distance < routeEnd; distance += 1) distances.add(distance)
+  for (let sampleIndex = 0; ; sampleIndex += 1) {
+    const distance = routeStart + sampleIndex * ROAD_RENDER_SAMPLE_SPACING_METERS
+    if (distance >= routeEnd) break
+    distances.add(distance)
+  }
   distances.add(routeEnd)
   sourcePoints.forEach((point) => distances.add(point.distanceMeters))
   ROAD_WIDTH_PROFILE.slice(1).forEach((segment) => distances.add(segment.fromDistanceMeters))
