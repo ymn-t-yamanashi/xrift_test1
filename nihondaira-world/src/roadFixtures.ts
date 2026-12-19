@@ -103,6 +103,16 @@ export const hasGuardrailAt = (distanceMeters: number, side: number) =>
     && distanceMeters >= OBSERVED_GUARDRAIL_GAP.fromDistanceMeters
     && distanceMeters <= OBSERVED_GUARDRAIL_GAP.toDistanceMeters)
 
+// 実物の柵がない区間は見た目だけ開け、コース逸脱防止の見えない衝突柵を残す。
+export const hasVirtualGuardrailAt = (distanceMeters: number, side: number) =>
+  side === OBSERVED_GUARDRAIL_GAP.side
+  && distanceMeters >= OBSERVED_GUARDRAIL_GAP.fromDistanceMeters
+  && distanceMeters <= OBSERVED_GUARDRAIL_GAP.toDistanceMeters
+  && !hasObservedRetainingWall(distanceMeters, side)
+
+export const hasGuardrailCollisionAt = (distanceMeters: number, side: number) =>
+  hasGuardrailAt(distanceMeters, side) || hasVirtualGuardrailAt(distanceMeters, side)
+
 export const getGuardrailPostDistances = (routeLengthMeters: number) => {
   if (!Number.isFinite(routeLengthMeters) || routeLengthMeters <= 0) {
     throw new RangeError('ガードレールの対象区間長は正の有限値が必要です')

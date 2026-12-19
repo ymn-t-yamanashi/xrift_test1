@@ -11,7 +11,7 @@ const worldSource = fs.readFileSync(path.join(sourceDirectory, 'World.tsx'), 'ut
 const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
-  export { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
+  export { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS } from './route.ts'
   export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance, getRoadRenderSlice } from './roadGeometry.ts'
 `
@@ -25,7 +25,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -101,6 +101,15 @@ assert.equal(OBSERVED_GUARDRAIL_GAP.fromDistanceMeters, 2940, '3km付近の片�
 assert.equal(OBSERVED_GUARDRAIL_GAP.toDistanceMeters, 3060, '3km付近の片側防護柵が見えない区間の終了')
 assert.equal(hasGuardrailAt(3000, -1), false, 'Street Viewで見えない側の3km地点ガードレール')
 assert.equal(hasGuardrailAt(3000, 1), true, 'Street Viewで見える側の3km地点ガードレール')
+assert.equal(hasVirtualGuardrailAt(3000, -1), true, '実物の柵が見えない区間の仮想ガードレール')
+assert.equal(hasGuardrailCollisionAt(3000, -1), true, '実物の柵が見えない区間の衝突防護')
+assert.equal(hasVirtualGuardrailAt(3000, 1), false, '実物の柵がある側に仮想柵を重ねない')
+for (let distanceMeters = OBSERVED_GUARDRAIL_GAP.fromDistanceMeters; distanceMeters <= OBSERVED_GUARDRAIL_GAP.toDistanceMeters; distanceMeters += GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS) {
+  assert.equal(hasVirtualGuardrailAt(distanceMeters, OBSERVED_GUARDRAIL_GAP.side), true, `仮想ガードレールの連続範囲 ${distanceMeters}m`)
+  assert.equal(hasGuardrailCollisionAt(distanceMeters, OBSERVED_GUARDRAIL_GAP.side), true, `コース逸脱防止の連続範囲 ${distanceMeters}m`)
+}
+assert.equal(hasVirtualGuardrailAt(2939, -1), false, '観察範囲外に仮想ガードレールを追加しない')
+assert.equal(hasVirtualGuardrailAt(3061, -1), false, '観察範囲外に仮想ガードレールを追加しない')
 assert.equal(hasGuardrailAt(2939, -1), true, '観察範囲手前のガードレール')
 assert.equal(hasGuardrailAt(2940, -1), false, '観察範囲開始のガードレール')
 assert.equal(hasGuardrailAt(3200, -1), false, '擁壁区間のガードレール')
@@ -123,7 +132,7 @@ assert.ok(worldSource.includes('pointIndexByDistance.get(distanceMeters)'), '支
 assert.ok(worldSource.includes('getGuardrailCenter(points, pointIndex, side)'), '支柱がビームと共通のミター線形にありません')
 assert.ok(worldSource.includes('GUARDRAIL_BEAM_PROFILE'), 'ビームの波形断面がありません')
 assert.ok(worldSource.includes('GUARDRAIL_GEOMETRY.beamThicknessMeters'), 'ビームの板厚が反映されていません')
-assert.ok(worldSource.includes('getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)') && worldSource.includes('getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS)'), '梁の高密度サンプルとコライダーの軽量サンプルが分離されていません')
+assert.ok(worldSource.includes('getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)') && worldSource.includes('getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)'), '梁の高密度サンプルと仮想柵を含むコライダーの軽量サンプルが分離されていません')
 
 const centerlineSteps = ROAD_CENTERLINE_POINTS.slice(1).map((point, index) => point.distanceMeters - ROAD_CENTERLINE_POINTS[index].distanceMeters)
 assert.ok(centerlineSteps.every((step) => step > 0 && step <= 10.001), '道路中心線の間隔が正しくありません')
