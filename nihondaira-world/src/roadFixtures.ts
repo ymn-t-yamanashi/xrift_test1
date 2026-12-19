@@ -88,6 +88,36 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     // トンネル内は仮想柵ではなく、コンクリート側壁の衝突形状で逸脱を防ぐ。
     virtualCollider: false,
   },
+  // 0.6〜0.7kmでは進行方向左側に擁壁・植生があり金属柵が見えず、右側には柵が続く。
+  {
+    fromDistanceMeters: 550,
+    toDistanceMeters: 750,
+    sides: [-1],
+  },
+  // 1.0km地点の見える範囲では進行方向右側の路端に金属柵がない。
+  {
+    fromDistanceMeters: 970,
+    toDistanceMeters: 1030,
+    sides: [1],
+  },
+  // 1.3km地点は両側の植生が路端に迫り、金属柵が見えない。
+  {
+    fromDistanceMeters: 1280,
+    toDistanceMeters: 1320,
+    sides: [-1, 1],
+  },
+  // 1.5km地点では進行方向右側に柵が見え、左側には見えない。
+  {
+    fromDistanceMeters: 1470,
+    toDistanceMeters: 1530,
+    sides: [-1],
+  },
+  // 1.7km地点の近景では両側とも金属柵が見えない。
+  {
+    fromDistanceMeters: 1690,
+    toDistanceMeters: 1710,
+    sides: [-1, 1],
+  },
 ] as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
@@ -139,6 +169,23 @@ export const OBSERVED_YELLOW_PAVEMENT_STRIPES = {
   stripeWidthMeters: 0.45,
   diagonalOffsetMeters: 1.1,
   color: '#b5a55f',
+} as const
+
+// 2026年5月のStreet Viewで確認した約2.8km地点の急カーブ標識。駅程・左右は画像位置からの概算。
+export const OBSERVED_SHARP_CURVE_SIGN = {
+  distanceMeters: 2800,
+  side: -1,
+} as const
+
+// 同じカーブ手前の黄色い斜線表示。枚数・間隔・太さ・範囲は目視画像からの概算。
+export const OBSERVED_SHARP_CURVE_HATCHING = {
+  centerDistanceMeters: 2800,
+  count: 27,
+  spacingMeters: 1.5,
+  side: -1,
+  stripeWidthMeters: 0.62,
+  diagonalOffsetMeters: 2.1,
+  color: '#c9bb75',
 } as const
 
 export const hasObservedRetainingWall = (distanceMeters: number, side: number) =>

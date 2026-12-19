@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -891,6 +891,143 @@ const ObservedRoadsideCautionSign = ({ points }: { points: readonly RoadPoint[] 
   )
 }
 
+const makeSharpCurveSymbolTexture = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 640
+  canvas.height = 360
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  const drawDiamond = (centerX: number) => {
+    context.beginPath()
+    context.moveTo(centerX, 18)
+    context.lineTo(centerX + 148, 166)
+    context.lineTo(centerX, 314)
+    context.lineTo(centerX - 148, 166)
+    context.closePath()
+    context.fillStyle = '#f5c52d'
+    context.fill()
+    context.lineWidth = 14
+    context.strokeStyle = '#24231e'
+    context.stroke()
+  }
+
+  drawDiamond(175)
+  drawDiamond(465)
+  context.strokeStyle = '#1e1e1b'
+  context.lineWidth = 29
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  context.beginPath()
+  context.moveTo(190, 264)
+  context.lineTo(190, 144)
+  context.lineTo(128, 144)
+  context.stroke()
+  context.beginPath()
+  context.moveTo(433, 267)
+  context.lineTo(433, 217)
+  context.lineTo(492, 217)
+  context.lineTo(492, 158)
+  context.stroke()
+  context.beginPath()
+  context.moveTo(468, 184)
+  context.lineTo(492, 157)
+  context.lineTo(516, 184)
+  context.stroke()
+  context.beginPath()
+  context.moveTo(162, 116)
+  context.lineTo(127, 144)
+  context.lineTo(162, 173)
+  context.stroke()
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+const makeSharpCurveTextTexture = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 192
+  canvas.height = 512
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.fillStyle = '#f4f2e9'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#c43d33'
+  context.lineWidth = 9
+  context.strokeRect(6, 6, canvas.width - 12, canvas.height - 12)
+  context.fillStyle = '#bd382e'
+  context.font = 'bold 78px sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  Array.from('急カーブ').forEach((character, index) => {
+    const x = canvas.width / 2
+    const y = 66 + index * 94
+    if (character === 'ー') {
+      context.save()
+      context.translate(x, y)
+      context.rotate(Math.PI / 2)
+      context.fillText(character, 0, 0)
+      context.restore()
+    } else {
+      context.fillText(character, x, y)
+    }
+  })
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+const ObservedSharpCurveSigns = ({ points }: { points: readonly RoadPoint[] }) => {
+  const { distanceMeters, side } = OBSERVED_SHARP_CURVE_SIGN
+  const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
+  const symbolTexture = useMemo(() => makeSharpCurveSymbolTexture(), [])
+  const textTexture = useMemo(() => makeSharpCurveTextTexture(), [])
+  useEffect(() => () => {
+    symbolTexture?.dispose()
+    textTexture?.dispose()
+  }, [symbolTexture, textTexture])
+  const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 0.72
+  const position: [number, number, number] = [
+    frame.point.x + frame.normal.x * offset * side,
+    frame.point.y,
+    frame.point.z + frame.normal.z * offset * side,
+  ]
+
+  return (
+    <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
+      {[-0.2, 0.2].map((x) => (
+        <mesh key={`sharp-curve-post-${x}`} position={[x, 1.42, 0]} castShadow>
+          <cylinderGeometry args={[0.026, 0.034, 2.84, 6]} />
+          <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
+        </mesh>
+      ))}
+      {[-0.2, 0.2].map((x) => (
+        <group key={`sharp-curve-text-${x}`} position={[x, 1.28, 0.015]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.34, 0.92, 0.055]} />
+            <meshStandardMaterial color="#f4f2e9" roughness={0.82} />
+          </mesh>
+          {textTexture && (
+            <mesh position={[0, 0, 0.031]}>
+              <planeGeometry args={[0.30, 0.86]} />
+              <meshBasicMaterial map={textTexture} toneMapped={false} />
+            </mesh>
+          )}
+        </group>
+      ))}
+      {symbolTexture && (
+        <mesh position={[0, 2.48, 0.015]} castShadow>
+          <planeGeometry args={[1.18, 0.68]} />
+          <meshBasicMaterial map={symbolTexture} transparent toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
 const makePavementNumberTexture = (text: string, color: string) => {
   const canvas = document.createElement('canvas')
   canvas.width = 512
@@ -951,7 +1088,7 @@ const ObservedPavementNumber = ({ points, marking }: { points: readonly RoadPoin
 }
 
 const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
-  const markings = [OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_YELLOW_PAVEMENT_STRIPES]
+  const markings = [OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_YELLOW_PAVEMENT_STRIPES, OBSERVED_SHARP_CURVE_HATCHING]
   const positionAt = (distanceMeters: number, lateralOffsetMeters: number): [number, number, number] => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
@@ -1867,6 +2004,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <DistantLandscape />
         <Road points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
+        <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
         <ObservedRoadsideCautionSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
         <Forest points={ROAD_RENDER_POINTS} />
