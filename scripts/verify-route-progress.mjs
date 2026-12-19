@@ -12,7 +12,7 @@ const entry = `
   export { getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
-  export { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS } from './route.ts'
+  export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS } from './route.ts'
   export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance, getRoadRenderSlice } from './roadGeometry.ts'
 `
 
@@ -25,7 +25,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, getRoadRenderPointAtDistance, getRoadRenderSlice } = await import(moduleUrl)
+const { getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, hasGuardrailAt, OBSERVED_GUARDRAIL_GAP, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -65,7 +65,10 @@ const rawHorizontalLength = ROAD_CENTERLINE_POINTS.slice(1).reduce((length, poin
 const renderHorizontalLength = ROAD_RENDER_POINTS.slice(1).reduce((length, point, index) =>
   length + Math.hypot(point.x - ROAD_RENDER_POINTS[index].x, point.z - ROAD_RENDER_POINTS[index].z), 0)
 assert.ok(Math.abs(renderHorizontalLength - rawHorizontalLength) < 2, '平滑化後の実長が原線から2m以上変化しています')
-assert.equal(COURSE_START_DISTANCE_METERS, 3000, 'コース起点')
+assert.equal(COURSE_START_COORDINATES.latitude, 34.9686995, 'Issue #28の開始緯度')
+assert.equal(COURSE_START_COORDINATES.longitude, 138.4480653, 'Issue #28の開始経度')
+assert.equal(COURSE_START_DISTANCE_METERS, 2283.018, '指定地点を暫定中心線へ投影したコース起点')
+assert.equal(SPAWN_DISTANCE_METERS, COURSE_START_DISTANCE_METERS + 5, 'コース起点から5m先のスポーン')
 assert.equal(COURSE_END_DISTANCE_METERS, 4569.858, '山頂側旧料金所跡の暫定終点')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_START_DISTANCE_METERS)?.distanceMeters, COURSE_START_DISTANCE_METERS, 'コース起点が描画点に含まれていません')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_END_DISTANCE_METERS)?.distanceMeters, COURSE_END_DISTANCE_METERS, 'コース終点が描画点に含まれていません')

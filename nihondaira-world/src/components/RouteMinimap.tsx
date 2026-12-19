@@ -211,7 +211,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
             <span>モデル距離</span>
             <strong><span ref={distanceRef}>0.0km</span>（暫定）</strong>
           </div>
-          <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。橙線は3km地点〜山頂側旧料金所跡。距離標は未確認です。</small>
+          <small style={{ color: '#526577', fontSize: '9px' }}>通称位置は模式図からの推定。橙線は指定開始地点〜山頂側旧料金所跡。距離標は未確認です。</small>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', paddingTop: '7px', pointerEvents: 'auto' }}>
           {!confirmReturnToStart ? (

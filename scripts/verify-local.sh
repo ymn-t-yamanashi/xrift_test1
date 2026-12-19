@@ -34,6 +34,8 @@ const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
 const courseStartDistance = Number(routeSource.match(/export const COURSE_START_DISTANCE_METERS = ([\d.]+)/)?.[1]);
 const spawnDistance = Number(routeSource.match(/export const SPAWN_DISTANCE_METERS = COURSE_START_DISTANCE_METERS \+ ([\d.]+)/)?.[1]) + courseStartDistance;
+const startCoordinateMatch = routeSource.match(/export const COURSE_START_COORDINATES = \{\s*latitude: ([\d.]+),\s*longitude: ([\d.]+),\s*\} as const/);
+const courseStartCoordinate = { latitude: Number(startCoordinateMatch?.[1]), longitude: Number(startCoordinateMatch?.[2]) };
 const forestSpacing = Number(constantsSource.match(/forestSpacingMeters: ([\d.]+)/)?.[1]);
 const shrubSpacing = Number(constantsSource.match(/shrubSpacingMeters: ([\d.]+)/)?.[1]);
 const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
@@ -45,11 +47,13 @@ const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
 const tunnelTo = Number(tunnelBlock.match(/toMeters: ([\d.]+)/)?.[1]);
 const tunnelCenter = Number(tunnelBlock.match(/centerMeters: ([\d.]+)/)?.[1]);
 const tunnelOfficialLength = Number(tunnelBlock.match(/officialLengthMeters: ([\d.]+)/)?.[1]);
-const anchors = [...anchorBlock.matchAll(/\{ distanceMeters: ([\d.]+), latitude: [^,]+, longitude: [^,]+, x: ([^,]+), y: ([^,]+), z: ([^,]+),/g)].map((match) => ({
+const anchors = [...anchorBlock.matchAll(/\{ distanceMeters: ([\d.]+), latitude: ([^,]+), longitude: ([^,]+), x: ([^,]+), y: ([^,]+), z: ([^,]+),/g)].map((match) => ({
   distance: Number(match[1]),
-  x: Number(match[2]),
-  y: Number(match[3]),
-  z: Number(match[4]),
+  latitude: Number(match[2]),
+  longitude: Number(match[3]),
+  x: Number(match[4]),
+  y: Number(match[5]),
+  z: Number(match[6]),
 }));
 const centerline = [...centerlineBlock.matchAll(/\{ distanceMeters: ([\d.]+), x: ([^,]+), y: ([^,]+), z: ([^}]+) \}/g)].map((match) => ({
   distance: Number(match[1]),
@@ -62,10 +66,43 @@ const horizontalLength = centerline.slice(1).reduce((total, point, index) => {
   const previous = centerline[index];
   return total + Math.hypot(point.x - previous.x, point.z - previous.z);
 }, 0);
+const earthRadiusMeters = 6371008.8;
+const latitudeScale = Math.PI / 180 * earthRadiusMeters;
+const longitudeScale = latitudeScale * Math.cos(courseStartCoordinate.latitude * Math.PI / 180);
+const toLocalStartMeters = (point) => ({
+  x: (point.longitude - courseStartCoordinate.longitude) * longitudeScale,
+  y: (point.latitude - courseStartCoordinate.latitude) * latitudeScale,
+});
+let nearestStartProjection = { distance: Number.POSITIVE_INFINITY, routeDistance: Number.NaN };
+for (let index = 1; index < anchors.length; index += 1) {
+  const previous = anchors[index - 1];
+  const current = anchors[index];
+  const startPoint = toLocalStartMeters(previous);
+  const endPoint = toLocalStartMeters(current);
+  const segmentX = endPoint.x - startPoint.x;
+  const segmentY = endPoint.y - startPoint.y;
+  const lengthSquared = segmentX * segmentX + segmentY * segmentY;
+  const fraction = Math.max(0, Math.min(1, -(startPoint.x * segmentX + startPoint.y * segmentY) / lengthSquared));
+  const offsetX = startPoint.x + segmentX * fraction;
+  const offsetY = startPoint.y + segmentY * fraction;
+  const distance = Math.hypot(offsetX, offsetY);
+  if (distance < nearestStartProjection.distance) {
+    nearestStartProjection = {
+      distance,
+      routeDistance: previous.distance + (current.distance - previous.distance) * fraction,
+    };
+  }
+}
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const expectedRegularAnchors = Array.from({ length: Math.floor(routeLength / 100) + 1 }, (_, index) => index * 100);
 const regularAnchorDistances = anchors.filter((point) => point.distance < routeLength);
 assert(Number.isFinite(routeLength), "暫定ルート全長が見つかりません");
+assert(Number.isFinite(courseStartDistance) && Number.isFinite(spawnDistance) && Number.isFinite(courseStartCoordinate.latitude) && Number.isFinite(courseStartCoordinate.longitude),
+  "Issue #28の開始地点設定が見つかりません");
+assert(Math.abs(courseStartCoordinate.latitude - 34.9686995) < 0.0000001 && Math.abs(courseStartCoordinate.longitude - 138.4480653) < 0.0000001,
+  "コース開始地点のStreet View座標がIssue #28と一致しません");
+assert(nearestStartProjection.distance <= 3 && Math.abs(nearestStartProjection.routeDistance - courseStartDistance) < 0.02,
+  `コース開始地点が指定座標に一致しません: 道路中心線との距離${nearestStartProjection.distance.toFixed(2)}m / 投影距離${nearestStartProjection.routeDistance.toFixed(3)}m / 設定距離${courseStartDistance}m`);
 assert(Number.isFinite(tunnelFrom) && Number.isFinite(tunnelTo) && Math.abs(tunnelTo - tunnelFrom - tunnelOfficialLength) < 0.001 && tunnelOfficialLength === 75,
   `日本平隧道の公式延長75mが反映されていません: ${tunnelFrom}〜${tunnelTo}m`);
 assert(Number.isFinite(tunnelCenter) && Math.abs((tunnelFrom + tunnelTo) / 2 - tunnelCenter) < 0.001,
@@ -100,7 +137,7 @@ if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
 }
-if (courseStartDistance !== 3000 || spawnDistance !== 3005 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
+if (Math.abs(courseStartDistance - 2283.018) > 0.001 || Math.abs(spawnDistance - 2288.018) > 0.001 || Math.abs(spawnDistance - courseStartDistance - 5) > 0.001 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
   throw new Error("静岡側の道路上の開始位置が不正です");
 }
 const skySource = fs.readFileSync("src/components/Skybox/index.tsx", "utf8");

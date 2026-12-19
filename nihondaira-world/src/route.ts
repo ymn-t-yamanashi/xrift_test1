@@ -17,7 +17,12 @@ export interface RoutePoint extends RouteWorldPoint {
   elevationMeters: number
 }
 
-export const COURSE_START_DISTANCE_METERS = 3000
+/** Issue #28 のStreet View座標を暫定中心線へ投影した位置。実キロポストではない。 */
+export const COURSE_START_COORDINATES = {
+  latitude: 34.9686995,
+  longitude: 138.4480653,
+} as const
+export const COURSE_START_DISTANCE_METERS = 2283.018
 export const COURSE_END_DISTANCE_METERS = 4569.858
 export const SPAWN_DISTANCE_METERS = COURSE_START_DISTANCE_METERS + 5
 
