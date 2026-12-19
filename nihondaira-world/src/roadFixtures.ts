@@ -40,6 +40,16 @@ export const OBSERVED_CURVE_FIXTURE = {
   chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236],
 } as const
 
+// 2026年5月のStreet Viewで擁壁沿いに見える開渠状の排水溝。
+// 区間と0.30m幅・0.12m深さは画像からの視覚近似で、現地測量値ではない。
+export const OBSERVED_DRAINAGE_CHANNEL = {
+  fromDistanceMeters: 3160,
+  toDistanceMeters: 3250,
+  side: -1,
+  widthMeters: 0.3,
+  depthMeters: 0.12,
+} as const
+
 // 2026年5月の3km付近Street Viewでは進行方向右側の防護柵のみが見える。反対側の途切れ範囲は画角からの概算。
 export const OBSERVED_GUARDRAIL_GAP = {
   fromDistanceMeters: 2940,

@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_GUARDRAIL_GAP, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -1012,7 +1012,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     const collisionBoxes: Array<{ position: [number, number, number]; yaw: number }> = []
     const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
-    const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + 0.36
+    const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + OBSERVED_DRAINAGE_CHANNEL.widthMeters + 0.25
 
     for (let course = 0; course < retainingWallCourseCount; course += 1) {
       const staggerOffset = course % 2 === 0 ? 0 : retainingWallBlockSpacingMeters / 2
@@ -1063,6 +1063,71 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
         ))}
       </RigidBody>
     </group>
+  )
+}
+
+const createObservedDrainageChannelGeometry = (points: readonly RoadPoint[]) => {
+  const { fromDistanceMeters, toDistanceMeters, side, widthMeters, depthMeters } = OBSERVED_DRAINAGE_CHANNEL
+  const distances = Array.from(
+    { length: Math.ceil(toDistanceMeters - fromDistanceMeters) + 1 },
+    (_, index) => Math.min(toDistanceMeters, fromDistanceMeters + index),
+  )
+  const vertices: number[] = []
+  const indices: number[] = []
+
+  distances.forEach((distanceMeters) => {
+    const frame = getRouteFrame(points, distanceMeters)
+    const roadEdge = getRoadSurfaceWidthAtDistance(distanceMeters) / 2
+    const innerOffset = roadEdge + 0.02
+    const outerOffset = innerOffset + widthMeters
+    const topHeight = frame.point.y + 0.012
+    const bottomHeight = topHeight - depthMeters
+    const crossSection: Array<[number, number]> = [
+      [innerOffset, topHeight],
+      [innerOffset, bottomHeight],
+      [outerOffset, bottomHeight],
+      [outerOffset, topHeight],
+    ]
+    crossSection.forEach(([lateralOffset, height]) => {
+      vertices.push(
+        frame.point.x + frame.normal.x * lateralOffset * side,
+        height,
+        frame.point.z + frame.normal.z * lateralOffset * side,
+      )
+    })
+  })
+
+  for (let stationIndex = 0; stationIndex < distances.length - 1; stationIndex += 1) {
+    const currentSection = stationIndex * 4
+    const nextSection = currentSection + 4
+    for (let edgeIndex = 0; edgeIndex < 3; edgeIndex += 1) {
+      const currentInner = currentSection + edgeIndex
+      const currentOuter = currentInner + 1
+      const nextInner = nextSection + edgeIndex
+      const nextOuter = nextInner + 1
+      indices.push(currentInner, nextInner, currentOuter, currentOuter, nextInner, nextOuter)
+    }
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedDrainageChannel = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createObservedDrainageChannelGeometry(points), [points])
+  const material = useMemo(() => new MeshStandardMaterial({ color: '#a5a49e', roughness: 0.96, side: DoubleSide }), [])
+  useEffect(() => () => {
+    geometry.dispose()
+    material.dispose()
+  }, [geometry, material])
+
+  return (
+    <RigidBody type="fixed" colliders="trimesh" friction={0.85} restitution={0}>
+      <mesh geometry={geometry} material={material} receiveShadow castShadow />
+    </RigidBody>
   )
 }
 
@@ -1172,6 +1237,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
       <Guardrails points={points} />
+      <ObservedDrainageChannel points={points} />
       <RetainingWall points={points} />
       <RoadsideMarkers points={points} />
     </>

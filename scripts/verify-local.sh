@@ -191,6 +191,7 @@ if (nearestRoadsideCanopy <= outerGuardrailEdge) {
 }
 const observedFixtureChecks = [
   ["3.2km fixture", roadFixturesSource.includes("export const OBSERVED_CURVE_FIXTURE")],
+  ["observed open drainage channel", roadFixturesSource.includes("export const OBSERVED_DRAINAGE_CHANNEL") && roadFixturesSource.includes("widthMeters: 0.3") && roadFixturesSource.includes("depthMeters: 0.12") && worldSource.includes("const createObservedDrainageChannelGeometry") && worldSource.includes("<ObservedDrainageChannel points={points} />")],
   ["chevron positions", roadFixturesSource.includes("chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236]")],
   ["3.3km sign fixture", roadFixturesSource.includes("export const OBSERVED_ROADSIDE_CAUTION_SIGN")],
   ["3.3km sign station", roadFixturesSource.includes("distanceMeters: 3310")],
