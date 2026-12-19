@@ -41,15 +41,15 @@ const fillWrappedEllipse = (
   }
 }
 
-export const createRoadTexture = () => createTexture(256, 256, (context, width, height) => {
+export const createRoadTexture = () => createTexture(512, 512, (context, width, height) => {
   context.fillStyle = '#777572'
   context.fillRect(0, 0, width, height)
 
-  const aggregateGrainCount = 3200
+  const aggregateGrainCount = 9600
   for (let index = 0; index < aggregateGrainCount; index += 1) {
     const shade = 82 + Math.floor(sample(index + 4) * 58)
-    const alpha = 0.08 + sample(index + 11) * 0.14
-    const size = 0.45 + sample(index + 19) * 1.4
+    const alpha = 0.07 + sample(index + 11) * 0.17
+    const size = 0.45 + sample(index + 19) * 1.2
     context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
     const x = sample(index + 27) * width
     const y = sample(index + 35) * height
@@ -58,9 +58,9 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
     fillWrappedEllipse(context, width, height, x, y, radiusX, radiusY, sample(index + 47) * Math.PI)
   }
 
-  for (let index = 0; index < 64; index += 1) {
+  for (let index = 0; index < 96; index += 1) {
     const shade = 60 + Math.floor(sample(index + 201) * 68)
-    const alpha = 0.06 + sample(index + 209) * 0.10
+    const alpha = 0.04 + sample(index + 209) * 0.08
     context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
     fillWrappedEllipse(
       context,
@@ -68,8 +68,8 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
       height,
       sample(index + 217) * width,
       sample(index + 225) * height,
-      8 + sample(index + 233) * 16,
-      12 + sample(index + 241) * 22,
+      16 + sample(index + 233) * 32,
+      24 + sample(index + 241) * 44,
       (sample(index + 249) - 0.5) * 0.28,
     )
   }
@@ -87,13 +87,13 @@ export const createRoadTexture = () => createTexture(256, 256, (context, width, 
   }
 
   context.lineCap = 'round'
-  for (let index = 0; index < 36; index += 1) {
+  for (let index = 0; index < 72; index += 1) {
     const x = sample(index + 51) * width
     const y = sample(index + 59) * height
-    const length = 6 + sample(index + 67) * 18
-    const drift = (sample(index + 75) - 0.5) * 7
-    context.strokeStyle = `rgba(26, 27, 27, ${0.025 + sample(index + 83) * 0.045})`
-    context.lineWidth = 0.45 + sample(index + 91) * 0.65
+    const length = 12 + sample(index + 67) * 36
+    const drift = (sample(index + 75) - 0.5) * 14
+    context.strokeStyle = `rgba(26, 27, 27, ${0.02 + sample(index + 83) * 0.035})`
+    context.lineWidth = 0.7 + sample(index + 91) * 0.9
     for (const offsetX of [-width, 0, width]) {
       for (const offsetY of [-height, 0, height]) {
         context.beginPath()
