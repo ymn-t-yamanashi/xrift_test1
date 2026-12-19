@@ -25,7 +25,9 @@ version 38では全JavaScriptが10,062,140 bytes（gzip合計2,715,461 bytes）�
 
 2026-12-19のversion 44では全JavaScriptが10,073,316 bytes（gzip合計2,717,650 bytes）、共有チャンク等を除く18ファイルが1,375,635 bytes（gzip合計530,206 bytes）だった。version 43から14 bytes、gzipで17 bytes増加。Issue #28の開始地点を設定したビルドをローカル総合検証後にアップロードした。FPS、描画時間、GPUメモリは未計測。
 
-2026-12-19のversion 45では全JavaScriptが10,073,380 bytes（gzip合計2,717,709 bytes）、共有チャンク等を除く18ファイルが1,375,699 bytes（gzip合計530,265 bytes）だった。version 44から64 bytes、gzipで59 bytes増加。Issue #20のKポスト優先表示をローカル総合検証後にアップロードした。FPS、描画時間、GPUメモリは未計測。
+2026-12-19のversion 45では全JavaScriptが10,073,380 bytes（gzip合計2,717,709 bytes）、共有チャンク等を除く18ファイルが1,375,699 bytes（gzip合計530,265 bytes）だった。version 44から64 bytes、gzipで59 bytes増加。Issue #20のKポスト優先表示をローカル総合検証後にアップロードした。
+
+2026-12-19のversion 46では全JavaScriptが10,073,516 bytes（gzip合計2,717,747 bytes）、共有チャンク等を除く18ファイルが1,375,835 bytes（gzip合計530,303 bytes）だった。version 45から136 bytes、gzipで38 bytes増加。Issue #24のガードレール梁を2mから1m間隔でサンプルし、衝突判定は2m間隔を維持した。ローカル総合検証後にXRiftへアップロード済み。実機FPS、描画時間、GPUメモリは未計測。
 
 計測コマンドは `node scripts/measure-local-bundle.mjs`。値はローカルビルド成果物の参考基準で、XRift端末のメモリ・FPSを示さない。
 

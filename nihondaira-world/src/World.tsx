@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, hasGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, hasGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_ROADSIDE_CAUTION_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
@@ -63,9 +63,9 @@ const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
   return Math.acos(Math.min(1, Math.max(-1, dot)))
 }
 
-const getGuardrailSampleIndices = (points: readonly RoadPoint[], side: number) => points.flatMap((point, index) => {
+const getGuardrailSampleIndices = (points: readonly RoadPoint[], side: number, sampleSpacingMeters: number) => points.flatMap((point, index) => {
   const isEndpoint = index === 0 || index === points.length - 1
-  const isBeamSampleStation = point.distanceMeters % GUARDRAIL_BEAM_SAMPLE_SPACING_METERS === 0
+  const isBeamSampleStation = point.distanceMeters % sampleSpacingMeters === 0
   const isSharpTurn = getTurnAngle(points, index) >= 0.08
   const guardrailBefore = hasGuardrailAt(point.distanceMeters - 0.5, side)
   const guardrailAfter = hasGuardrailAt(point.distanceMeters + 0.5, side)
@@ -362,7 +362,7 @@ const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   const indices: number[] = []
 
   for (const side of [-1, 1]) {
-    const sampleIndices = getGuardrailSampleIndices(points, side)
+    const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)
     const sideStart = vertices.length / 3
     sampleIndices.forEach((pointIndex) => {
       const point = points[pointIndex]
@@ -675,7 +675,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   }), [points, pointIndexByDistance])
   const collisionSegments = useMemo(() => {
     return [-1, 1].flatMap((side) => {
-      const sampleIndices = getGuardrailSampleIndices(points, side)
+      const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS)
       return sampleIndices.slice(0, -1).flatMap((pointIndex, sampleIndex) => {
         const nextPointIndex = sampleIndices[sampleIndex + 1]
         const distanceMeters = (points[pointIndex].distanceMeters + points[nextPointIndex].distanceMeters) / 2

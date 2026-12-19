@@ -1,6 +1,7 @@
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
-export const GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 2
+export const GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1
+export const GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2
 
 // 一般道路向け2山ガードレールの公開寸法を使った外観仮置き。日本平の現地形式・種別は未照合。
 export const GUARDRAIL_GEOMETRY = {
