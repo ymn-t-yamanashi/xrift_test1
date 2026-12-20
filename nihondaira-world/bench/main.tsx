@@ -26,6 +26,7 @@ const horizonPreview = new URLSearchParams(location.search).get('preview-horizon
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking') === '1'
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
+const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 const plantTarget = (distance: number, fallback: Vector3) => {
@@ -71,7 +72,12 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (buildingPreview) {
+    if (junctionPreview) {
+      const frame = getRoadRenderPointAtDistance(1178)
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      const x = 832, z = 350
+      target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 1.0, z)
+    } else if (buildingPreview) {
       const frame = getRoadRenderPointAtDistance(6452)
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = 2343.948, z = 589.915
@@ -256,7 +262,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || roadsidePreview || parkingPreview || buildingPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || roadsidePreview || parkingPreview || buildingPreview || junctionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

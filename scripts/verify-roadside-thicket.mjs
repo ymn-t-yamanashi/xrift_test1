@@ -11,6 +11,8 @@ const bundle = await build({
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
       export { HISTORIC_PEDESTRIAN_BRIDGE } from './route'
+      export { JUNCTION_GAP } from './plateauJunctionData'
+      export { isNearJunctionArea } from './plateauJunction'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
@@ -51,12 +53,18 @@ const frame = data.getRoadRenderPointAtDistance(sign.distanceMeters, points)
 const signX = frame.x - Math.cos(frame.heading) * sign.lateralOffsetMeters * sign.side
 const signZ = frame.z + Math.sin(frame.heading) * sign.lateralOffsetMeters * sign.side
 for (const section of data.THICKET_SECTIONS) for (const side of [-1, 1]) {
-  assert.ok(plants.filter((p) => p.side === side && p.distanceMeters >= section.fromMeters
-    && p.distanceMeters <= section.toMeters).length > 15, '区間の植生が不足しています')
+  const count = plants.filter((p) => p.side === side && p.distanceMeters >= section.fromMeters
+    && p.distanceMeters <= section.toMeters).length
+  // 舞台芸術公園付近の進入部は道路面を優先する。
+  const junction = data.JUNCTION_GAP
+  if (side !== junction.side || section.fromMeters < junction.from || section.fromMeters > junction.to) {
+    assert.ok(count > 15, '区間の植生が不足しています')
+  }
 }
 for (const plant of plants) {
   assert.ok(Math.abs(plant.distanceMeters - data.HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters) > 2.5, '橋の階段に低木が重なっています')
   const [x, y, z] = plant.position
+  assert.equal(data.isNearJunctionArea(x, z, 0.2), false, '進入部に低木が重なっています')
   assert.ok([x, y, z, plant.scale, plant.heightScale, plant.yaw].every(Number.isFinite))
   const projected = data.getNearestRouteProjection(x, z, points, index)
   assert.ok(projected.nearestDistance > data.getRoadSurfaceWidthAtDistance(projected.nearestDistanceMeters) / 2 + radius * plant.scale,

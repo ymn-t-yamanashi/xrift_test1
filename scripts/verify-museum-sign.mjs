@@ -10,6 +10,7 @@ const bundle = await build({
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { getTerrainHeight } from './terrainHeight'
+      export { getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
@@ -30,10 +31,13 @@ const f = (sign.distanceMeters - a.distanceMeters) / (b.distanceMeters - a.dista
 const dx = b.x - a.x
 const dz = b.z - a.z
 const length = Math.hypot(dx, dz)
-const x = a.x + dx * f - dz / length * sign.lateralOffsetMeters * sign.side
-const z = a.z + dz * f + dx / length * sign.lateralOffsetMeters * sign.side
+const originalX = a.x + dx * f - dz / length * sign.lateralOffsetMeters * sign.side
+const originalZ = a.z + dz * f + dx / length * sign.lateralOffsetMeters * sign.side
 const yaw = Math.atan2(dx, dz) + sign.faceYawOffsetRadians
 const routeIndex = data.createRouteSegmentIndex(points)
+const [x, z] = data.getJunctionVergePoint(originalX, originalZ, sign.widthMeters / 2 + 0.3, points, routeIndex)
+assert.equal(data.isNearJunctionArea(x, z, sign.widthMeters / 2 + 0.3), false, '案内板が進入部に重なっています')
+assert.ok(Math.hypot(x - originalX, z - originalZ) < 15, '案内板が観察位置から離れすぎています')
 const centerGround = data.getTerrainHeight(x, z, points, routeIndex).height
 let minimumClearance = Infinity
 for (const edge of [-1, 1]) {

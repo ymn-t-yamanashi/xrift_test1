@@ -2,6 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Mat
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE } from './route'
+import { isNearJunctionArea } from './plateauJunction'
 import { isNearMappedBuilding } from './mappedBuildings'
 import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
@@ -123,6 +124,7 @@ export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
         const otherEdge = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
         // 樹冠が近接する別の道路へ侵入する配置も除く。
         if (random() < coverage && Math.abs(distanceMeters - HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters) > 2.5
+          && !isNearJunctionArea(x, z, 0.2)
           && !isNearMappedBuilding(x, z, 0.92 * scale)
           && projection.nearestDistance > otherEdge + 0.92 * scale
           && Math.hypot(x - signX, z - signZ) > sign.widthMeters / 2 + 0.92 * scale) {

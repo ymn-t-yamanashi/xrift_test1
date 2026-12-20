@@ -27,7 +27,14 @@ export const getGuardrailSampleIndices = (
   const isSharpTurn = getTurnAngle(points, index) >= 0.08
   const guardrailBefore = barrierAt(point.distanceMeters - 0.5, side)
   const guardrailAfter = barrierAt(point.distanceMeters + 0.5, side)
-  return isEndpoint || isBeamSampleStation || isSharpTurn || guardrailBefore !== guardrailAfter ? [index] : []
+  // 風化区間の端は既知の駅程で切り、周囲の0.1m点を重複して採用しない。
+  const weatheredBoundary = side === OBSERVED_WEATHERED_GUARDRAIL.side
+    ? [OBSERVED_WEATHERED_GUARDRAIL.fromDistanceMeters, OBSERVED_WEATHERED_GUARDRAIL.toDistanceMeters]
+      .find(d => Math.abs(point.distanceMeters - d) <= 0.5)
+    : undefined
+  const transition = weatheredBoundary === undefined ? guardrailBefore !== guardrailAfter
+    : Math.abs(point.distanceMeters - weatheredBoundary) < 1e-7
+  return isEndpoint || isBeamSampleStation || isSharpTurn || transition ? [index] : []
 })
 
 export const getGuardrailCenter = (

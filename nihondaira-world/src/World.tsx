@@ -35,6 +35,7 @@ import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlan
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { isNearMappedRoadArea } from './mappedRoadArea'
+import { createJunctionBarrierSegments, createJunctionGeometry, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
@@ -438,6 +439,7 @@ const createGuardrailBoltGeometry = () => new CylinderGeometry(
 ).rotateZ(Math.PI / 2)
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
+  const junctionBarrier = useMemo(() => createJunctionBarrierSegments(points, createRouteSegmentIndex(points)), [points])
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
   const railCells = useMemo(() => partitionIndexedGeometry(railGeometry.standard), [railGeometry])
   const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.35, roughness: 0.58, side: DoubleSide }), [])
@@ -521,6 +523,11 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         castShadow receiveShadow dispose={null} />)}
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
+        {junctionBarrier.map(({ position, angle, length }, index) => (
+          <CuboidCollider key={`junction-barrier-${index}`}
+            args={[0.08, GUARDRAIL_GEOMETRY.beamHeightMeters / 2 + 0.02, (length + 0.15) / 2]}
+            position={position} rotation={[0, angle, 0]} />
+        ))}
         {collisionSegments.map(({ segment }, index) => (
           <CuboidCollider
             key={`guardrail-collider-${index}`}
@@ -611,6 +618,7 @@ const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
     const side = Math.floor(point.distanceMeters / 40) % 2 === 0 ? 1 : -1
     const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.72
     const position: [number, number, number] = [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]
+    if (isNearJunctionArea(position[0], position[2], 0.2)) return []
     return [
       { position: [position[0], position[1] + 0.38, position[2]] as [number, number, number] },
       { position: [position[0], position[1] + 0.66, position[2]] as [number, number, number], scale: [1, 1, 1] as [number, number, number] },
@@ -727,9 +735,11 @@ const ObservedTheatreMuseumSign = ({ points }: { points: readonly RoadPoint[] })
   const sign = OBSERVED_THEATRE_MUSEUM_SIGN
   const frame = useMemo(() => getRouteFrame(points, sign.distanceMeters), [points, sign.distanceMeters])
   const position = useMemo<[number, number, number]>(() => {
-    const x = frame.point.x + frame.normal.x * sign.lateralOffsetMeters * sign.side
-    const z = frame.point.z + frame.normal.z * sign.lateralOffsetMeters * sign.side
-    const ground = getTerrainHeight(x, z, points, createRouteSegmentIndex(points))
+    const originalX = frame.point.x + frame.normal.x * sign.lateralOffsetMeters * sign.side
+    const originalZ = frame.point.z + frame.normal.z * sign.lateralOffsetMeters * sign.side
+    const index = createRouteSegmentIndex(points)
+    const [x, z] = getJunctionVergePoint(originalX, originalZ, sign.widthMeters / 2 + 0.3, points, index)
+    const ground = getTerrainHeight(x, z, points, index)
     return [x, ground.height, z]
   }, [frame, points, sign.lateralOffsetMeters, sign.side])
   const texture = useMemo(makeTheatreMuseumSignTexture, [])
@@ -2024,6 +2034,9 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
 const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
+  const junctionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points)), [points])
+  const junctionCollider = useMemo(() => [junctionGeometry.getAttribute('position').array, junctionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [junctionGeometry])
+  useEffect(() => () => junctionGeometry.dispose(), [junctionGeometry])
   const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
   const roadCollider = useMemo(() => [renderGeometry.getAttribute('position').array, renderGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [renderGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
@@ -2055,6 +2068,8 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     <>
       <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
         <TrimeshCollider args={roadCollider} />
+        <TrimeshCollider args={junctionCollider} />
+        <mesh geometry={junctionGeometry} material={roadMaterial} receiveShadow dispose={null} />
         {roadCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>

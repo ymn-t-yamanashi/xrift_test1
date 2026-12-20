@@ -1,4 +1,5 @@
 import { TUNNEL } from './route'
+import { JUNCTION_GAP } from './plateauJunctionData'
 import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
 
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
@@ -216,6 +217,13 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     fromDistanceMeters: 6634,
     toDistanceMeters: 6662,
     sides: [1],
+  },
+  // PLATEAUの進入部。仮想柵は本線を横切らず進入部外周へ移す。
+  {
+    fromDistanceMeters: JUNCTION_GAP.from,
+    toDistanceMeters: JUNCTION_GAP.to,
+    sides: [JUNCTION_GAP.side],
+    virtualCollider: false,
   },
 ] as const
 
@@ -511,12 +519,13 @@ export const hasObservedRetainingWall = (distanceMeters: number, side: number) =
   && distanceMeters <= OBSERVED_CURVE_FIXTURE.toDistanceMeters
 
 export const hasGuardrailAt = (distanceMeters: number, side: number) =>
-  !hasObservedRetainingWall(distanceMeters, side)
+  // 現地で確認した風化した柵は進入部との重なりがあっても維持する。
+  isWeatheredGuardrailAt(distanceMeters, side) || (!hasObservedRetainingWall(distanceMeters, side)
   && !OBSERVED_LOW_RETAINING_WALLS.some((wall) => 'replacesGuardrail' in wall && wall.replacesGuardrail
     && side === wall.side && distanceMeters >= wall.fromDistanceMeters && distanceMeters <= wall.toDistanceMeters)
   && !OBSERVED_GUARDRAIL_GAPS.some((gap) => gap.sides.some((gapSide) => gapSide === side)
     && distanceMeters >= gap.fromDistanceMeters
-    && distanceMeters <= gap.toDistanceMeters)
+    && distanceMeters <= gap.toDistanceMeters))
 
 export const getGuardrailTerminalPostDistances = (routeLengthMeters: number, side: number) => {
   const candidateDistances = new Set<number>([0, routeLengthMeters])
@@ -524,6 +533,10 @@ export const getGuardrailTerminalPostDistances = (routeLengthMeters: number, sid
     if (!gap.sides.some((gapSide) => gapSide === side)) continue
     candidateDistances.add(gap.fromDistanceMeters)
     candidateDistances.add(gap.toDistanceMeters)
+  }
+  if (side === OBSERVED_WEATHERED_GUARDRAIL.side) {
+    candidateDistances.add(OBSERVED_WEATHERED_GUARDRAIL.fromDistanceMeters)
+    candidateDistances.add(OBSERVED_WEATHERED_GUARDRAIL.toDistanceMeters)
   }
   if (side === OBSERVED_CURVE_FIXTURE.side) {
     candidateDistances.add(OBSERVED_CURVE_FIXTURE.fromDistanceMeters)
