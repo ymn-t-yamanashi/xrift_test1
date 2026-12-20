@@ -49,3 +49,45 @@ export const createRoadSurfacePixels = () => {
   }
   return pixels
 }
+
+// 路面全体の経年による色差。距離に沿った非周期の値を左右で滑らかにつなぐ。
+// 実際の補修履歴や路面測色を表す値ではない。
+const stationField = (distance: number, scale: number, seed: number) => {
+  const position = distance / scale
+  const cell = Math.floor(position)
+  return mix(hash(cell, 0, seed), hash(cell + 1, 0, seed), smooth(position - cell))
+}
+
+export const getRoadWeatheringTint = (distance: number, lateral: number): [number, number, number] => {
+  const side = Math.max(0, Math.min(1, lateral))
+  const left = stationField(distance, 39, 1201) * 0.65 + stationField(distance, 11, 1301) * 0.35
+  const right = stationField(distance, 53, 1401) * 0.65 + stationField(distance, 14, 1501) * 0.35
+  const age = mix(left, right, smooth(side))
+  const broad = stationField(distance, 145, 1601) - 0.5
+  const value = 0.90 + age * 0.16 + broad * 0.07
+  return [value * (1 + broad * 0.018), value, value * (1 - broad * 0.018)]
+}
+
+// 骨材の色むらと同じ周期で粗さを変え、四つのわだちを軽く磨耗させる。
+export const getRoadSurfaceRoughness = (u: number, v: number) => {
+  const lateral = wrap(u, 1)
+  let track = 0
+  for (const center of [0.16, 0.36, 0.64, 0.84]) {
+    const weight = Math.max(0, 1 - Math.abs(lateral - center) / 0.055)
+    track += smooth(weight)
+  }
+  const grain = field(u, v, 42, 61, 317) - 0.5
+  return Math.max(0.72, Math.min(0.98, 0.89 + getRoadSurfaceTone(u, v) * 0.003 + grain * 0.035 - track * 0.045))
+}
+
+export const createRoadRoughnessPixels = (size = 256) => {
+  const pixels = new Uint8ClampedArray(size * size * 4)
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const roughness = getRoadSurfaceRoughness((x + 0.5) / size, (y + 0.5) / size)
+    const value = Math.round(roughness * 255)
+    const index = (y * size + x) * 4
+    pixels[index] = pixels[index + 1] = pixels[index + 2] = value
+    pixels[index + 3] = 255
+  }
+  return pixels
+}

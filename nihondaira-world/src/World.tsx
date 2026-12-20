@@ -13,6 +13,8 @@ import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
+import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
+import { getRoadWeatheringTint } from './roadSurface'
 import { getLandUseTint } from './landUseTint'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
@@ -218,6 +220,7 @@ const appendRoadQuadIndices = (indices: number[], leftCurrent: number, leftNext:
 const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const uvs: number[] = []
+  const colors: number[] = []
   const asphaltIndices: number[] = []
   const orangeCenterLineIndices: number[] = []
 
@@ -232,6 +235,9 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
         point.y + ROAD_SURFACE_Y_OFFSET_METERS,
         point.z + normal.z * lateralOffset,
       )
+    }
+    for (const lateral of [0, centerLineEdgeU, 1 - centerLineEdgeU, 1]) {
+      colors.push(...getRoadWeatheringTint(point.distanceMeters, lateral))
     }
     const textureV = point.distanceMeters / 12
     uvs.push(0, textureV, centerLineEdgeU, textureV, 1 - centerLineEdgeU, textureV, 1, textureV)
@@ -253,6 +259,7 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   geometry.setIndex([...asphaltIndices, ...orangeCenterLineIndices])
   geometry.addGroup(0, asphaltIndices.length, 0)
   if (orangeCenterLineIndices.length > 0) geometry.addGroup(asphaltIndices.length, orangeCenterLineIndices.length, 1)
@@ -390,7 +397,7 @@ const createTerrainGeometry = (
   const uvs: number[] = []
   const colors: number[] = []
   for (let index = 0; index < vertices.length; index += 3) {
-    uvs.push(vertices[index] / 48, vertices[index + 2] / 48)
+    uvs.push(vertices[index] / TERRAIN_TEXTURE_METERS, vertices[index + 2] / TERRAIN_TEXTURE_METERS)
     const tint = getTerrainTint(vertices[index], vertices[index + 2])
     const landUse = getLandUseTint(vertices[index], vertices[index + 2])
     colors.push(tint[0] * landUse[0], tint[1] * landUse[1], tint[2] * landUse[2])
@@ -2073,7 +2080,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const roadCollider = useMemo(() => [roadGeometry.getAttribute('position').array, roadGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [roadGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
-  const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
+  const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const orangePaint = useMemo(() => {
     const texture = createRoadPaintTexture(COLORS.roadCenterLine)

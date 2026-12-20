@@ -253,7 +253,7 @@ if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGu
 }
 const textureSource = fs.readFileSync("src/textures.ts", "utf8");
 if (!textureSource.includes("export const createTerrainTexture")
-  || !worldSource.includes("uvs.push(vertices[index] / 48, vertices[index + 2] / 48)")
+  || !worldSource.includes("uvs.push(vertices[index] / TERRAIN_TEXTURE_METERS, vertices[index + 2] / TERRAIN_TEXTURE_METERS)")
   || !worldSource.includes(`geometry.setAttribute(${String.fromCharCode(39)}uv${String.fromCharCode(39)}, new Float32BufferAttribute(uvs, 2))`)
   || !worldSource.includes("getTerrainTint(vertices[index], vertices[index + 2])")
   || !worldSource.includes("new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 })")) {
@@ -331,6 +331,7 @@ console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.l
 node "${repo_root}/scripts/verify-route-progress.mjs"
 node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-tint.mjs"
+node "${repo_root}/scripts/verify-terrain-surface.mjs"
 node "${repo_root}/scripts/verify-land-use-tint.mjs"
 node "${repo_root}/scripts/verify-terrain-reference.mjs"
 node "${repo_root}/scripts/verify-terrain-relief.mjs"

@@ -1,6 +1,7 @@
 import { CanvasTexture, ClampToEdgeWrapping, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
+import { createTerrainSurfacePixels, TERRAIN_TEXTURE_SIZE } from './terrainSurface'
 import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
-import { createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
+import { createRoadRoughnessPixels, createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -85,24 +86,7 @@ export const createRoadTexture = () => createTexture(ROAD_SURFACE_TEXTURE_SIZE, 
 export const createRoadRoughnessTexture = () => {
   const texture = createTexture(256, 256, (context, width, height) => {
     const image = context.createImageData(width, height)
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const index = y * width + x
-        const u = x / width
-        const leftTrack = Math.max(0, 1 - Math.abs(u - 0.36) / 0.035) * 0.05
-        const rightTrack = Math.max(0, 1 - Math.abs(u - 0.64) / 0.035) * 0.05
-        const polishedTracks = leftTrack + rightTrack
-        const roughness = Math.max(0.72, Math.min(0.98,
-          0.82 + sample(index + 1201) * 0.16 - polishedTracks + (sample(index + 1301) - 0.5) * 0.035,
-        ))
-        const value = Math.round(roughness * 255)
-        const pixel = index * 4
-        image.data[pixel] = value
-        image.data[pixel + 1] = value
-        image.data[pixel + 2] = value
-        image.data[pixel + 3] = 255
-      }
-    }
+    image.data.set(createRoadRoughnessPixels(width))
     context.putImageData(image, 0, 0)
   })
   texture.colorSpace = NoColorSpace
@@ -183,52 +167,10 @@ export const createRetainingWallTexture = () => createTexture(512, 512, (context
   context.fillRect(width - 2, 0, 2, height)
 })
 
-export const createTerrainTexture = () => createTexture(512, 512, (context, width, height) => {
-  context.fillStyle = '#526c43'
-  context.fillRect(0, 0, width, height)
-
-  const patchColors = [
-    [54, 75, 48],
-    [102, 102, 64],
-    [39, 64, 45],
-    [121, 115, 73],
-  ] as const
-
-  for (let index = 0; index < 180; index += 1) {
-    const [red, green, blue] = patchColors[Math.floor(sample(index + 271) * patchColors.length)]
-    context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${0.1 + sample(index + 279) * 0.18})`
-    fillWrappedEllipse(
-      context,
-      width,
-      height,
-      sample(index + 287) * width,
-      sample(index + 295) * height,
-      5 + sample(index + 303) * 28,
-      4 + sample(index + 311) * 22,
-      (sample(index + 319) - 0.5) * 0.9,
-    )
-  }
-
-  context.lineCap = 'round'
-  for (let index = 0; index < 2600; index += 1) {
-    const x = sample(index + 327) * width
-    const y = sample(index + 335) * height
-    const length = 2 + sample(index + 343) * 6
-    const angle = (sample(index + 351) - 0.5) * 1.4
-    const shade = 42 + Math.floor(sample(index + 359) * 75)
-    const alpha = 0.14 + sample(index + 367) * 0.24
-    context.strokeStyle = `rgba(${shade - 8}, ${shade}, ${shade - 15}, ${alpha})`
-    context.lineWidth = 0.8 + sample(index + 375) * 0.9
-
-    for (const offsetX of [-width, 0, width]) {
-      for (const offsetY of [-height, 0, height]) {
-        context.beginPath()
-        context.moveTo(x + offsetX, y + offsetY)
-        context.lineTo(x + offsetX + Math.cos(angle) * length, y + offsetY + Math.sin(angle) * length)
-        context.stroke()
-      }
-    }
-  }
+export const createTerrainTexture = () => createTexture(TERRAIN_TEXTURE_SIZE, TERRAIN_TEXTURE_SIZE, (context, width, height) => {
+  const image = context.createImageData(width, height)
+  image.data.set(createTerrainSurfacePixels())
+  context.putImageData(image, 0, 0)
 })
 
 export const createBarkTexture = () => createTexture(128, 256, (context, width, height) => {

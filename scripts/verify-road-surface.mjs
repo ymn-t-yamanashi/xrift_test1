@@ -9,6 +9,27 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const surface = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const roughnessPixels = surface.createRoadRoughnessPixels()
+assert.equal(roughnessPixels.length, 256 * 256 * 4)
+assert.deepEqual(roughnessPixels, surface.createRoadRoughnessPixels())
+for (let i = 0; i < 100; i += 1) {
+  const u = i / 100, v = (i * 37 % 100) / 100
+  const rough = surface.getRoadSurfaceRoughness(u, v)
+  assert.ok(rough >= 0.72 && rough <= 0.98)
+  assert.ok(Math.abs(rough - surface.getRoadSurfaceRoughness(u + 1, v)) < 1e-9)
+  assert.ok(Math.abs(rough - surface.getRoadSurfaceRoughness(u, v + 1)) < 1e-9)
+  const tint = surface.getRoadWeatheringTint(i * 17, u)
+  assert.ok(tint.every((value) => Number.isFinite(value) && value > 0.86 && value < 1.13))
+  const nearby = surface.getRoadWeatheringTint(i * 17 + 0.001, u)
+  assert.ok(tint.every((value, channel) => Math.abs(value - nearby[channel]) < 0.0001))
+}
+assert.ok(Math.abs(surface.getRoadWeatheringTint(0, 0)[1] - surface.getRoadWeatheringTint(120, 0)[1]) > 0.005)
+let trackDifference = 0
+for (let i = 0; i < 100; i += 1) {
+  trackDifference += surface.getRoadSurfaceRoughness(0.26, i / 100)
+    - surface.getRoadSurfaceRoughness(0.36, i / 100)
+}
+assert.ok(trackDifference / 100 > 0.025, 'わだちの粗さ差が不足しています')
 const size = surface.ROAD_SURFACE_TEXTURE_SIZE
 const pixels = surface.createRoadSurfacePixels()
 assert.equal(pixels.length, size * size * 4)
