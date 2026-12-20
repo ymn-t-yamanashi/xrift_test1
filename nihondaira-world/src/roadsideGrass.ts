@@ -9,7 +9,7 @@ import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { isNearMappedRoadArea } from './mappedRoadArea'
-import { getVegetationKind } from './vegetationMap'
+import { isNearNonForestVegetation } from './vegetationMap'
 
 const random = (seed: number) => {
   const value = Math.sin(seed * 12.9898 + 4.23) * 43758.5453
@@ -88,8 +88,7 @@ export const createRoadsideGrass = (
       const half = getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
       if (isNearMappedRoadArea(x, z, 0.2) || ground.distanceToRoad < half + 0.55 || Math.abs(ground.distanceMeters - at) > 4
         || !isClear(x, z, 0.45)) continue
-      const kind = getVegetationKind(x, z)
-      if (kind !== null && kind !== 'F' && kind !== 'C') continue
+      if (isNearNonForestVegetation(x, z)) continue
       const projection = getNearestRouteProjection(x, z, points, index)
       const actualEdge = projection.nearestDistance - half
       const actualSide = Math.sign(projection.signedLateralDistance)

@@ -57,3 +57,19 @@ export const getVegetationKind = (x: number, z: number, margin = 3): VegetationK
 }
 
 export const isMappedForest = (kind: VegetationKind | null) => kind === 'F' || kind === 'C'
+
+// 非森林の区画内とその周辺には汎用樹木を置かない。穴は区画外として扱う。
+export const isNearNonForestVegetation = (x: number, z: number, margin = 0) => {
+  if (![x, z, margin].every(Number.isFinite) || margin < 0) return false
+  for (let i = Math.floor((x - margin) / CELL); i <= Math.floor((x + margin) / CELL); i++) {
+    for (let j = Math.floor((z - margin) / CELL); j <= Math.floor((z + margin) / CELL); j++) {
+      for (const area of cells.get(`${i}:${j}`) ?? []) {
+        if (isMappedForest(area.polygon[0]) || x < area.minX - margin || x > area.maxX + margin
+          || z < area.minZ - margin || z > area.maxZ + margin) continue
+        if (isInsideVegetationArea(x, z, area)
+          || (margin > 0 && area.polygon[3].some(ring => nearRing(x, z, ring, margin)))) return true
+      }
+    }
+  }
+  return false
+}

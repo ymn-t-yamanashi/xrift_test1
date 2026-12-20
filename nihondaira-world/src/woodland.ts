@@ -1,6 +1,6 @@
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { getWoodlandLandUseWeight } from './landUseTint'
-import { getVegetationKind, isMappedForest } from './vegetationMap'
+import { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
@@ -73,6 +73,7 @@ export const createWoodlandTrees = (
         if (projection.nearestDistance < 27 || projection.nearestDistance > 65
           || Math.abs(projection.nearestDistanceMeters - along) > 120) continue
         const scale = 2.1 + sample(station, side, row, 3) * 1.15
+        if (isNearNonForestVegetation(x, z, scale * 0.6)) continue
         if (!clear(x, z) || !canPlace(x, z, scale)) continue
         trees.push({
           x, z, scale,

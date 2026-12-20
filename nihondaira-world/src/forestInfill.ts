@@ -2,7 +2,7 @@ import { Color, CylinderGeometry, DataTexture, Float32BufferAttribute, LinearFil
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry } from './forestGeometry'
 import { getForestLandUseCoverage } from './landUseTint'
-import { getVegetationKind, isMappedForest } from './vegetationMap'
+import { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
@@ -71,6 +71,7 @@ export const createForestInfill = (
         : random(Math.floor(col / 4), Math.floor(row / 4), 5) < 0.25 ? 'conifer' : 'broadleaf'
       const near = projection.nearestDistance < FOREST_INFILL_NEAR_LIMIT
       const width = near ? 2.4 + random(col, row, 6) * 0.75 : 3.6 + random(col, row, 6) * 1.15
+      if (isNearNonForestVegetation(x, z, width * 0.6)) continue
       if (!canPlace(x, y, z, width)) continue
       trees.push({ x, y, z, species, near, scale: [width, near ? width : 2.9 + random(col, row, 7) * 1.45, width * (0.83 + random(col, row, 8) * 0.17)],
         yaw: random(col, row, 9) * Math.PI * 2, shade: 0.80 + random(col, row, 10) * 0.20 })

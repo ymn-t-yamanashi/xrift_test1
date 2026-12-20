@@ -33,7 +33,7 @@ import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLo
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry } from './cultivatedPlants'
-import { getVegetationKind } from './vegetationMap'
+import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
@@ -2852,7 +2852,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
           const mapped = getVegetationKind(x, z)
           // 茶畑・竹林・果樹園・市街地は専用の表現または地表を使用する。
-          if (mapped === 'T' || mapped === 'B' || mapped === 'O' || mapped === 'U' || mapped === 'S') continue
+          if (isNearNonForestVegetation(x, z, scale * 0.6)) continue
           // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
           if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
             && !isNearMappedBuilding(x, z, scale * 1.2)
@@ -2877,7 +2877,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
-          if (!isNearMappedRoadArea(x, z, 0.3) && !isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
+          if (!isNearNonForestVegetation(x, z, scaleX)
+            && !isNearMappedRoadArea(x, z, 0.3) && !isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
             && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {

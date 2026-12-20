@@ -16,6 +16,19 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+// 非森林区画の境界と内部の余裕を確認する。
+let boundaryChecks = 0
+for (const area of d.VEGETATION_AREAS) {
+  if (d.isMappedForest(area.polygon[0])) continue
+  const [x, z] = area.polygon[3][0][0]
+  if (x <= -139 || x >= 2639 || z <= -219 || z >= 2059) continue
+  assert.ok(d.isNearNonForestVegetation(x, z, 0.5), '非森林区画の境界を見落としています')
+  boundaryChecks++
+}
+assert.ok(boundaryChecks > 10)
+assert.equal(d.isNearNonForestVegetation(-10000, -10000, 2), false)
+assert.equal(d.isNearNonForestVegetation(NaN, 0), false)
+assert.equal(d.isNearNonForestVegetation(0, 0, -1), false)
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const plants = d.createCultivatedPlants(points, index, () => true)
 const counts = { tea: 0, bamboo: 0, shrub: 0, orchard: 0 }
@@ -25,6 +38,7 @@ for (const plant of plants) {
   assert.ok(plant.x > grid.minX && plant.x < grid.minX + grid.cellsX * grid.stepX
     && plant.z > grid.minZ && plant.z < grid.minZ + grid.cellsZ * grid.stepZ, '地形外の植生')
   assert.equal(d.getVegetationKind(plant.x, plant.z, 0), plant.kind === 'tea' ? 'T' : plant.kind === 'bamboo' ? 'B' : plant.kind === 'orchard' ? 'O' : 'S')
+  assert.ok(d.isNearNonForestVegetation(plant.x, plant.z), '専用植生の区画を検出できません')
   const p = d.getNearestRouteProjection(plant.x, plant.z, points, index)
   assert.ok(p.nearestDistance < 300 && p.nearestDistance > 5)
   assert.ok(Number.isFinite(plant.y) && Number.isFinite(plant.slope))

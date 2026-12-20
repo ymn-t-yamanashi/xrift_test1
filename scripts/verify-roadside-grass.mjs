@@ -45,6 +45,7 @@ const plants = d.createRoadsideGrass(points, index, clear)
 assert.ok(plants.length > 45000 && plants.length < 80000, '草株数が範囲外です')
 let shoulder = 0, minEdge = Infinity
 for (const p of plants) {
+  assert.equal(d.isNearNonForestVegetation(p.x, p.z), false, '非森林区画に道路脇の草があります')
   assert.ok(clear(p.x, p.z, 0.45) && d.isRoadsideGrassClearOfFixtures(p.station, p.side, p.edge))
   const kind = d.getVegetationKind(p.x, p.z)
   assert.ok(kind === null || kind === 'F' || kind === 'C')

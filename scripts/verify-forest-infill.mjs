@@ -6,7 +6,7 @@ const bundle = await build({
     contents: `
       export * from './forestInfill'
       export { getForestLandUseCoverage } from './landUseTint'
-      export { getVegetationKind, isMappedForest } from './vegetationMap'
+      export { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export { getTerrainHeight } from './terrainHeight'
@@ -23,6 +23,8 @@ assert.ok(trees.some((t) => t.near) && trees.some((t) => !t.near))
 assert.ok(trees.length > 1000 && trees.length < 30000, `遠景樹木数が不正です ${trees.length}`)
 const occupied = new Map()
 for (const tree of trees) {
+  const width = tree.scale[0]
+  assert.equal(d.isNearNonForestVegetation(tree.x, tree.z, width * 0.6), false, '非森林区画に樹冠が入っています')
   const mapped = d.getVegetationKind(tree.x, tree.z)
   if (mapped === null) assert.ok(d.getForestLandUseCoverage(tree.x, tree.z) >= 0.72)
   else {

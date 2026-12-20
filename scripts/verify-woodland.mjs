@@ -6,7 +6,7 @@ const bundle = await build({
     contents: `
       export * from './woodland'
       export { getWoodlandLandUseWeight } from './landUseTint'
-      export { getVegetationKind, isMappedForest } from './vegetationMap'
+      export { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export * from './routeSpatialIndex'
     `,
@@ -22,6 +22,7 @@ assert.deepEqual(trees, data.createWoodlandTrees(points, index, [], () => true),
 assert.ok(trees.length > 750 && trees.length < 1000, `奥行きの樹木数が範囲外です ${trees.length}`)
 // 植生図の区画内では森林だけを使い、区画外は土地利用で判定する。
 for (const tree of trees) {
+  assert.equal(data.isNearNonForestVegetation(tree.x, tree.z, tree.scale * 0.6), false, '非森林区画に樹冠が入っています')
   const mapped = data.getVegetationKind(tree.x, tree.z)
   if (mapped !== null) {
     assert.ok(data.isMappedForest(mapped), '森林以外に林内樹木があります')
