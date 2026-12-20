@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: "export * from './forestGeometry'",
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const forest = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const geometries = [
+  ['針葉樹幹', forest.createTreeWoodGeometry(false)],
+  ['広葉樹幹と枝', forest.createTreeWoodGeometry(true)],
+  ['針葉樹冠', forest.createConiferCanopyGeometry()],
+  ['広葉樹冠', forest.createBroadleafCanopyGeometry()],
+]
+const counts = []
+for (const [name, geometry] of geometries) {
+  const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  const uv = geometry.getAttribute('uv')
+  assert.ok(position.count > 0 && position.count === normal.count && position.count === uv.count, name)
+  for (const attribute of [position, normal, uv]) {
+    assert.ok([...attribute.array].every(Number.isFinite), `${name}に非有限値があります`)
+  }
+  const index = geometry.getIndex()
+  if (index) assert.ok([...index.array].every((i) => i >= 0 && i < position.count), name)
+  const triangles = (index ? index.count : position.count) / 3
+  assert.ok(Number.isInteger(triangles) && triangles > 0, name)
+  geometry.computeBoundingBox()
+  const box = geometry.boundingBox
+  assert.ok(box.min.y >= -0.13 && box.max.y <= 4.1, `${name}の高さが範囲外です`)
+  assert.ok(box.min.x >= -1.6 && box.max.x <= 1.6 && box.min.z >= -1.6 && box.max.z <= 1.6, name)
+  counts.push(triangles)
+  geometry.dispose()
+}
+assert.ok(counts[1] > counts[0], '広葉樹の枝がありません')
+assert.ok(counts[2] <= 700 && counts[3] <= 700, '樹冠の三角形数が予算を超えています')
+console.log(`樹木形状検証成功: ${geometries.map(([name], i) => `${name}${counts[i]}三角形`).join(' / ')}`)

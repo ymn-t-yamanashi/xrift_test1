@@ -1,8 +1,7 @@
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SphereGeometry, SRGBColorSpace, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
@@ -13,6 +12,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
+import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
@@ -175,113 +175,6 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
       },
     }
   })
-
-const createConiferCanopyGeometry = () => {
-  const rings = [
-    { height: 0.08, radius: 0.12 },
-    { height: 0.25, radius: 0.42 },
-    { height: 0.48, radius: 0.65 },
-    { height: 0.74, radius: 0.91 },
-    { height: 1.00, radius: 0.83 },
-    { height: 1.26, radius: 0.79 },
-    { height: 1.52, radius: 0.91 },
-    { height: 1.78, radius: 0.69 },
-    { height: 2.04, radius: 0.73 },
-    { height: 2.30, radius: 0.59 },
-    { height: 2.56, radius: 0.66 },
-    { height: 2.82, radius: 0.45 },
-    { height: 3.08, radius: 0.50 },
-    { height: 3.34, radius: 0.31 },
-    { height: 3.60, radius: 0.28 },
-    { height: 3.86, radius: 0.11 },
-    { height: 4.08, radius: 0.015 },
-  ] as const
-  const radialSegments = 14
-  const vertices: number[] = []
-  const uvs: number[] = []
-  const indices: number[] = []
-
-  rings.forEach(({ height, radius }, ringIndex) => {
-    for (let segment = 0; segment <= radialSegments; segment += 1) {
-      const angle = (segment / radialSegments) * Math.PI * 2 + (ringIndex % 2) * 0.08
-      const branchWave = Math.sin(angle * 3 + ringIndex * 0.71)
-      const fineWave = Math.sin(angle * 5 - ringIndex * 0.37)
-      const branchRadius = radius * (1 + branchWave * 0.13 + fineWave * 0.045)
-      const branchDroop = Math.sin(angle * 3 + ringIndex * 0.71) * Math.min(radius, 0.55) * 0.07
-      vertices.push(
-        Math.cos(angle) * branchRadius,
-        height + branchDroop,
-        Math.sin(angle) * branchRadius,
-      )
-      uvs.push(segment / radialSegments, height / 4.08)
-    }
-  })
-
-  for (let ringIndex = 0; ringIndex < rings.length - 1; ringIndex += 1) {
-    const currentRing = ringIndex * (radialSegments + 1)
-    const nextRing = currentRing + radialSegments + 1
-    for (let segment = 0; segment < radialSegments; segment += 1) {
-      const current = currentRing + segment
-      const next = current + 1
-      const above = nextRing + segment
-      const aboveNext = above + 1
-      indices.push(current, above, next, above, aboveNext, next)
-    }
-  }
-
-  const topRingProfile = rings[rings.length - 1]
-  const bottomCenterIndex = vertices.length / 3
-  vertices.push(0, rings[0].height, 0)
-  uvs.push(0.5, 0)
-  const topCenterIndex = vertices.length / 3
-  vertices.push(0, topRingProfile.height + 0.015, 0)
-  uvs.push(0.5, 1)
-  const bottomRing = 0
-  const topRing = (rings.length - 1) * (radialSegments + 1)
-  for (let segment = 0; segment < radialSegments; segment += 1) {
-    indices.push(bottomCenterIndex, bottomRing + segment, bottomRing + segment + 1)
-    indices.push(topCenterIndex, topRing + segment + 1, topRing + segment)
-  }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-const createBroadleafCanopyGeometry = () => {
-  const lobes = [
-    { position: [0, 2.34, 0] as const, scale: [0.94, 0.74, 0.91] as const },
-    { position: [-0.61, 2.12, 0.13] as const, scale: [0.67, 0.67, 0.72] as const },
-    { position: [0.63, 2.18, -0.11] as const, scale: [0.71, 0.65, 0.69] as const },
-    { position: [-0.12, 2.28, 0.57] as const, scale: [0.68, 0.62, 0.66] as const },
-    { position: [0.12, 2.52, -0.56] as const, scale: [0.65, 0.63, 0.68] as const },
-    { position: [0.09, 2.90, 0.03] as const, scale: [0.58, 0.58, 0.59] as const },
-  ].map(({ position, scale }, lobeIndex) => {
-    const geometry = new SphereGeometry(1, 8, 6)
-    const positionAttribute = geometry.getAttribute('position')
-    for (let vertexIndex = 0; vertexIndex < positionAttribute.count; vertexIndex += 1) {
-      const x = positionAttribute.getX(vertexIndex)
-      const y = positionAttribute.getY(vertexIndex)
-      const z = positionAttribute.getZ(vertexIndex)
-      const deformation = 1
-        + Math.sin(x * 4.3 + y * 3.1 + lobeIndex * 1.7) * 0.045
-        + Math.sin(z * 5.2 - y * 2.6 + lobeIndex * 0.9) * 0.035
-      positionAttribute.setXYZ(vertexIndex, x * deformation, y * deformation, z * deformation)
-    }
-    geometry.computeVertexNormals()
-    geometry.scale(scale[0], scale[1], scale[2])
-    geometry.translate(position[0], position[1], position[2])
-    return geometry
-  })
-  const geometry = mergeGeometries(lobes)
-  lobes.forEach((lobe) => lobe.dispose())
-  if (!geometry) throw new Error('広葉樹の樹冠ジオメトリを結合できません')
-  geometry.computeVertexNormals()
-  return geometry
-}
 
 const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
 const PAVEMENT_MARKING_THICKNESS_METERS = 0.001
@@ -2702,13 +2595,14 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
   const needleTexture = useMemo(createNeedleTexture, [])
-  const trunkGeometry = useMemo(() => new CylinderGeometry(0.08, 0.16, 1.6, 7), [])
+  const trunkGeometry = useMemo(() => createTreeWoodGeometry(false), [])
+  const broadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true), [])
   const canopyGeometry = useMemo(createConiferCanopyGeometry, [])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
   const groundCoverGeometry = useMemo(createGroundCoverGeometry, [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
-  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1 }), [foliageTexture])
+  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, side: DoubleSide }), [foliageTexture])
   const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, roughness: 1 }), [needleTexture])
   const shrubMaterial = useMemo(
     () => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, flatShading: true }),
@@ -2719,6 +2613,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     [],
   )
   const trunkRef = useRef<InstancedMesh>(null)
+  const broadleafTrunkRef = useRef<InstancedMesh>(null)
   const coniferCanopyRef = useRef<InstancedMesh>(null)
   const broadleafCanopyRef = useRef<InstancedMesh>(null)
   const shrubRef = useRef<InstancedMesh>(null)
@@ -2736,7 +2631,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     return {
       canopyColor,
       trunk: new Matrix4().compose(
-        worldPosition.clone().add(new Vector3(0, 0.8 * scale, 0)),
+        worldPosition,
         rotation,
         new Vector3(scale, scale, scale),
       ),
@@ -2772,7 +2667,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       mesh.computeBoundingSphere()
     }
-    setInstances(trunkRef.current, treeMatrices.map(({ trunk }) => trunk))
+    setInstances(trunkRef.current, treeMatrices.flatMap(({ trunk, coniferCanopy }) => coniferCanopy ? [trunk] : []))
+    setInstances(broadleafTrunkRef.current, treeMatrices.flatMap(({ trunk, broadleafCanopy }) => broadleafCanopy ? [trunk] : []))
     setInstances(
       coniferCanopyRef.current,
       treeMatrices.flatMap(({ coniferCanopy }) => coniferCanopy ? [coniferCanopy] : []),
@@ -2792,6 +2688,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     foliageTexture.dispose()
     needleTexture.dispose()
     trunkGeometry.dispose()
+    broadleafWoodGeometry.dispose()
     canopyGeometry.dispose()
     broadleafGeometry.dispose()
     shrubGeometry.dispose()
@@ -2801,11 +2698,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     needleMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial, groundCoverMaterial])
+  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
-      <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, forestPlacements.trees.length]} castShadow receiveShadow />
+      <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, coniferCount]} castShadow receiveShadow />
+      <instancedMesh ref={broadleafTrunkRef} args={[broadleafWoodGeometry, barkMaterial, broadleafCount]} castShadow receiveShadow />
       <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, needleMaterial, coniferCount]} castShadow receiveShadow />
       <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, broadleafMaterial, broadleafCount]} castShadow receiveShadow />
       <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow receiveShadow />

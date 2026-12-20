@@ -1,0 +1,184 @@
+import { BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, SphereGeometry, Vector3 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+const variation = (seed: number) => {
+  const value = Math.sin(seed * 12.9898 + 4.23) * 43758.5453
+  return value - Math.floor(value)
+}
+
+export const createTreeWoodGeometry = (includeBranches = true) => {
+  const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
+  const addWood = (from: number[], to: number[], base: number, tip: number) => {
+    const start = new Vector3(...from), end = new Vector3(...to)
+    const direction = end.clone().sub(start).normalize()
+    const across = new Vector3(1, 0, 0).cross(direction).normalize()
+    const other = direction.clone().cross(across).normalize()
+    const first = vertices.length / 3, sides = 5
+    for (let ring = 0; ring < 2; ring += 1) {
+      const center = ring ? end : start, radius = ring ? tip : base
+      for (let side = 0; side <= sides; side += 1) {
+        const angle = side / sides * Math.PI * 2
+        const point = center.clone().addScaledVector(across, Math.cos(angle) * radius)
+          .addScaledVector(other, Math.sin(angle) * radius)
+        vertices.push(point.x, point.y, point.z)
+        uvs.push(side / sides, ring)
+      }
+    }
+    for (let side = 0; side < sides; side += 1) {
+      const a = first + side, b = a + sides + 1
+      indices.push(a, a + 1, b, a + 1, b + 1, b)
+    }
+  }
+  addWood([0, -0.12, 0], [0.025, 0.42, -0.01], 0.20, 0.14)
+  addWood([0.025, 0.42, -0.01], [0.03, 1.65, 0.025], 0.14, 0.09)
+  addWood([0.03, 1.65, 0.025], [-0.04, 2.7, 0.02], 0.09, 0.045)
+  addWood([-0.04, 2.7, 0.02], [0.04, 3.05, 0], 0.045, 0.012)
+  for (let i = 0; includeBranches && i < 6; i += 1) {
+    const angle = i * 2.39996
+    const y = 1.3 + i * 0.19
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    const reach = 0.55 + variation(i + 17) * 0.20
+    const fork = [dx * reach * 0.55, y + 0.37, dz * reach * 0.55]
+    addWood([0.02, y, 0.02], fork, 0.052, 0.027)
+    addWood(fork, [dx * reach, y + 0.75, dz * reach], 0.027, 0.009)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+export const createConiferCanopyGeometry = () => {
+  const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
+  const addVertex = (x: number, y: number, z: number, u: number, v: number) => {
+    vertices.push(x, y, z); uvs.push(u, v)
+  }
+  const tiers = [
+    [1.05, 0.96], [1.67, 0.87], [2.30, 0.72],
+    [2.94, 0.52], [3.56, 0.26],
+  ]
+  tiers.forEach(([height, radius], tier) => {
+    const branchCount = tier < 4 ? 6 : 5
+    for (let branch = 0; branch < branchCount; branch += 1) {
+      const seed = tier * 31 + branch
+      const angle = branch / branchCount * Math.PI * 2 + tier * 1.71 + variation(seed + 1) * 0.22
+      const dx = Math.cos(angle), dz = Math.sin(angle)
+      const sx = -dz, sz = dx
+      const reach = radius * (0.83 + variation(seed + 7) * 0.25)
+      const branchY = height + (variation(seed + 9) - 0.5) * 0.14
+      const first = vertices.length / 3
+      for (const [t, width, depth] of [[0, 0.08, 0.08], [0.52, 0.49, 0.23], [1, 0.035, 0.025]]) {
+        const r = reach * (0.10 + t * 0.90)
+        const y = branchY + reach * (0.13 * Math.sin(t * Math.PI) - 0.21 * t)
+        const w = width * reach, h = depth * reach
+        addVertex(dx * r, y + h, dz * r, t, 1)
+        addVertex(dx * r + sx * w, y, dz * r + sz * w, t, 0.65)
+        addVertex(dx * r, y - h * 0.55, dz * r, t, 0.2)
+        addVertex(dx * r - sx * w, y, dz * r - sz * w, t, 0.65)
+      }
+      for (let ring = 0; ring < 2; ring += 1) {
+        for (let edge = 0; edge < 4; edge += 1) {
+          const a = first + ring * 4 + edge, b = first + ring * 4 + (edge + 1) % 4
+          indices.push(a, b, a + 4, b, b + 4, a + 4)
+        }
+      }
+    }
+  })
+  // 枝の付け根を不規則な葉群でつなぐ。
+  const first = vertices.length / 3, segments = 10
+  const core = [
+    [1.10, 0.35], [1.36, 0.60], [1.62, 0.53], [1.91, 0.55],
+    [2.20, 0.44], [2.50, 0.45], [2.79, 0.32], [3.10, 0.33],
+    [3.40, 0.20], [3.67, 0.15], [4.08, 0.005],
+  ]
+  core.forEach(([height, radius], ring) => {
+    for (let segment = 0; segment <= segments; segment += 1) {
+      const angle = segment / segments * Math.PI * 2
+      const wave = Math.sin(angle * 3 + ring * 0.8)
+      const r = radius * (1 + wave * 0.15 + Math.sin(angle * 5 - ring) * 0.06)
+      addVertex(Math.cos(angle) * r, height + wave * radius * 0.07,
+        Math.sin(angle) * r, segment / segments, height / 4.08)
+    }
+  })
+  for (let ring = 0; ring < core.length - 1; ring += 1) {
+    for (let segment = 0; segment < segments; segment += 1) {
+      const a = first + ring * (segments + 1) + segment, b = a + segments + 1
+      indices.push(a, b, a + 1, b, b + 1, a + 1)
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+export const createBroadleafCanopyGeometry = () => {
+  const parts: BufferGeometry[] = []
+  const addLobe = (position: number[], scale: number[], seed: number, small: boolean) => {
+    const geometry = small ? new IcosahedronGeometry(1, 0) : new SphereGeometry(1, 6, 4)
+    const positions = geometry.getAttribute('position')
+    for (let i = 0; i < positions.count; i += 1) {
+      const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i)
+      const rough = 1 + Math.sin(x * 7 + z * 5 + seed) * 0.12 + Math.sin(y * 6 - z * 4 + seed) * 0.08
+      positions.setXYZ(i, x * rough, y * rough, z * rough)
+    }
+    geometry.computeVertexNormals()
+    geometry.scale(scale[0], scale[1], scale[2])
+    geometry.rotateY(seed * 1.37)
+    geometry.translate(position[0], position[1], position[2])
+    // 小葉群と主葉群を同じ属性構成で結合する。
+    const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry
+    if (nonIndexed !== geometry) geometry.dispose()
+    parts.push(nonIndexed)
+  }
+  addLobe([0, 2.65, 0], [0.78, 0.56, 0.77], 1, false)
+  for (let i = 0; i < 8; i += 1) {
+    const angle = i * 2.39996
+    const radius = 0.62 + variation(i + 6) * 0.27
+    const y = 2.02 + i * 0.105
+    addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
+      [0.45 + variation(i + 9) * 0.17, 0.30 + variation(i + 11) * 0.16, 0.47], i + 3, false)
+  }
+  for (let i = 0; i < 8; i += 1) {
+    const angle = i * 2.39996
+    const radius = 0.87 + variation(i + 25) * 0.25
+    const y = 1.94 + variation(i + 41) * 1.05
+    addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
+      [0.20 + variation(i + 29) * 0.12, 0.18, 0.23], i + 20, true)
+  }
+  const leafVertices: number[] = [], leafUvs: number[] = []
+  const addLeafVertex = (v: Vector3, u: number, w: number) => {
+    leafVertices.push(v.x, v.y, v.z); leafUvs.push(u, w)
+  }
+  for (let cluster = 0; cluster < 8; cluster += 1) {
+    const angle = cluster * 2.39996
+    const center = new Vector3(Math.cos(angle) * 1.03, 2.02 + variation(cluster + 81) * 0.95, Math.sin(angle) * 1.03)
+    for (let leaf = 0; leaf < 3; leaf += 1) {
+      const direction = angle + (leaf - 1) * 0.8
+      const forward = new Vector3(Math.cos(direction), 0.22 + variation(cluster * 3 + leaf + 91) * 0.5, Math.sin(direction)).normalize()
+      const across = new Vector3(-Math.sin(direction), 0, Math.cos(direction))
+      const base = center.clone().addScaledVector(forward, 0.02)
+      const tip = center.clone().addScaledVector(forward, 0.19 + variation(cluster * 3 + leaf + 121) * 0.10)
+      const middle = base.clone().lerp(tip, 0.52)
+      const left = middle.clone().addScaledVector(across, 0.055)
+      const right = middle.clone().addScaledVector(across, -0.055)
+      const ridge = middle.clone().add(new Vector3(0, 0.025, 0))
+      for (const [a, b, c] of [[base, left, ridge], [left, tip, ridge], [tip, right, ridge], [right, base, ridge]]) {
+        addLeafVertex(a, 0, 0); addLeafVertex(b, 1, 0); addLeafVertex(c, 0.5, 1)
+      }
+    }
+  }
+  const leaves = new BufferGeometry()
+  leaves.setAttribute('position', new Float32BufferAttribute(leafVertices, 3))
+  leaves.setAttribute('uv', new Float32BufferAttribute(leafUvs, 2))
+  leaves.computeVertexNormals()
+  parts.push(leaves)
+  const geometry = mergeGeometries(parts)
+  parts.forEach((part) => part.dispose())
+  if (!geometry) throw new Error('広葉樹ジオメトリを結合できません')
+  return geometry
+}

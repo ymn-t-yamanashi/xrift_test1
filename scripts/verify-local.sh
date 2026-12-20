@@ -175,13 +175,11 @@ const vegetationChecks = [
   ["roadside tree rows", worldSource.includes("const lateral = (row === 0 ? 8 : 16) + variation(point.distanceMeters, side, row, 2) * (row === 0 ? 4 : 8)")],
   ["near tree scale", worldSource.includes("1.6 + variation(point.distanceMeters, side, row, 3) * 0.9")],
   ["far tree scale", worldSource.includes("2.1 + variation(point.distanceMeters, side, row, 3) * 1.2")],
-  ["irregular conifer canopy", worldSource.includes("const createConiferCanopyGeometry") && worldSource.includes("const rings = [") && worldSource.includes("const radialSegments = 14") && worldSource.includes("branchRadius = radius *") && worldSource.includes("indices.push(current, above, next, above, aboveNext, next)")],
-  ["multi-lobed broadleaf canopy", worldSource.includes("const createBroadleafCanopyGeometry") && worldSource.includes("new SphereGeometry(1, 8, 6)") && worldSource.includes("const deformation = 1") && worldSource.includes("{ position: [0.09, 2.90, 0.03] as const, scale: [0.58, 0.58, 0.59] as const }")],
+  ["procedural forest geometry", worldSource.includes("createConiferCanopyGeometry") && worldSource.includes("createBroadleafCanopyGeometry") && worldSource.includes("createTreeWoodGeometry")],
   ["separate conifer needle texture", foliageTextureSource.includes("export const createNeedleTexture") && worldSource.includes("map: needleTexture") && worldSource.includes("needleMaterial")],
   ["leaf-shaped broadleaf texture", foliageTextureSource.includes("export const createFoliageTexture") && foliageTextureSource.includes("0.9 + sample(index + 203) * 1.8") && foliageTextureSource.includes("fillWrappedEllipse")],
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, colors[index])") && worldSource.includes("canopyColor")],
-  ["merged leaf clusters", worldSource.includes("mergeGeometries(lobes)") && !worldSource.includes("new ConeGeometry(radius, height, 12, 1)")],
-  ["tree and shrub instances", worldSource.includes("<instancedMesh ref={trunkRef}") && worldSource.includes("<instancedMesh ref={coniferCanopyRef}") && worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") && worldSource.includes("<instancedMesh ref={shrubRef}")],
+  ["tree and shrub instances", worldSource.includes("<instancedMesh ref={trunkRef}") && worldSource.includes("<instancedMesh ref={broadleafTrunkRef}") && worldSource.includes("<instancedMesh ref={coniferCanopyRef}") && worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") && worldSource.includes("<instancedMesh ref={shrubRef}")],
   ["vegetation spacing", forestSpacing === 8 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
   ["tree species variation", worldSource.includes("species: variation(")],
   ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
@@ -329,6 +327,7 @@ node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
 node "${repo_root}/scripts/verify-estimated-elevation.mjs"
 node "${repo_root}/scripts/verify-hillside.mjs"
+node "${repo_root}/scripts/verify-forest-geometry.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!
