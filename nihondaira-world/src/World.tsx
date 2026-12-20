@@ -18,7 +18,7 @@ import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { partitionIndexedGeometry } from './spatialGeometry'
 import { createWallVineGeometry } from './wallVines'
-import { createRoadsideThicket, createThicketGeometry } from './roadsideThicket'
+import { createRoadsideThicket, createThicketGeometry, createThicketInstances } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
@@ -2645,26 +2645,14 @@ const Terrain = () => {
 }
 
 const RoadsideThicket = ({ points }: { points: readonly RoadPoint[] }) => {
-  const meshRef = useRef<InstancedMesh>(null)
   const plants = useMemo(() => createRoadsideThicket(points), [points])
+  const instances = useMemo(() => createThicketInstances(plants), [plants])
   const geometry = useMemo(createThicketGeometry, [])
   const material = useMemo(() => new MeshStandardMaterial({
     vertexColors: true, roughness: 1, side: DoubleSide,
   }), [])
-  useLayoutEffect(() => {
-    const mesh = meshRef.current
-    if (!mesh) return
-    plants.forEach(({ position, scale, heightScale, yaw, tint }, index) => {
-      const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw)
-      mesh.setMatrixAt(index, new Matrix4().compose(new Vector3(...position), rotation, new Vector3(scale, scale * heightScale, scale)))
-      mesh.setColorAt(index, new Color(tint))
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    mesh.computeBoundingSphere()
-  }, [plants])
   useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
-  return <instancedMesh ref={meshRef} args={[geometry, material, plants.length]} castShadow receiveShadow />
+  return <SpatialInstances instances={instances} geometry={geometry} material={material} />
 }
 
 const RoadLeafLitter = ({ points }: { points: readonly RoadPoint[] }) => {

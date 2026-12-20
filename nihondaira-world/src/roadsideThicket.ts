@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Vector3 } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE } from './route'
@@ -14,6 +14,13 @@ export const THICKET_SECTIONS = [
   { fromMeters: 3675, toMeters: 3730 },
   { fromMeters: 4185, toMeters: 4245 },
 ] as const
+
+export const createThicketInstances = (plants: ReturnType<typeof createRoadsideThicket>) =>
+  plants.map(({ position, scale, heightScale, yaw, tint }) => ({
+    matrix: new Matrix4().compose(new Vector3(...position),
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(scale, scale * heightScale, scale)),
+    color: new Color(tint),
+  }))
 
 export const createThicketGeometry = () => {
   const positions: number[] = [], colors: number[] = []

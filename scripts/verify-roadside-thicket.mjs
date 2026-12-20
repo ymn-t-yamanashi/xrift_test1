@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './roadsideThicket'
+      export { groupSpatialInstances } from './spatialInstances'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
@@ -35,6 +36,16 @@ const points = data.ROAD_RENDER_POINTS, index = data.createRouteSegmentIndex(poi
 const plants = data.createRoadsideThicket(points)
 assert.deepEqual(plants, data.createRoadsideThicket(points))
 assert.ok(plants.length > 150 && plants.length < 500)
+const instances = data.createThicketInstances(plants)
+const cells = data.groupSpatialInstances(instances)
+assert.ok(cells.length >= data.THICKET_SECTIONS.length && cells.length > 1, '低木の区画が不足しています')
+assert.equal(cells.reduce((sum, cell) => sum + cell.entries.length, 0), plants.length)
+for (const [index, { matrix, color }] of instances.entries()) {
+  const plant = plants[index], elements = matrix.elements
+  assert.deepEqual(elements.slice(12, 15), plant.position)
+  assert.ok(Math.abs(Math.hypot(elements[4], elements[5], elements[6]) - plant.scale * plant.heightScale) < 1e-9)
+  assert.equal(color.getHexString(), plant.tint.slice(1))
+}
 const sign = data.OBSERVED_THEATRE_MUSEUM_SIGN
 const frame = data.getRoadRenderPointAtDistance(sign.distanceMeters, points)
 const signX = frame.x - Math.cos(frame.heading) * sign.lateralOffsetMeters * sign.side
@@ -53,4 +64,4 @@ for (const plant of plants) {
   assert.ok(Math.hypot(x - signX, z - signZ) > sign.widthMeters / 2 + radius * plant.scale,
     '案内板に低木が重なっています')
 }
-console.log(`路肩低木検証成功: ${plants.length}株 / 共有形状${triangles}三角形 / 最大半径${radius.toFixed(2)}m / 道路・案内板余裕`)
+console.log(`路肩低木検証成功: ${plants.length}株 / ${cells.length}区画 / 共有形状${triangles}三角形 / 最大半径${radius.toFixed(2)}m / 道路・案内板余裕`)
