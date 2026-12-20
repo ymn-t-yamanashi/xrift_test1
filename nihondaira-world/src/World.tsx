@@ -170,11 +170,13 @@ const InstancedCylinders = ({
   radius,
   height,
   color,
+  maxDistance,
 }: {
   instances: readonly BoxInstance[]
   radius: number
   height: number
   color: string
+  maxDistance?: number
 }) => {
   const meshRef = useRef<InstancedMesh>(null)
   const geometry = useMemo(() => new CylinderGeometry(radius, radius, height, 10), [radius, height])
@@ -185,6 +187,8 @@ const InstancedCylinders = ({
     const scale = new Vector3(...(instance.scale ?? [1, 1, 1]))
     return new Matrix4().compose(position, rotation, scale)
   }), [instances])
+  const spatialInstances = useMemo(() => maxDistance === undefined ? []
+    : matrices.map((matrix, index) => ({ matrix, color: instances[index].color })), [matrices, instances, maxDistance])
 
   useLayoutEffect(() => {
     const mesh = meshRef.current
@@ -200,6 +204,8 @@ const InstancedCylinders = ({
   }, [geometry, material])
 
   if (instances.length === 0) return null
+  if (maxDistance !== undefined) return <SpatialInstances instances={spatialInstances} geometry={geometry}
+    material={material} maxDistance={maxDistance} cellSize={160} />
   return <instancedMesh ref={meshRef} args={[geometry, material, instances.length]} castShadow receiveShadow />
 }
 
@@ -536,6 +542,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         radius={GUARDRAIL_GEOMETRY.postDiameterMeters / 2}
         height={GUARDRAIL_GEOMETRY.postHeightMeters + GUARDRAIL_GEOMETRY.postEmbedMeters}
         color={COLORS.guardrailShadow}
+        maxDistance={GUARDRAIL_GEOMETRY.postVisibleDistanceMeters}
       />
       <InstancedBoxes instances={spacers}
         dimensions={[GUARDRAIL_GEOMETRY.spacerDepthMeters, GUARDRAIL_GEOMETRY.spacerHeightMeters, GUARDRAIL_GEOMETRY.spacerWidthMeters]}

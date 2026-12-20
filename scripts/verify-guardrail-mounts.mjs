@@ -22,6 +22,7 @@ const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const pointIndices = new Map(points.map((point, i) => [point.distanceMeters, i]))
 const dimensions = d.GUARDRAIL_GEOMETRY
 let count = 0
+const postInstances = []
 for (const side of [-1, 1]) {
   const stations = new Set([
     ...d.getGuardrailPostDistances(d.ROUTE_LENGTH_METERS).filter((station) => d.hasGuardrailAt(station, side)),
@@ -32,6 +33,7 @@ for (const side of [-1, 1]) {
     assert.notEqual(i, undefined, `支柱の距離アンカーがありません ${station}`)
     const center = d.getGuardrailCenter(points, i, side)
     const { post, spacer, bolt } = d.getGuardrailPostAssembly(points, i, side)
+    postInstances.push({ matrix: new d.Matrix4().makeTranslation(...post.position) })
     const outward = [Math.cos(post.yaw), -Math.sin(post.yaw)]
     const offset = ({ position: [x, , z] }) => (x - center.x) * outward[0] + (z - center.z) * outward[1]
     assert.ok(Math.abs(offset(post) - dimensions.postSetbackMeters) < 1e-8)
@@ -52,6 +54,23 @@ for (const side of [-1, 1]) {
 }
 assert.ok(count > 1000)
 const geometry = new d.BoxGeometry(), material = new d.MeshStandardMaterial()
+const postCells = d.groupSpatialInstances(postInstances, 160)
+assert.equal(postCells.reduce((sum, cell) => sum + cell.entries.length, 0), count)
+assert.ok(dimensions.postVisibleDistanceMeters >= 200 && dimensions.postVisibleDistanceMeters > dimensions.mountVisibleDistanceMeters)
+for (const { entries } of postCells) {
+  const postLod = d.createDistanceLimitedInstanceCell(entries, geometry, material, dimensions.postVisibleDistanceMeters, true)
+  postLod.updateMatrixWorld(true)
+  const camera = new d.PerspectiveCamera()
+  for (const { matrix } of entries) {
+    camera.position.setFromMatrixPosition(matrix).add(new d.Vector3(dimensions.postVisibleDistanceMeters * 0.75, 0, 0))
+    camera.updateMatrixWorld(true); postLod.update(camera)
+    assert.equal(postLod.getCurrentLevel(), 0, '近距離の支柱が区画ごと消えています')
+  }
+  camera.position.copy(postLod.position).add(new d.Vector3(postLod.levels[1].distance + 1, 0, 0))
+  camera.updateMatrixWorld(true); postLod.update(camera)
+  assert.equal(postLod.getCurrentLevel(), 1)
+  d.disposeDistanceLimitedInstanceCell(postLod)
+}
 const entries = [0, 20].map((x) => ({ matrix: new d.Matrix4().makeTranslation(x, 3, 5) }))
 const lod = d.createDistanceLimitedInstanceCell(entries, geometry, material, dimensions.mountVisibleDistanceMeters, true)
 lod.updateMatrixWorld(true)
