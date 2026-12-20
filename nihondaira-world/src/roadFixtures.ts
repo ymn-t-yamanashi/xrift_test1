@@ -44,16 +44,29 @@ export const OBSERVED_CURVE_FIXTURE = {
 
 // 2026年5月のStreet Viewで低いブロック状擁壁が見える3.78km付近の視覚近似。
 // 区間・高さ・ブロック寸法は実測値ではなく、路面外端からの離隔も暫定値。
-export const OBSERVED_LOW_RETAINING_WALL = {
-  fromDistanceMeters: 3770,
-  toDistanceMeters: 3784,
-  side: -1,
-  courseCount: 2,
-  courseHeightMeters: 0.22,
-  blockSpacingMeters: 1.5,
-  blockLengthMeters: 1.35,
-  centerOffsetFromRoadEdgeMeters: 0.55,
-} as const
+// 4.05km付近の端点・側・寸法は2026年5月Street Viewの見た目と暫定中心線投影から設定。
+export const OBSERVED_LOW_RETAINING_WALLS = [
+  {
+    fromDistanceMeters: 3770,
+    toDistanceMeters: 3784,
+    side: -1,
+    courseCount: 2,
+    courseHeightMeters: 0.22,
+    blockSpacingMeters: 1.5,
+    blockLengthMeters: 1.35,
+    centerOffsetFromRoadEdgeMeters: 0.55,
+  },
+  {
+    fromDistanceMeters: 4044,
+    toDistanceMeters: 4056,
+    side: -1,
+    courseCount: 2,
+    courseHeightMeters: 0.2,
+    blockSpacingMeters: 1.5,
+    blockLengthMeters: 1.35,
+    centerOffsetFromRoadEdgeMeters: 0.8,
+  },
+] as const
 
 // 2026年5月のStreet Viewで擁壁沿いに見える開渠状の排水溝。
 // 区間と0.30m幅・0.12m深さは画像からの視覚近似で、現地測量値ではない。
