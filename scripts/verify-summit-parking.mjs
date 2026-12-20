@@ -13,6 +13,9 @@ const entry = `
   export { getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry.ts'
   export { SUMMIT_PARKING_PROTOTYPE } from './roadFixtures.ts'
   export { createSummitParkingSurface } from './summitParkingSurface.ts'
+  export { createRoadParkingCollision } from './roadParkingCollision.ts'
+  export { createRoadGeometry } from './roadMesh.ts'
+  export { getRoadMeshSampleIndices } from './roadMeshSampling.ts'
   export { getTerrainHeight } from './terrainHeight.ts'
   export { getTerrainPlacementHeight } from './terrainPlacement.ts'
 `
@@ -35,6 +38,9 @@ const {
   ROAD_RENDER_POINTS,
   SUMMIT_PARKING_PROTOTYPE,
   createSummitParkingSurface,
+  createRoadParkingCollision,
+  createRoadGeometry,
+  getRoadMeshSampleIndices,
   getTerrainHeight,
   getTerrainPlacementHeight,
 } = await import(moduleUrl)
@@ -70,9 +76,10 @@ assert.equal(shouldKeepForestTree(nearRoadX, nearRoadZ, 2, ROAD_RENDER_POINTS, r
 assert.equal(shouldKeepForestTree(clearTreeX, clearTreeZ, 2, ROAD_RENDER_POINTS, routeSegmentIndex, layout), true, '道路から離れた樹木が誤って除外されます')
 
 assert.ok(worldSource.includes('const SummitParking ='), '山頂駐車場コンポーネントがありません')
-assert.ok(worldSource.includes('<SummitParking points={ROAD_RENDER_POINTS} />'), '山頂駐車場がワールドに配置されていません')
+assert.ok(worldSource.includes('<SummitParking parking={parking} />'), '山頂駐車場がワールドに配置されていません')
 assert.ok(worldSource.includes('<mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />')
-  && worldSource.includes('colliders="trimesh"'), '駐車場の描画面と衝突面が接続されていません')
+  && worldSource.includes('createRoadParkingCollision(renderGeometry, parking)')
+  && worldSource.includes('<TrimeshCollider args={roadCollider} />'), '駐車場と道路の衝突面が接続されていません')
 assert.ok(worldSource.includes("context.fillText('日本平ホテル'"), 'ホテル名の文字案内板がありません')
 assert.ok(worldSource.includes('<mesh geometry={parking.markings}>'), '駐車区画線がありません')
 assert.ok(fixtureSource.includes('SUMMIT_PARKING_PROTOTYPE'), '近似駐車寸法が記録されていません')
@@ -105,6 +112,25 @@ for (const x of [-3, 0, 3]) {
   const z = -parking.centerOffsetFromRouteEndMeters
   assert.ok(Math.abs(surface.heightAt(x, z)) < 0.3, '道路終点との接続高が不正です')
 }
+const road = createRoadGeometry(ROAD_RENDER_POINTS, getRoadMeshSampleIndices(ROAD_RENDER_POINTS))
+const [vertices, indices] = createRoadParkingCollision(road, surface)
+const roadPositionCount = road.getAttribute('position').count
+assert.equal(indices.length, road.getIndex().count + surface.surface.getIndex().count, '衝突三角形数')
+assert.ok(indices.every((index) => index < vertices.length / 3), '衝突面の頂点番号')
+const RAPIER = (await import('../nihondaira-world/node_modules/@dimforge/rapier3d-compat/rapier.cjs')).default
+await RAPIER.init()
+const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
+const fixed = physics.createRigidBody(RAPIER.RigidBodyDesc.fixed())
+physics.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices), fixed)
+physics.step()
+for (const z of [-parking.centerOffsetFromRouteEndMeters + 0.2, -18, -10, 0, 15]) for (const x of [-2, 0, 2]) {
+  const wx = layout.centerX + x * cos + z * sin, wz = layout.centerZ - x * sin + z * cos
+  const hit = physics.castRay(new RAPIER.Ray({ x: wx, y: layout.centerY + 10, z: wz }, { x: 0, y: -1, z: 0 }), 20, true)
+  assert.ok(hit, '道路と駐車場の衝突面に穴があります')
+  closeTo(layout.centerY + 10 - hit.timeOfImpact, layout.centerY + surface.heightAt(x, z), 0.04, '接続した衝突面の高さ')
+}
+assert.ok(vertices.length / 3 > roadPositionCount, '駐車場の衝突頂点がありません')
+physics.free(); road.dispose()
 surface.surface.dispose(); surface.markings.dispose(); material.dispose()
 
 console.log(`山頂駐車場を検証しました。${parking.widthMeters}m×${parking.depthMeters}m、${parking.stallCountPerSide * 2}区画、道路終点から歩行可能。道路内・舗装内の樹木除外も確認しました。寸法は推定です。`)

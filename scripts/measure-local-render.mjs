@@ -53,6 +53,9 @@ const receiver = createServer((request, response) => {
           || check.settleDetails.horizontalError >= (check.station === report.walkingChecks[0].station ? 1.25 : 0.75))) {
           throw new Error('徒歩検証に失敗しました: ' + JSON.stringify(report.walkingChecks))
         }
+        if (process.argv.includes('--jump') && [1, 5].some((index) => !(report.walkingChecks[index]?.jumpHeight > 0.1))) {
+          throw new Error('道路・駐車場のジャンプ検証に失敗しました: ' + JSON.stringify(report.walkingChecks))
+        }
         response.writeHead(200).end('ok')
         acceptReport(report)
         return
@@ -108,7 +111,7 @@ try {
   }
   if (!ready) throw new Error('Viteの起動を確認できません')
   const endpoint = `http://127.0.0.1:${reportPort}/report/${token}`
-  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}`
+  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--jump') ? '&jump=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}`
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',

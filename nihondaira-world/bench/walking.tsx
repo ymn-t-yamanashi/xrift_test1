@@ -21,6 +21,7 @@ type Check = {
   sdkGroundedWhileStopped: boolean
   stopGroundError: number | null
   stopVerticalSpeed: number
+  jumpHeight?: number
   settleDetails: { horizontalError: number; grounded: boolean; verticalSpeed: number; diagnostics?: unknown }
 }
 
@@ -30,8 +31,9 @@ export function WalkingProbe() {
   const { getLocalMovement } = useUsers()
   const { world, rapier } = useRapier()
   const state = useRef({
-    station: 0, phase: 'warmup' as 'warmup' | 'settle' | 'walk' | 'stop' | 'done',
+    station: 0, phase: 'warmup' as 'warmup' | 'settle' | 'walk' | 'stop' | 'jump' | 'done',
     frames: 0, stableFrames: 0, start: { x: 0, y: 0, z: 0 }, stop: { x: 0, y: 0, z: 0 },
+    jumpStartY: 0,
     settled: false, groundError: null as number | null, forwardMeters: 0, walkedMeters: 0,
     settleDetails: { horizontalError: 0, grounded: false, verticalSpeed: 0 } as Check['settleDetails'],
     checks: [] as Check[],
@@ -107,6 +109,20 @@ export function WalkingProbe() {
         stableWhileStopped: stopGroundError !== null && stopGroundError <= 0.3 && Math.abs(movement.verticalSpeed) < 0.3,
         sdkGroundedWhileStopped: movement.isGrounded, stopGroundError, stopVerticalSpeed: movement.verticalSpeed,
         settleDetails: { ...s.settleDetails } })
+      if (new URLSearchParams(location.search).get('jump') === '1' && (s.station === 1 || s.station === stations.length - 1)) {
+        s.jumpStartY = pos.y
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))
+        transition('jump')
+        return
+      }
+    }
+    if (s.phase === 'jump') {
+      if (s.frames === 2) window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ', bubbles: true }))
+      const last = s.checks[s.checks.length - 1]
+      last.jumpHeight = Math.max(last.jumpHeight ?? 0, pos.y - s.jumpStartY)
+      if (s.frames < 30) return
+    }
+    if ((s.phase === 'stop' && s.frames >= 12) || s.phase === 'jump') {
       s.station += 1
       if (s.station < stations.length) {
         const next = getRoadRenderPointAtDistance(stations[s.station])

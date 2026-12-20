@@ -68,6 +68,7 @@ import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
+import { createRoadParkingCollision } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
@@ -2087,7 +2088,7 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const Road = ({ points }: { points: readonly RoadPoint[] }) => {
+const Road = ({ points, parking }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface> }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
   const junctionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points)), [points])
@@ -2101,7 +2102,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     intersectionGeometry.dispose()
   }, [junctionGeometry, intersectionGeometry, intersectionCells])
   const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
-  const roadCollider = useMemo(() => [renderGeometry.getAttribute('position').array, renderGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [renderGeometry])
+  const roadCollider = useMemo(() => createRoadParkingCollision(renderGeometry, parking), [renderGeometry, parking])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
@@ -2214,16 +2215,13 @@ const DigitalTower = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const SummitParking = ({ points }: { points: readonly RoadPoint[] }) => {
-  const parking = useMemo(() => createSummitParkingSurface(points), [points])
+const SummitParking = ({ parking }: { parking: ReturnType<typeof createSummitParkingSurface> }) => {
   const { layout } = parking
   const asphaltTexture = useMemo(createRoadTexture, [])
   const signTexture = useMemo(makeSummitHotelSignTexture, [])
   const surfaceMaterial = useMemo(() => new MeshStandardMaterial({ map: asphaltTexture, color: '#ffffff', roughness: 0.98 }), [asphaltTexture])
   useEffect(() => () => {
     asphaltTexture.dispose()
-    parking.surface.dispose()
-    parking.markings.dispose()
     signTexture?.dispose()
     surfaceMaterial.dispose()
   }, [asphaltTexture, parking, signTexture, surfaceMaterial])
@@ -2233,9 +2231,7 @@ const SummitParking = ({ points }: { points: readonly RoadPoint[] }) => {
 
   return (
     <group position={[layout.centerX, layout.centerY, layout.centerZ]} rotation={[0, layout.heading, 0]}>
-      <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
-        <mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />
-      </RigidBody>
+      <mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />
       <mesh geometry={parking.markings}>
         <meshBasicMaterial color="#eeeade" toneMapped={false} side={DoubleSide} />
       </mesh>
@@ -3336,6 +3332,8 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
+  const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
+  useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
   const [showHistoricBridge, setShowHistoricBridge] = useState(false)
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
@@ -3358,8 +3356,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <Terrain />
         <DistantLandscape />
         <FujiLandscape worldRootRef={worldRootRef} />
-        <Road points={ROAD_RENDER_POINTS} />
-        <SummitParking points={ROAD_RENDER_POINTS} />
+        <Road points={ROAD_RENDER_POINTS} parking={parking} />
+        <SummitParking parking={parking} />
         <RoadsideParking points={ROAD_RENDER_POINTS} />
         <DigitalTower points={ROAD_RENDER_POINTS} />
         <MappedBuildings points={ROAD_RENDER_POINTS} />
