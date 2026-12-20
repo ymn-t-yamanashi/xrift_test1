@@ -13,6 +13,7 @@ import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CO
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainCellTriangles, getTerrainPlacementGrid, getTerrainPlacementHeight, type TerrainGridPoint } from './terrainPlacement'
+import { getTerrainCutFraction, getTerrainRoadCutDistance } from './terrainCut'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
@@ -23,7 +24,8 @@ import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
 import { getRoadMeshSampleIndices, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
-import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
+import { createDrainageGeometry } from './terrainShoulder'
+import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
@@ -286,9 +288,9 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
       const x = grid.minX + xIndex * grid.stepX
       const z = grid.minZ + zIndex * grid.stepZ
       const terrainSample = getTerrainHeight(x, z, points, routeSegmentIndex)
-      vertices.push(x, terrainSample.height, z)
+      vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, terrainSample), z)
       roadDistances.push(terrainSample.distanceToRoad)
-      roadCutDistances.push(getRoadSurfaceWidthAtDistance(terrainSample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin)
+      roadCutDistances.push(getTerrainRoadCutDistance(terrainSample.distanceMeters))
     }
   }
 
@@ -301,9 +303,9 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     const x = grid.minX + halfColumn * grid.stepX / 2, z = grid.minZ + halfRow * grid.stepZ / 2
     const sample = getTerrainHeight(x, z, points, routeSegmentIndex)
     const vertex = vertices.length / 3
-    vertices.push(x, sample.height, z)
+    vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, sample), z)
     roadDistances[vertex] = sample.distanceToRoad
-    roadCutDistances[vertex] = getRoadSurfaceWidthAtDistance(sample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
+    roadCutDistances[vertex] = getTerrainRoadCutDistance(sample.distanceMeters)
     addedGridVertices.set(key, vertex)
     return vertex
   }
@@ -319,12 +321,13 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     const highOffset = highIndex * 3
     const lowClearance = roadDistances[lowIndex] - roadCutDistances[lowIndex]
     const highClearance = roadDistances[highIndex] - roadCutDistances[highIndex]
-    const fraction = lowClearance / (lowClearance - highClearance)
+    const fraction = getTerrainCutFraction(lowClearance, highClearance)
     const clippedIndex = vertices.length / 3
     const x = vertices[lowOffset] + (vertices[highOffset] - vertices[lowOffset]) * fraction
     const z = vertices[lowOffset + 2] + (vertices[highOffset + 2] - vertices[lowOffset + 2]) * fraction
     // 急な斜面では格子点間の高さ補間が路肩との接続に合わないため境界で再取得する。
-    const y = getTerrainHeight(x, z, points, routeSegmentIndex).height
+    const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
+    const y = getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, ground)
     vertices.push(x, y, z)
     clippedEdgeVertices.set(key, clippedIndex)
     return clippedIndex
@@ -363,9 +366,7 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
 
   const channelIndices: number[] = []
   const channelUvs = new Map<number, [number, number]>()
-  const getOuterHeight = (x: number, z: number) => getTerrainHeight(x, z, points, routeSegmentIndex).height
-  appendTerrainShoulder(points, 1, getOuterHeight, vertices, indices, channelIndices, channelUvs)
-  appendTerrainShoulder(points, -1, getOuterHeight, vertices, indices, channelIndices, channelUvs)
+  appendTerrainShoulderSurface(points, routeSegmentIndex, vertices, indices, channelIndices, channelUvs)
   const drainageGeometry = createDrainageGeometry(vertices, channelIndices, channelUvs)
 
   const geometry = new BufferGeometry()

@@ -53,16 +53,8 @@ for (const p of plants) {
   const half = d.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
   minEdge = Math.min(minEdge, ground.distanceToRoad - half)
   assert.ok(ground.distanceToRoad > half + Math.max(0.55, bladeRadius * p.scale), '葉が道路面へ入っています')
-  let expected
-  if (p.edge <= d.WORLD_CONFIG.terrainRoadCutMargin) {
-    const frame = d.getRoadRenderPointAtDistance(p.station, points)
-    const outer = half + d.WORLD_CONFIG.terrainRoadCutMargin
-    const x = frame.x - Math.cos(frame.heading) * outer * p.side
-    const z = frame.z + Math.sin(frame.heading) * outer * p.side
-    const outerHeight = d.getTerrainHeight(x, z, points, index).height + 0.01
-    expected = d.getShoulderSurfaceHeight({ ...frame, distanceMeters: p.station }, p.side, ground.distanceToRoad, outerHeight)
-    shoulder++
-  } else expected = d.getTerrainPlacementHeight(p.x, p.z, points, index, ground)
+  if (p.edge <= d.WORLD_CONFIG.terrainRoadCutMargin) shoulder++
+  const expected = d.getTerrainPlacementHeight(p.x, p.z, points, index, ground)
   assert.ok(Math.abs(p.y + 0.015 - expected) < 1e-6, '草の根が路肩に接地していません')
 }
 assert.ok(shoulder > 10000)

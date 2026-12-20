@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
-import { referenceTerrainTriangleHeight } from './terrain-grid-reference.mjs'
+import { referenceClippedTerrainHeight, referenceTerrainTriangleHeight } from './terrain-grid-reference.mjs'
 
 const bundle = await build({
   stdin: {
@@ -10,6 +10,7 @@ const bundle = await build({
       export * from './shizuokaTerrainData'
       export * from './terrainHeight'
       export * from './terrainPlacement'
+      export * from './terrainShoulderSurface'
       export { WORLD_CONFIG } from './constants'
       export * from './routeSpatialIndex'
       export { getRoadSurfaceWidthAtDistance } from './constants'
@@ -53,11 +54,13 @@ const referenceCache = new Map()
 const verifyPlacement = (x, z, ground) => {
   const half = d.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
   const placement = d.getTerrainPlacementHeight(x, z, points, index, ground)
-  if (ground.distanceToRoad <= half + d.WORLD_CONFIG.terrainRoadCutMargin + cellSize * 2) {
-    assert.equal(placement, ground.height)
+  if (ground.distanceToRoad <= half + d.WORLD_CONFIG.terrainRoadCutMargin) {
+    assert.ok(Number.isFinite(placement))
     return
   }
-  const expected = referenceTerrainTriangleHeight(d, d.getTerrainPlacementGrid(points), points, index, x, z, referenceCache)
+  const expected = ground.distanceToRoad <= half + d.WORLD_CONFIG.terrainRoadCutMargin + cellSize * 2
+    ? referenceClippedTerrainHeight(d, d.getTerrainPlacementGrid(points), points, index, x, z) ?? ground.height
+    : referenceTerrainTriangleHeight(d, d.getTerrainPlacementGrid(points), points, index, x, z, referenceCache)
   assert.ok(Math.abs(placement - expected) < 1e-8, '植生が描画地形に接地していません')
   largestPlacementCorrection = Math.max(largestPlacementCorrection, Math.abs(placement - ground.height))
   placed++

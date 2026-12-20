@@ -1,11 +1,10 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
-import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
+import { getRoadSurfaceWidthAtDistance } from './constants'
 import { HILLSIDE_WALL } from './hillsideWall'
 import { OBSERVED_DRAINAGE_CHANNEL, OBSERVED_LOW_RETAINING_WALLS } from './roadFixtures'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { TUNNEL, type RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
-import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { isNearMappedRoadArea } from './mappedRoadArea'
@@ -92,18 +91,7 @@ export const createRoadsideGrass = (
       const projection = getNearestRouteProjection(x, z, points, index)
       const actualEdge = projection.nearestDistance - half
       const actualSide = Math.sign(projection.signedLateralDistance)
-      let y: number
-      if (actualEdge <= WORLD_CONFIG.terrainRoadCutMargin) {
-        const frame = getRoadRenderPointAtDistance(projection.nearestDistanceMeters, points)
-        const outer = half + WORLD_CONFIG.terrainRoadCutMargin
-        const ox = frame.x - Math.cos(frame.heading) * outer * actualSide
-        const oz = frame.z + Math.sin(frame.heading) * outer * actualSide
-        const outerHeight = getTerrainHeight(ox, oz, points, index).height + 0.01
-        y = getShoulderSurfaceHeight({ ...frame, distanceMeters: projection.nearestDistanceMeters },
-          actualSide, projection.nearestDistance, outerHeight)
-      } else {
-        y = getTerrainPlacementHeight(x, z, points, index, ground)
-      }
+      const y = getTerrainPlacementHeight(x, z, points, index, ground)
       const scale = 0.82 + random(seed + 4) * 0.42
       plants.push({ x, y: y - 0.015, z, station: projection.nearestDistanceMeters, side: actualSide, edge: actualEdge,
         yaw: random(seed + 5) * Math.PI * 2, scale, heightScale: 0.75 + random(seed + 6) * 0.5,

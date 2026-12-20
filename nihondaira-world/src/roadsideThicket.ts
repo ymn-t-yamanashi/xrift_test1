@@ -4,7 +4,7 @@ import { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE } from './route'
 import { isNearJunctionArea } from './plateauJunction'
 import { isNearMappedBuilding } from './mappedBuildings'
-import { getShoulderSurfaceHeight } from './terrainShoulder'
+import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -128,9 +128,8 @@ export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
           && !isNearMappedBuilding(x, z, 0.92 * scale)
           && projection.nearestDistance > otherEdge + 0.92 * scale
           && Math.hypot(x - signX, z - signZ) > sign.widthMeters / 2 + 0.92 * scale) {
-          const outerX = point.x + nx * (edge + 3), outerZ = point.z + nz * (edge + 3)
-          const outerY = getTerrainHeight(outerX, outerZ, points, index).height + 0.01
-          const y = getShoulderSurfaceHeight({ ...point, distanceMeters }, side, edge + extra, outerY) - 0.06
+          const ground = getTerrainHeight(x, z, points, index)
+          const y = getTerrainPlacementHeight(x, z, points, index, ground) - 0.06
           plants.push({ position: [x, y, z], distanceMeters, side, scale,
             heightScale: 0.72 + random() * 0.6, yaw: random() * Math.PI * 2, tint: tints[Math.floor(random() * tints.length)] })
         }

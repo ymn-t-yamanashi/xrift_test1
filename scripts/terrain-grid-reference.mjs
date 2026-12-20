@@ -19,3 +19,42 @@ export const referenceTerrainTriangleHeight = (d, grid, points, index, x, z, cac
   }
   throw new Error('地形三角形が見つかりません')
 }
+
+// 切り抜いた格子を独立に構築し、XZ平面の面積比で高さを求める。
+export const referenceClippedTerrainHeight = (d, grid, points, index, x, z) => {
+  const col = Math.floor((x - grid.minX) / grid.stepX), row = Math.floor((z - grid.minZ) / grid.stepZ)
+  if (col < 0 || row < 0 || col >= grid.cellsX || row >= grid.cellsZ) return null
+  const cross = (a, b, px, pz) => (b.x - a.x) * (pz - a.z) - (b.z - a.z) * (px - a.x)
+  const surfaceHeight = (px, pz, ground) => {
+    const shoulder = d.getTerrainShoulderSurfaceHeight(px, pz, points, index)
+    return shoulder === null ? ground.height : Math.min(ground.height, shoulder - 0.01)
+  }
+  for (const triangle of d.getTerrainCellTriangles(grid, col, row, points, index)) {
+    const corners = triangle.map(([u, v]) => {
+      const vx = grid.minX + (2 * col + u) * grid.stepX / 2
+      const vz = grid.minZ + (2 * row + v) * grid.stepZ / 2
+      const ground = d.getTerrainHeight(vx, vz, points, index)
+      return { x: vx, z: vz, y: surfaceHeight(vx, vz, ground), distance: ground.distanceToRoad
+        - d.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 - d.WORLD_CONFIG.terrainRoadCutMargin
+        + d.WORLD_CONFIG.terrainRoadCutOverlap }
+    })
+    const polygon = []
+    for (let i = 1; i <= 3; i++) {
+      const a = corners[(i + 2) % 3], b = corners[i % 3]
+      if ((a.distance < 0) !== (b.distance < 0)) {
+        const t = a.distance / (a.distance - b.distance)
+        const px = a.x * (1 - t) + b.x * t, pz = a.z * (1 - t) + b.z * t
+        polygon.push({ x: px, z: pz, y: surfaceHeight(px, pz, d.getTerrainHeight(px, pz, points, index)) })
+      }
+      if (b.distance >= 0) polygon.push(b)
+    }
+    for (let i = 1; i < polygon.length - 1; i++) {
+      const [a, b, c] = [polygon[0], polygon[i], polygon[i + 1]]
+      const area = cross(a, b, c.x, c.z)
+      if (Math.abs(area) < 1e-12) continue
+      const weights = [cross(b, c, x, z) / area, cross(c, a, x, z) / area, cross(a, b, x, z) / area]
+      if (Math.min(...weights) >= -1e-8) return weights[0] * a.y + weights[1] * b.y + weights[2] * c.y
+    }
+  }
+  return null
+}

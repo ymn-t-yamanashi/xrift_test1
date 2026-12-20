@@ -1,5 +1,13 @@
 # 静岡県オープンデータによる標高照合
 
+## 公開資料の再確認
+
+静岡県の[VIRTUAL SHIZUOKA](https://virtualshizuokaproject.my.canva.site/)は点群、地表データ、オルソ画像などを公開している。利用する中・西部データの出典とCC BY 4.0の選択は下記に記す。国土地理院の[基盤地図情報](https://www.gsi.go.jp/kiban/index.html)にも1m・5m・10mの標高モデルがある。地域で整備方法と精度が異なり、詳細は[仕様](https://service.gsi.go.jp/kiban/app/help/)で確認できる。現行の地形には取得済みの静岡県標高を引き続き使用する。道路構造物の実測高さは未確認。
+
+## 路肩と配置の照合
+
+公開標高を使った地形の描画三角形と路肩・側溝の三角形を配置判定にも使用する。接続部は0.5m重ね、格子頂点の高さを路肩下に調整する。全線の41,849点で描画面と配置高さを照合し、対象点に接続の隙間はなかった。重なり部分では地形が路肩より最大約0.12m高い箇所が残る。これは描画面の照合結果で、現地の測量精度を示さない。
+
 ## 出典と利用条件
 
 - 静岡県 [VIRTUAL SHIZUOKA](https://www.pref.shizuoka.jp/machizukuri/1049255/index.html)。[静岡県中・西部点群データの説明](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)では、グラウンドデータから内挿した0.5m格子の標高データを公開し、CC BY 4.0とODbLのデュアルライセンスとしている。

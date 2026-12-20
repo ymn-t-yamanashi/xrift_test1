@@ -2,6 +2,8 @@ import { WORLD_CONFIG, getRoadSurfaceWidthAtDistance } from './constants'
 import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getTerrainMeshVertexHeight, getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
+import { getTerrainCutFraction, getTerrainRoadCutDistance } from './terrainCut'
 
 interface TerrainGrid {
   minX: number
@@ -91,14 +93,81 @@ export const getTerrainGridVertexHeight = (
   return height
 }
 
-// 道路から離れた植生を、実際に描画する地形三角形の高さに接地させる。
+interface CutVertex {
+  x: number
+  y: number
+  z: number
+  clearance: number
+}
+
+const cutVertices = new WeakMap<TerrainGrid, Map<number, CutVertex>>()
+
+// 描画時と同じ境界で切った格子三角形の平面を評価する。
+export const getClippedTerrainSurfaceHeight = (
+  x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+): number | null => {
+  const grid = getTerrainPlacementGrid(points)
+  const col = Math.floor((x - grid.minX) / grid.stepX), row = Math.floor((z - grid.minZ) / grid.stepZ)
+  if (col < 0 || row < 0 || col >= grid.cellsX || row >= grid.cellsZ) return null
+  let cache = cutVertices.get(grid)
+  if (!cache) { cache = new Map(); cutVertices.set(grid, cache) }
+  const vertex = (p: TerrainGridPoint): CutVertex => {
+    const hc = col * 2 + p[0], hr = row * 2 + p[1], key = hr * (grid.cellsX * 2 + 1) + hc
+    const cached = cache.get(key)
+    if (cached) return cached
+    const vx = grid.minX + hc * grid.stepX / 2, vz = grid.minZ + hr * grid.stepZ / 2
+    const ground = getTerrainHeight(vx, vz, points, index)
+    const result = { x: vx, y: getTerrainMeshVertexHeight(vx, vz, points, index, ground), z: vz,
+      clearance: ground.distanceToRoad - getTerrainRoadCutDistance(ground.distanceMeters) }
+    cache.set(key, result)
+    return result
+  }
+  const intersection = (a: CutVertex, b: CutVertex): CutVertex => {
+    const t = getTerrainCutFraction(a.clearance, b.clearance)
+    const vx = a.x + (b.x - a.x) * t, vz = a.z + (b.z - a.z) * t
+    const ground = getTerrainHeight(vx, vz, points, index)
+    return { x: vx, y: getTerrainMeshVertexHeight(vx, vz, points, index, ground), z: vz, clearance: 0 }
+  }
+  const interpolate = (a: CutVertex, b: CutVertex, c: CutVertex): number | null => {
+    const determinant = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+    if (Math.abs(determinant) < 1e-12) return null
+    const wa = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / determinant
+    const wb = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / determinant
+    const wc = 1 - wa - wb
+    return Math.min(wa, wb, wc) < -1e-8 ? null : wa * a.y + wb * b.y + wc * c.y
+  }
+  for (const triangle of getTerrainCellTriangles(grid, col, row, points, index)) {
+    const corners = triangle.map(vertex)
+    // 元の三角形の外側では切り抜き境界の再計算は不要。
+    if (interpolate(corners[0], corners[1], corners[2]) === null) continue
+    const polygon: CutVertex[] = []
+    for (let i = 0; i < 3; i++) {
+      const a = corners[i], b = corners[(i + 1) % 3]
+      if (a.clearance >= 0 && b.clearance >= 0) polygon.push(b)
+      else if (a.clearance >= 0) polygon.push(intersection(a, b))
+      else if (b.clearance >= 0) polygon.push(intersection(a, b), b)
+    }
+    for (let i = 1; i < polygon.length - 1; i++) {
+      const height = interpolate(polygon[0], polygon[i], polygon[i + 1])
+      if (height !== null) return height
+    }
+  }
+  return null
+}
+
+// 道路脇の路肩と切り抜き地形を含め、配置位置を描画面に合わせる。
 export const getTerrainPlacementHeight = (
   x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   ground: ReturnType<typeof getTerrainHeight>,
 ) => {
   const roadHalf = getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
-  // 道路脇は切り抜きと側溝を含む専用メッシュを使う。
-  if (ground.distanceToRoad <= roadHalf + WORLD_CONFIG.terrainRoadCutMargin + WORLD_CONFIG.terrainCellSize * 2) return ground.height
+  const shoulderOuter = roadHalf + WORLD_CONFIG.terrainRoadCutMargin
+  if (ground.distanceToRoad <= shoulderOuter + WORLD_CONFIG.terrainCellSize * 2) {
+    const shoulder = getTerrainShoulderSurfaceHeight(x, z, points, index)
+    const terrain = getClippedTerrainSurfaceHeight(x, z, points, index)
+    if (shoulder !== null && terrain !== null) return Math.max(shoulder, terrain)
+    return shoulder ?? terrain ?? ground.height
+  }
   return getTerrainGridSurfaceHeight(x, z, points, index, ground)
 }
 

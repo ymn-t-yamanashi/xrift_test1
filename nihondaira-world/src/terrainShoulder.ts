@@ -47,6 +47,20 @@ export const getShoulderSurfaceHeight = (point: RoadPoint, side: number, offset:
   if (offset <= edge) return innerHeight + (edgeHeight - innerHeight) * (offset - innerOffset) / (edge - innerOffset)
   const base = (at: number, outerBase: number) => edgeHeight
     + (outerBase - edgeHeight) * (at - edge) / (outerOffset - edge)
+  const channel = OBSERVED_DRAINAGE_CHANNEL
+  if (!hasHillsideBankAt(point.distanceMeters, side) && side === channel.side
+    && point.distanceMeters >= channel.fromDistanceMeters && point.distanceMeters < channel.toDistanceMeters) {
+    const profile = [
+      { offset: edge, height: edgeHeight },
+      ...getDrainageProfile(point.distanceMeters, edgeHeight, outerHeight),
+      { offset: outerOffset, height: outerHeight },
+    ]
+    for (let i = 1; i < profile.length; i += 1) {
+      const a = profile[i - 1], b = profile[i]
+      if (offset <= b.offset) return a.height + (b.height - a.height) * (offset - a.offset) / (b.offset - a.offset)
+    }
+    return outerHeight
+  }
   if (!hasHillsideBankAt(point.distanceMeters, side)) return base(offset, outerHeight)
   const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)
   const outerBase = outerHeight - outerRise

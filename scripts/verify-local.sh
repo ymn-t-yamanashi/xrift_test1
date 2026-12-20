@@ -208,7 +208,7 @@ if (nearestRoadsideCanopy <= outerGuardrailEdge) {
 }
 const observedFixtureChecks = [
   ["3.2km fixture", roadFixturesSource.includes("export const OBSERVED_CURVE_FIXTURE")],
-  ["observed open drainage channel", roadFixturesSource.includes("export const OBSERVED_DRAINAGE_CHANNEL") && roadFixturesSource.includes("widthMeters: 0.3") && roadFixturesSource.includes("depthMeters: 0.12") && worldSource.includes("appendTerrainShoulder(points, -1") && worldSource.includes("createDrainageGeometry(vertices, channelIndices, channelUvs)")],
+  ["observed open drainage channel", roadFixturesSource.includes("export const OBSERVED_DRAINAGE_CHANNEL") && roadFixturesSource.includes("widthMeters: 0.3") && roadFixturesSource.includes("depthMeters: 0.12") && worldSource.includes("appendTerrainShoulderSurface(points, routeSegmentIndex") && worldSource.includes("createDrainageGeometry(vertices, channelIndices, channelUvs)")],
   ["chevron positions", roadFixturesSource.includes("chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236]")],
   ["3.3km and 4.7km caution sign fixtures", roadFixturesSource.includes("export const OBSERVED_ROADSIDE_CAUTION_SIGNS") && roadFixturesSource.includes("distanceMeters: 4700") && roadFixturesSource.includes("export const OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP")],
   ["4.4km speed limit sign and 6.1km double-bend sign", roadFixturesSource.includes("export const OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS") && roadFixturesSource.includes("distanceMeters: 4400") && roadFixturesSource.includes("export const OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN") && roadFixturesSource.includes("distanceMeters: 6100")],
@@ -338,6 +338,7 @@ node "${repo_root}/scripts/verify-shizuoka-ground-profile.mjs"
 node "${repo_root}/scripts/verify-shizuoka-terrain.mjs"
 node "${repo_root}/scripts/verify-shizuoka-roadside-grid.mjs"
 node "${repo_root}/scripts/verify-terrain-refinement.mjs"
+node "${repo_root}/scripts/verify-terrain-placement.mjs"
 node "${repo_root}/scripts/verify-shizuoka-roadside.mjs"
 node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
