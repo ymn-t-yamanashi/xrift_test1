@@ -236,3 +236,9 @@ Google Street Viewの2026年5月画像で、静岡側の入口手前とトンネ
 [2026年5月のStreet View](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9780592,138.4474236&heading=1.47&pitch=8&fov=90)を複数方向から確認した。広い舗装部に細長い白い輪郭線と三角形の白線が見える。山頂方向の上方には「舞台芸術公園 / Performing Arts Park」と読める案内がある。暫定モデル距離1,187〜1,212mに白線3組、1,225mに片持ち式案内板を近似配置した。線の寸法・位置・案内板の支持構造と矢印は推定。ロゴ・画像は転用していない。
 
 [SPACの施設案内](https://spac.or.jp/facilities/shizuoka-performing-arts-park)で施設名を確認した。地図上に施設側道路と駐車場が見えるが、道路との接続形状・高さは未確定。待避所としては判定せず、分岐道路の形状は追加していない。
+
+### 旧歩道橋付近の再確認（2026-12-20）
+
+[旧歩道橋付近](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.967888,138.457044&heading=183&pitch=0&fov=80)の2026年5月画像で、低い壁を覆う植生を確認した。道路向きの画角では防護柵と狭い路肩が見え、明確な待避所は確認できない。壁や葉の範囲・寸法は実測していない。
+
+[静岡県の2026年案内](https://www.pref.shizuoka.jp/_res/projects/default_project/_page_/001/085/938/04_1028afochubusinrin.pdf)は遊木の森へ日本平パークウェイから入場できないと明記している。過去の歩道橋紹介記事に広い路肩の記述はあるが、現在の待避所や進入口の位置を確定できない。画像は保存・同梱していない。

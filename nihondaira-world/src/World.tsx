@@ -17,6 +17,7 @@ import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { partitionIndexedGeometry } from './spatialGeometry'
+import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
@@ -1761,7 +1762,10 @@ const createMossPatchGeometry = () => {
 
 const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const mossRef = useRef<InstancedMesh>(null)
+  const vineRef = useRef<InstancedMesh>(null)
   const mossGeometry = useMemo(createMossPatchGeometry, [])
+  const vineGeometry = useMemo(createWallVineGeometry, [])
+  const vineMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 1 }), [])
   const wallTexture = useMemo(createRetainingWallTexture, [])
   const mossMaterial = useMemo(
     () => new MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
@@ -1771,6 +1775,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     const instances: BoxInstance[] = []
     const collisionBoxes: Array<{ position: [number, number, number]; yaw: number; halfExtents: [number, number, number] }> = []
     const mossInstances: Array<{ position: [number, number, number]; rotation: Quaternion; scale: [number, number, number]; color: Color }> = []
+    const vineMatrices: Matrix4[] = []
     const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
     const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + OBSERVED_DRAINAGE_CHANNEL.widthMeters + 0.25
@@ -1850,6 +1855,22 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     // 旧歩道橋付近の低い壁にも、道路側へ疎らな苔を置く。
     for (const wall of OBSERVED_LOW_RETAINING_WALLS) {
       if (!('replacesGuardrail' in wall) || !wall.replacesGuardrail) continue
+      // 草木が壁の上端から部分的に垂れる。寸法と範囲は目視近似。
+      for (let cluster = 0; cluster < 6; cluster += 1) {
+        for (let plant = 0; plant < 4; plant += 1) {
+          const i = cluster * 4 + plant
+          const fraction = (cluster + 0.18 + plant * 0.12 + sample(i, 40) * 0.07) / 6
+          const distance = wall.fromDistanceMeters + fraction * (wall.toDistanceMeters - wall.fromDistanceMeters)
+          const frame = getRouteFrame(points, distance)
+          const offset = getRoadSurfaceWidthAtDistance(distance) / 2 + wall.centerOffsetFromRoadEdgeMeters - 0.24
+          const position = new Vector3(frame.point.x + frame.normal.x * offset * wall.side,
+            frame.point.y - 0.15 + wall.courseCount * wall.courseHeightMeters, frame.point.z + frame.normal.z * offset * wall.side)
+          const rotation = new Quaternion().setFromEuler(new Euler(0, frame.heading + wall.side * Math.PI / 2, 0))
+          vineMatrices.push(new Matrix4().compose(position, rotation, new Vector3(
+            0.75 + sample(i, 41) * 0.45, 0.70 + sample(i, 42) * 0.28, 1,
+          )))
+        }
+      }
       for (let i = 0; i < 72; i += 1) {
         const distanceMeters = wall.fromDistanceMeters + (i + sample(i, 30)) / 72 * (wall.toDistanceMeters - wall.fromDistanceMeters)
         const frame = getRouteFrame(points, distanceMeters)
@@ -1893,7 +1914,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       })
     }
 
-    return { instances, collisionBoxes, mossInstances }
+    return { instances, collisionBoxes, mossInstances, vineMatrices }
   }, [points])
 
   useLayoutEffect(() => {
@@ -1908,11 +1929,21 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     mesh.computeBoundingSphere()
   }, [wallData])
 
+  useLayoutEffect(() => {
+    const mesh = vineRef.current
+    if (!mesh) return
+    wallData.vineMatrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix))
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [wallData])
+
   useEffect(() => () => {
     mossGeometry.dispose()
+    vineGeometry.dispose()
+    vineMaterial.dispose()
     wallTexture.dispose()
     mossMaterial.dispose()
-  }, [mossGeometry, mossMaterial, wallTexture])
+  }, [mossGeometry, mossMaterial, vineGeometry, vineMaterial, wallTexture])
 
   return (
     <group>
@@ -1924,6 +1955,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
         map={wallTexture}
       />
       <instancedMesh ref={mossRef} args={[mossGeometry, mossMaterial, wallData.mossInstances.length]} />
+      <instancedMesh ref={vineRef} args={[vineGeometry, vineMaterial, wallData.vineMatrices.length]} receiveShadow />
       <RigidBody type="fixed" colliders={false}>
         {wallData.collisionBoxes.map((box, index) => (
           <CuboidCollider
