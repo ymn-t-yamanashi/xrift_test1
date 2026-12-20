@@ -360,3 +360,22 @@ export const createNeedleTexture = () => createTexture(256, 256, (context, width
     }
   }
 })
+
+export const createDrainageConcreteTexture = () => createTexture(128, 512, (context, width, height) => {
+  context.fillStyle = '#a5a49e'
+  context.fillRect(0, 0, width, height)
+  for (let index = 0; index < 12000; index += 1) {
+    const shade = 112 + Math.floor(sample(index + 1301) * 85)
+    context.fillStyle = `rgba(${shade}, ${shade}, ${shade - 3}, ${0.08 + sample(index + 1311) * 0.18})`
+    const x = sample(index + 1321) * width
+    const y = sample(index + 1331) * height
+    const size = 0.5 + sample(index + 1341) * 1.5
+    context.fillRect(x, y, size, size)
+  }
+  // 2mごとの目地を弱い陰影で表す。目地間隔は視覚近似。
+  context.fillStyle = 'rgba(70, 68, 63, 0.30)'
+  context.fillRect(0, 0, width, 2)
+  context.fillRect(0, height - 2, width, 2)
+  context.fillStyle = 'rgba(218, 216, 205, 0.16)'
+  context.fillRect(0, 2, width, 1)
+})

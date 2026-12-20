@@ -47,11 +47,11 @@ assert(roadWidthProfile.length === 2 && roadWidthProfile[0].width === 6
 assert(worldSource.includes('const appendTerrainTriangle')
   && worldSource.includes('roadDistances[current] >= roadCutDistances[current]')
   && worldSource.includes('getClippedEdgeVertex(current, next)'), '地形が道路回廊でクリップされていません')
-assert(worldSource.includes('const appendRoadShoulder')
-  && worldSource.includes('appendRoadShoulder(1)')
-  && worldSource.includes('appendRoadShoulder(-1)')
-  && worldSource.includes('getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15')
-  && worldSource.includes('const outerOffset = roadCutDistance'), '道路脇の地形ショルダーがありません')
+const shoulderSource = fs.readFileSync(new URL('../nihondaira-world/src/terrainShoulder.ts', import.meta.url), 'utf8')
+assert(worldSource.includes('appendTerrainShoulder(points, 1')
+  && worldSource.includes('appendTerrainShoulder(points, -1')
+  && shoulderSource.includes('const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin')
+  && shoulderSource.includes('const innerOffset = edge - 0.15'), '道路脇の地形ショルダーがありません')
 
 const bounds = {
   minX: Math.min(...points.map((point) => point.x)),

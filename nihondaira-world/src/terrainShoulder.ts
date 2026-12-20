@@ -1,0 +1,131 @@
+import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
+import { getRouteNormal } from './roadGeometry'
+import { OBSERVED_DRAINAGE_CHANNEL } from './roadFixtures'
+import type { RoadPoint } from './route'
+
+export const DRAINAGE_END_TAPER_METERS = 1
+
+// 路肩斜面と同じ高さから開渠の底を掘り下げ、両端は斜面へ接続する。
+export const getDrainageProfile = (distance: number, innerHeight: number, outerHeight: number) => {
+  const channel = OBSERVED_DRAINAGE_CHANNEL
+  const edge = getRoadSurfaceWidthAtDistance(distance) / 2
+  const innerOffset = edge - 0.15
+  const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
+  const channelInner = edge + 0.02
+  const channelOuter = channelInner + channel.widthMeters
+  const taper = Math.max(0, Math.min(1,
+    (distance - channel.fromDistanceMeters) / DRAINAGE_END_TAPER_METERS,
+    (channel.toDistanceMeters - distance) / DRAINAGE_END_TAPER_METERS,
+  ))
+  const surfaceHeight = (offset: number) => innerHeight
+    + (outerHeight - innerHeight) * (offset - innerOffset) / (outerOffset - innerOffset)
+  const bevel = Math.min(0.04, channel.widthMeters / 4)
+  return [
+    { offset: channelInner, height: surfaceHeight(channelInner) },
+    { offset: channelInner + bevel, height: surfaceHeight(channelInner + bevel) - channel.depthMeters * taper },
+    { offset: channelOuter - bevel, height: surfaceHeight(channelOuter - bevel) - channel.depthMeters * taper },
+    { offset: channelOuter, height: surfaceHeight(channelOuter) },
+  ]
+}
+
+export const appendTerrainShoulder = (
+  points: readonly RoadPoint[],
+  side: number,
+  getOuterHeight: (x: number, z: number) => number,
+  vertices: number[],
+  terrainIndices: number[],
+  channelIndices: number[],
+  channelUvs: Map<number, [number, number]>,
+) => {
+  const firstIndex = vertices.length / 3
+  const outerHeights: number[] = []
+  points.forEach((point, index) => {
+    const normal = getRouteNormal(points, index)
+    const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
+    const innerOffset = edge - 0.15
+    const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
+    const outerX = point.x + normal.x * outerOffset * side
+    const outerZ = point.z + normal.z * outerOffset * side
+    const outerHeight = getOuterHeight(outerX, outerZ) + 0.01
+    outerHeights.push(outerHeight)
+    vertices.push(
+      point.x + normal.x * innerOffset * side, point.y - 0.01, point.z + normal.z * innerOffset * side,
+      outerX, outerHeight, outerZ,
+    )
+  })
+
+  const channelRows = new Map<number, number>()
+  const getChannelRow = (index: number) => {
+    const cached = channelRows.get(index)
+    if (cached !== undefined) return cached
+    const point = points[index]
+    const normal = getRouteNormal(points, index)
+    const row = vertices.length / 3
+    const profile = getDrainageProfile(point.distanceMeters, point.y - 0.01, outerHeights[index])
+    profile.forEach((entry, profileIndex) => {
+      vertices.push(point.x + normal.x * entry.offset * side, entry.height, point.z + normal.z * entry.offset * side)
+      channelUvs.set(row + profileIndex, [
+        (entry.offset - profile[0].offset) / OBSERVED_DRAINAGE_CHANNEL.widthMeters,
+        (point.distanceMeters - OBSERVED_DRAINAGE_CHANNEL.fromDistanceMeters) / 2,
+      ])
+    })
+    channelRows.set(index, row)
+    return row
+  }
+
+  const appendStrip = (target: number[], inner: number, outer: number, nextInner: number, nextOuter: number) => {
+    if (side > 0) target.push(inner, outer, nextInner, outer, nextOuter, nextInner)
+    else target.push(inner, nextInner, outer, outer, nextInner, nextOuter)
+  }
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const inner = firstIndex + index * 2
+    const outer = inner + 1
+    const nextInner = inner + 2
+    const nextOuter = inner + 3
+    const midpoint = (points[index].distanceMeters + points[index + 1].distanceMeters) / 2
+    const channel = OBSERVED_DRAINAGE_CHANNEL
+    if (side !== channel.side || midpoint < channel.fromDistanceMeters || midpoint >= channel.toDistanceMeters) {
+      appendStrip(terrainIndices, inner, outer, nextInner, nextOuter)
+      continue
+    }
+    const row = getChannelRow(index)
+    const nextRow = getChannelRow(index + 1)
+    appendStrip(terrainIndices, inner, row, nextInner, nextRow)
+    for (let edge = 0; edge < 3; edge += 1) {
+      appendStrip(channelIndices, row + edge, row + edge + 1, nextRow + edge, nextRow + edge + 1)
+    }
+    appendStrip(terrainIndices, row + 3, outer, nextRow + 3, nextOuter)
+  }
+}
+
+// 側溝だけを小さなUV付きメッシュへ詰め直し、地形と同じ位置のまま描画する。
+export const createDrainageGeometry = (
+  vertices: number[],
+  indices: number[],
+  uvs: ReadonlyMap<number, [number, number]>,
+) => {
+  const positions: number[] = []
+  const textureCoordinates: number[] = []
+  const remappedIndices: number[] = []
+  const remap = new Map<number, number>()
+  for (const index of indices) {
+    let target = remap.get(index)
+    if (target === undefined) {
+      const uv = uvs.get(index)
+      if (!uv) throw new Error('側溝のUVがありません')
+      target = positions.length / 3
+      remap.set(index, target)
+      positions.push(...vertices.slice(index * 3, index * 3 + 3))
+      textureCoordinates.push(...uv)
+    }
+    remappedIndices.push(target)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(textureCoordinates, 2))
+  geometry.setIndex(remappedIndices)
+  geometry.computeVertexNormals()
+  return geometry
+}

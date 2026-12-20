@@ -10,6 +10,7 @@ import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
+import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
@@ -17,7 +18,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
-import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBarkTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -450,38 +451,12 @@ const createTerrainGeometry = (
     }
   }
 
-  const appendRoadShoulder = (side: number) => {
-    const firstIndex = vertices.length / 3
-    points.forEach((point, index) => {
-      const normal = getRouteNormal(points, index)
-      const roadCutDistance = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
-      const innerOffset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15
-      const outerOffset = roadCutDistance
-      const innerX = point.x + normal.x * innerOffset * side
-      const innerZ = point.z + normal.z * innerOffset * side
-      const outerX = point.x + normal.x * outerOffset * side
-      const outerZ = point.z + normal.z * outerOffset * side
-      const outerTerrain = getTerrainHeight(outerX, outerZ, points, routeSegmentIndex)
-
-      vertices.push(innerX, point.y - 0.01, innerZ, outerX, outerTerrain.height + 0.01, outerZ)
-    })
-
-    for (let index = 0; index < points.length - 1; index += 1) {
-      const currentInner = firstIndex + index * 2
-      const currentOuter = currentInner + 1
-      const nextInner = currentInner + 2
-      const nextOuter = currentInner + 3
-
-      if (side > 0) {
-        indices.push(currentInner, currentOuter, nextInner, currentOuter, nextOuter, nextInner)
-      } else {
-        indices.push(currentInner, nextInner, currentOuter, currentOuter, nextInner, nextOuter)
-      }
-    }
-  }
-
-  appendRoadShoulder(1)
-  appendRoadShoulder(-1)
+  const channelIndices: number[] = []
+  const channelUvs = new Map<number, [number, number]>()
+  const getOuterHeight = (x: number, z: number) => getTerrainHeight(x, z, points, routeSegmentIndex).height
+  appendTerrainShoulder(points, 1, getOuterHeight, vertices, indices, channelIndices, channelUvs)
+  appendTerrainShoulder(points, -1, getOuterHeight, vertices, indices, channelIndices, channelUvs)
+  const drainageGeometry = createDrainageGeometry(vertices, channelIndices, channelUvs)
 
   const geometry = new BufferGeometry()
   const uvs: number[] = []
@@ -492,7 +467,7 @@ const createTerrainGeometry = (
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  return geometry
+  return { terrain: geometry, drainage: drainageGeometry }
 }
 
 const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
@@ -1903,71 +1878,6 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const createObservedDrainageChannelGeometry = (points: readonly RoadPoint[]) => {
-  const { fromDistanceMeters, toDistanceMeters, side, widthMeters, depthMeters } = OBSERVED_DRAINAGE_CHANNEL
-  const distances = Array.from(
-    { length: Math.ceil(toDistanceMeters - fromDistanceMeters) + 1 },
-    (_, index) => Math.min(toDistanceMeters, fromDistanceMeters + index),
-  )
-  const vertices: number[] = []
-  const indices: number[] = []
-
-  distances.forEach((distanceMeters) => {
-    const frame = getRouteFrame(points, distanceMeters)
-    const roadEdge = getRoadSurfaceWidthAtDistance(distanceMeters) / 2
-    const innerOffset = roadEdge + 0.02
-    const outerOffset = innerOffset + widthMeters
-    const topHeight = frame.point.y + 0.012
-    const bottomHeight = topHeight - depthMeters
-    const crossSection: Array<[number, number]> = [
-      [innerOffset, topHeight],
-      [innerOffset, bottomHeight],
-      [outerOffset, bottomHeight],
-      [outerOffset, topHeight],
-    ]
-    crossSection.forEach(([lateralOffset, height]) => {
-      vertices.push(
-        frame.point.x + frame.normal.x * lateralOffset * side,
-        height,
-        frame.point.z + frame.normal.z * lateralOffset * side,
-      )
-    })
-  })
-
-  for (let stationIndex = 0; stationIndex < distances.length - 1; stationIndex += 1) {
-    const currentSection = stationIndex * 4
-    const nextSection = currentSection + 4
-    for (let edgeIndex = 0; edgeIndex < 3; edgeIndex += 1) {
-      const currentInner = currentSection + edgeIndex
-      const currentOuter = currentInner + 1
-      const nextInner = nextSection + edgeIndex
-      const nextOuter = nextInner + 1
-      indices.push(currentInner, nextInner, currentOuter, currentOuter, nextInner, nextOuter)
-    }
-  }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-const ObservedDrainageChannel = ({ points }: { points: readonly RoadPoint[] }) => {
-  const geometry = useMemo(() => createObservedDrainageChannelGeometry(points), [points])
-  const material = useMemo(() => new MeshStandardMaterial({ color: '#a5a49e', roughness: 0.96, side: DoubleSide }), [])
-  useEffect(() => () => {
-    geometry.dispose()
-    material.dispose()
-  }, [geometry, material])
-
-  return (
-    <RigidBody type="fixed" colliders="trimesh" friction={0.85} restitution={0}>
-      <mesh geometry={geometry} material={material} receiveShadow castShadow />
-    </RigidBody>
-  )
-}
-
 const UtilityWire = ({
   from,
   to,
@@ -2088,7 +1998,6 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <ObservedJunctionLandscapedIsland points={points} />
       <ObservedJunctionPedestrianDetails points={points} />
       <Guardrails points={points} />
-      <ObservedDrainageChannel points={points} />
       <RetainingWall points={points} />
       <RoadsideMarkers points={points} />
     </>
@@ -2561,7 +2470,7 @@ const Terrain = () => {
       centerZ: (minZ + maxZ) / 2,
     }
   }, [])
-  const geometry = useMemo(
+  const geometries = useMemo(
     () => createTerrainGeometry(
       terrainBounds.width,
       terrainBounds.depth,
@@ -2572,15 +2481,21 @@ const Terrain = () => {
     [terrainBounds],
   )
   const terrainTexture = useMemo(createTerrainTexture, [])
+  const drainageTexture = useMemo(createDrainageConcreteTexture, [])
   useEffect(() => () => {
-    geometry.dispose()
+    geometries.terrain.dispose()
+    geometries.drainage.dispose()
     terrainTexture.dispose()
-  }, [geometry, terrainTexture])
+    drainageTexture.dispose()
+  }, [geometries, terrainTexture, drainageTexture])
 
   return (
     <RigidBody type="fixed" colliders="trimesh" restitution={0} friction={1}>
-      <mesh geometry={geometry} receiveShadow>
+      <mesh geometry={geometries.terrain} receiveShadow>
         <meshStandardMaterial map={terrainTexture} roughness={1} />
+      </mesh>
+      <mesh geometry={geometries.drainage} receiveShadow>
+        <meshStandardMaterial map={drainageTexture} roughness={0.96} />
       </mesh>
     </RigidBody>
   )
