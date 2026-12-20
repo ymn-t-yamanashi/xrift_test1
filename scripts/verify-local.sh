@@ -26,6 +26,8 @@ node "${repo_root}/scripts/verify-historic-bridge.mjs"
 node "${repo_root}/scripts/verify-museum-sign.mjs"
 node "${repo_root}/scripts/verify-weathered-guardrail.mjs"
 node "${repo_root}/scripts/verify-rail-delineators.mjs"
+node "${repo_root}/scripts/verify-theatron-junction.mjs"
+node "${repo_root}/scripts/verify-performing-arts-sign.mjs"
 npx --yes @xrift/cli@0.27.0 check
 
 node --input-type=module -e '

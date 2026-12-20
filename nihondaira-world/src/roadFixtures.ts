@@ -569,3 +569,14 @@ export const OBSERVED_RAIL_DELINEATORS = {
   reflectorHeightMeters: 0.89,
   reflectorRadiusMeters: 0.065,
 } as const
+
+// 1.2km付近で山頂方向の上方に見える舞台芸術公園の案内。寸法・駅程は目視推定。
+export const OBSERVED_PERFORMING_ARTS_PARK_SIGN = {
+  distanceMeters: 1225,
+  side: -1,
+  poleOffsetMeters: 5.4,
+  boardOffsetMeters: 1.2,
+  boardWidthMeters: 3.1,
+  boardHeightMeters: 0.82,
+  boardCenterHeightMeters: 5.25,
+} as const

@@ -34,3 +34,30 @@ export const makeTheatreMuseumSignTexture = () => {
   return texture
 }
 
+
+// 実在ロゴや画像を使わず、案内の文字と矢印を描く。
+export const makePerformingArtsParkSignTexture = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 768
+  canvas.height = 204
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.fillStyle = '#edf0e6'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#315e81'
+  context.lineWidth = 9
+  context.strokeRect(5, 5, 758, 194)
+  context.fillStyle = '#315e81'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.font = 'bold 83px sans-serif'
+  context.fillText('舞台芸術公園', 340, 70, 625)
+  context.font = 'bold 39px sans-serif'
+  context.fillText('Performing Arts Park', 340, 151, 625)
+  context.font = 'bold 72px sans-serif'
+  context.fillText('←', 699, 101, 95)
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}

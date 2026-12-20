@@ -13,6 +13,7 @@ import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
+import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { createRoadsideThicket, createThicketGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
@@ -20,10 +21,10 @@ import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createTreeW
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
-import { OBSERVED_RAIL_DELINEATORS } from './roadFixtures'
+import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
 import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
-import { makeTheatreMuseumSignTexture } from './museumSignTexture'
+import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createBarkTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
@@ -681,6 +682,44 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
           ))}
         </group>
       ))}
+    </group>
+  )
+}
+
+const ObservedPerformingArtsParkSign = ({ points }: { points: readonly RoadPoint[] }) => {
+  const sign = OBSERVED_PERFORMING_ARTS_PARK_SIGN
+  const placement = useMemo(() => {
+    const frame = getRouteFrame(points, sign.distanceMeters)
+    const x = frame.point.x + frame.normal.x * sign.poleOffsetMeters * sign.side
+    const z = frame.point.z + frame.normal.z * sign.poleOffsetMeters * sign.side
+    const ground = getTerrainHeight(x, z, points, createRouteSegmentIndex(points)).height
+    return { position: [frame.point.x, frame.point.y, frame.point.z] as [number, number, number],
+      heading: frame.heading, groundOffset: ground - frame.point.y }
+  }, [points, sign])
+  const texture = useMemo(makePerformingArtsParkSignTexture, [])
+  useEffect(() => () => texture?.dispose(), [texture])
+  // 進行方向左側の柱をローカルXの正方向へ置く。
+  const poleX = -sign.side * sign.poleOffsetMeters
+  const boardX = -sign.side * sign.boardOffsetMeters
+  const poleTop = sign.boardCenterHeightMeters + sign.boardHeightMeters / 2 + 0.16
+  return (
+    <group position={placement.position} rotation={[0, placement.heading, 0]}>
+      <mesh position={[poleX, (placement.groundOffset + poleTop) / 2, 0]} castShadow>
+        <cylinderGeometry args={[0.085, 0.11, poleTop - placement.groundOffset + 0.3, 10]} />
+        <meshStandardMaterial color="#92998f" metalness={0.45} roughness={0.65} />
+      </mesh>
+      <mesh position={[(poleX + boardX) / 2, poleTop - 0.08, 0.06]} castShadow>
+        <boxGeometry args={[Math.abs(poleX - boardX) + 0.18, 0.13, 0.13]} />
+        <meshStandardMaterial color="#92998f" metalness={0.45} roughness={0.65} />
+      </mesh>
+      <mesh position={[boardX, sign.boardCenterHeightMeters, 0]} castShadow>
+        <boxGeometry args={[sign.boardWidthMeters, sign.boardHeightMeters, 0.08]} />
+        <meshStandardMaterial color="#a8b0a5" metalness={0.25} roughness={0.75} />
+      </mesh>
+      {texture && <mesh position={[boardX, sign.boardCenterHeightMeters, -0.045]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[sign.boardWidthMeters, sign.boardHeightMeters]} />
+        <meshBasicMaterial map={texture} side={FrontSide} toneMapped={false} />
+      </mesh>}
     </group>
   )
 }
@@ -1415,6 +1454,16 @@ const ObservedPavementDirectionArrows = ({ points }: { points: readonly RoadPoin
   )
 }
 
+const ObservedTheatronJunctionOutlines = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createTheatronJunctionOutlineGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial color="#eeeae2" transparent opacity={0.9} depthWrite={false} toneMapped={false} side={DoubleSide} />
+    </mesh>
+  )
+}
+
 const createObservedJunctionChannelizingGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const indices: number[] = []
@@ -2032,6 +2081,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <ObservedPavementChevrons points={points} />
       <ObservedParkwayCrosswalk points={points} />
       <ObservedPavementDirectionArrows points={points} />
+      <ObservedTheatronJunctionOutlines points={points} />
       <ObservedJunctionChannelizing points={points} />
       <ObservedJunctionLandscapedIsland points={points} />
       <ObservedJunctionPedestrianDetails points={points} />
@@ -2916,6 +2966,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
         {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
         <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
+        <ObservedPerformingArtsParkSign points={ROAD_RENDER_POINTS} />
         <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
         <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
