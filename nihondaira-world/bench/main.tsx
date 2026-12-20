@@ -12,6 +12,7 @@ import { getTerrainHeight } from '../src/terrainHeight'
 import { getTerrainPlacementHeight } from '../src/terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from '../src/constants'
 import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
+import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
@@ -23,6 +24,7 @@ const stations = orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.73
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
+const fujiPreview = new URLSearchParams(location.search).get('preview-fuji') === '1'
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking') === '1'
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
@@ -101,6 +103,12 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = frame.x - Math.cos(frame.heading) * 20, z = frame.z + Math.sin(frame.heading) * 20
       target.set(x, frame.y + 2, z)
+    } else if (fujiPreview) {
+      const frame = getRoadRenderPointAtDistance(3400)
+      // 周囲の樹木に隠れる山体の形状も確認できるよう、検証視点を上げる。
+      position.set(frame.x, frame.y + 250, frame.z)
+      const projection = getFujiProjection(position.x, position.y, position.z)
+      target.set(projection.x, projection.y + (3000 - FUJI_HEIGHT_DATUM) * projection.scale, projection.z)
     } else if (horizonPreview) {
       const frame = getRoadRenderPointAtDistance(3400)
       position.set(frame.x, frame.y + 180, frame.z)
@@ -271,7 +279,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || roadsidePreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || roadsidePreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

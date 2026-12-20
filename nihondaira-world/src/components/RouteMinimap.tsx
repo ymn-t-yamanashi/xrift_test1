@@ -385,6 +385,12 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             （加工）
           </span>
           <span>
+            富士山標高 · <a href="https://tiles.gsj.jp/tiles/elev2/index.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県・山梨県／林野庁・産総研</a>
+            {' · '}<a href="https://creativecommons.org/licenses/by/" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY</a>（静岡県は4.0、加工）
+          </span>
+          <span>
             <a href="https://www.mlit.go.jp/road/census/r3/" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 全国道路・街路交通情勢調査（2021年）</a>
             （代表幅員・速度を加工）

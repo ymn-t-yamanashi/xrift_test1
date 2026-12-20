@@ -1,4 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
+import { FUJI_GRID_AXIS, FUJI_GRID_HEIGHTS } from './fujiElevationData'
 
 // 国土地理院「日本の主な山岳」の剣ヶ峯。座標は道路と同じ東・南向きの軸へ変換する。
 export const FUJI_SUMMIT = { latitude: 35 + 21 / 60 + 39 / 3600, longitude: 138 + 43 / 60 + 39 / 3600, altitude: 3776 }
@@ -8,6 +9,7 @@ export const FUJI_POSITION = {
   z: (originLatitude - FUJI_SUMMIT.latitude) * 111320,
 }
 export const FUJI_VIEW_DISTANCE = 2600
+export const FUJI_HEIGHT_DATUM = 73.09
 const EARTH_RADIUS = 6371000
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value))
@@ -28,38 +30,42 @@ export const getFujiProjection = (cameraX: number, cameraY: number, cameraZ: num
   }
 }
 
-// 山肌と雪の境界は手続き生成した近似。地形データや写真は使わない。
+// 公開標高で山体を形成する。雪線と大気による色の変化は推定する。
 export const createFujiGeometry = () => {
   const positions: number[] = [], colors: number[] = [], indices: number[] = []
-  const sectors = 112, radius = 16000, crater = 0.022
-  const rings = [...Array.from({ length: 65 }, (_, i) => i / 64), crater, 1.08, 1.18].sort((a, b) => a - b)
-  const rock = new Color('#697e90'), lower = new Color('#91a5b2')
-  const snow = new Color('#dce5e8'), haze = new Color('#b7c9d3')
-  for (const r of rings) {
-    for (let sector = 0; sector <= sectors; sector += 1) {
-      const angle = sector / sectors * Math.PI * 2
-      const ridge = Math.sin(angle * 19 + Math.sin(angle * 7) * 0.8 + r * 3)
-      const fine = Math.sin(angle * 37 - r * 8) * 0.35
-      const radial = 1 + Math.sin(angle * 3 + 0.7) * 0.055 + Math.cos(angle * 5) * 0.025
-      const h = r < crater
-        ? 3500 + (FUJI_SUMMIT.altitude - 3500) * smooth(r / crater)
-        : FUJI_SUMMIT.altitude * Math.pow(Math.max(0, 1 - (r - crater) / (1 - crater)), 1.62)
-      const erosion = (ridge + fine) * 80 * Math.sin(Math.PI * r) * smooth((r - crater) / 0.07)
-      // 山麓の外縁を地平線の下へ延ばし、空中に平らな端が見えるのを防ぐ。
-      const height = r > 1 ? -(r - 1) * 18000 : Math.max(0, h + erosion)
-      positions.push(Math.cos(angle) * radius * r * radial, height, Math.sin(angle) * radius * r * radial)
-      const snowLine = 2850 + Math.sin(angle * 9 + 1) * 150 + ridge * 85
-      const snowAmount = smooth((height - snowLine) / 130)
+  const axis = FUJI_GRID_AXIS, size = axis.length, missing = -32768
+  const rock = new Color('#597186'), lower = new Color('#8199a9')
+  const snow = new Color('#e6edef'), haze = new Color('#b7c9d3')
+  const heightAt = (i: number, j: number, fallback: number) => {
+    if (i < 0 || j < 0 || i >= size || j >= size) return fallback
+    const value = FUJI_GRID_HEIGHTS[j * size + i]
+    return value === missing ? fallback : value / 2
+  }
+  for (let j = 0; j < size; j += 1) {
+    for (let i = 0; i < size; i += 1) {
+      const x = axis[i], z = axis[j], radius = Math.hypot(x, z)
+      const height = heightAt(i, j, 0)
+      const fade = smooth((radius - 10500) / 2500)
+      // 外縁を地平線の下へ沈める。
+      positions.push(x, (height - FUJI_HEIGHT_DATUM) * (1 - fade) - 2400 * fade, z)
+      const left = Math.max(0, i - 1), right = Math.min(size - 1, i + 1)
+      const north = Math.max(0, j - 1), south = Math.min(size - 1, j + 1)
+      const dx = (heightAt(right, j, height) - heightAt(left, j, height)) / (axis[right] - axis[left])
+      const dz = (heightAt(i, south, height) - heightAt(i, north, height)) / (axis[south] - axis[north])
+      const light = Math.max(0, (-dx * 30 + 45 - dz * 20) / (Math.hypot(dx, 1, dz) * Math.hypot(30, 45, 20)))
+      const snowLine = 2850 + Math.sin(x / 270 + z / 410) * 120 + Math.min(1, Math.hypot(dx, dz)) * 100
       const color = lower.clone().lerp(rock, smooth(height / 2200))
-        .lerp(snow, snowAmount)
-        .multiplyScalar(0.95 + 0.045 * Math.cos(angle - 0.6) + 0.035 * ridge)
-        .lerp(haze, 0.30 + 0.22 * (1 - smooth(height / 2500)))
+        .lerp(snow, smooth((height - snowLine) / 130))
+        .multiplyScalar(0.60 + light * 0.56)
+        .lerp(haze, 0.24 + 0.20 * (1 - smooth(height / 2500)))
       colors.push(color.r, color.g, color.b)
     }
   }
-  for (let ring = 0; ring < rings.length - 1; ring += 1) for (let sector = 0; sector < sectors; sector += 1) {
-    const a = ring * (sectors + 1) + sector, b = a + sectors + 1
-    indices.push(a, a + 1, b, b, a + 1, b + 1)
+  for (let j = 0; j < size - 1; j += 1) for (let i = 0; i < size - 1; i += 1) {
+    const a = j * size + i, b = a + 1, c = a + size, d = c + 1
+    if (Math.hypot((axis[i] + axis[i + 1]) / 2, (axis[j] + axis[j + 1]) / 2) > 13000) continue
+    if ([a, b, c, d].some(index => FUJI_GRID_HEIGHTS[index] === missing)) continue
+    indices.push(a, c, b, b, c, d)
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
