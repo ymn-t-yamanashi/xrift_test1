@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readRoadWidthProfile } from './read-road-width-profile.mjs'
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sourceDirectory = join(repositoryRoot, 'nihondaira-world', 'src')
@@ -24,9 +25,8 @@ const stripeWidthMeters = readNumber('stripeWidthMeters')
 const stripeGapMeters = stripeCenterSpacingMeters - stripeWidthMeters
 const totalMarkingWidthMeters = stripeWidthMeters * stripeCount + stripeGapMeters * (stripeCount - 1)
 
-const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? ''
-const widthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
-  .map(([, fromDistanceMeters, widthMeters]) => ({ fromDistanceMeters: Number(fromDistanceMeters), widthMeters: Number(widthMeters) }))
+const widthProfile = readRoadWidthProfile(constantsSource).map(({ distance, width }) =>
+  ({ fromDistanceMeters: distance, widthMeters: width }))
 const roadWidthAtDistance = (distance) => widthProfile.reduce(
   (width, segment) => distance < segment.fromDistanceMeters ? width : segment.widthMeters,
   widthProfile[0]?.widthMeters ?? Number.NaN,

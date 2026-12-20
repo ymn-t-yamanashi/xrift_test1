@@ -324,6 +324,11 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             （加工）
           </span>
           <span>
+            <a href="https://www.mlit.go.jp/road/census/r3/" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 全国道路・街路交通情勢調査（2021年）</a>
+            （代表幅員・速度を加工）
+          </span>
+          <span>
             <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-2021.html" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 国土数値情報 土地利用細分メッシュ（2021年）</a>
             {' · '}

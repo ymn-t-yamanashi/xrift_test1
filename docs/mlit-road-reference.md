@@ -1,5 +1,7 @@
 # 国土交通省の道路データとの照合
 
+池田日本平線の交通センサス抽出と静岡県道路台帳の調査結果は[道路の公的データ調査](government-road-data.md)に記載する。
+
 ## 出典
 
 - 国土交通省 [国土数値情報 道路データ（N13、2024年度）](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N13-2024.html)。使用条件は[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。2026年12月20日取得。

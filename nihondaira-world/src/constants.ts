@@ -1,3 +1,5 @@
+import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
+
 export const WORLD_CONFIG = {
   terrainMargin: 120,
   terrainCellSize: 5,
@@ -13,8 +15,8 @@ export const WORLD_CONFIG = {
  * 境界前後は推定移行区間で滑らかにつなぎ、終点側約466mも同幅で暫定延長する。
  */
 export const ROAD_WIDTH_PROFILE = [
-  { fromDistanceMeters: 0, widthMeters: 6 },
-  { fromDistanceMeters: 5719.113, widthMeters: 7 },
+  { fromDistanceMeters: 0, widthMeters: ROAD_CENSUS_SECTIONS[0].carriagewayWidthMeters },
+  { fromDistanceMeters: 5719.113, widthMeters: ROAD_CENSUS_SECTIONS[1].carriagewayWidthMeters },
 ] as const
 
 export const ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS = 20

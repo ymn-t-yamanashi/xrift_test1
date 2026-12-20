@@ -22,6 +22,7 @@ npm run typecheck
 npm run build
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
+node "${repo_root}/scripts/verify-roadside-parking.mjs"
 node "${repo_root}/scripts/verify-historic-bridge.mjs"
 node "${repo_root}/scripts/verify-museum-sign.mjs"
 node "${repo_root}/scripts/verify-weathered-guardrail.mjs"
@@ -36,6 +37,7 @@ npx --yes @xrift/cli@0.27.0 check
 
 node --input-type=module -e '
 import fs from "node:fs";
+import { readRoadWidthProfile } from "../scripts/read-road-width-profile.mjs";
 const routeSource = fs.readFileSync("src/route.ts", "utf8");
 const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
@@ -52,9 +54,7 @@ const startCoordinateMatch = routeSource.match(/export const COURSE_START_COORDI
 const courseStartCoordinate = { latitude: Number(startCoordinateMatch?.[1]), longitude: Number(startCoordinateMatch?.[2]) };
 const forestSpacing = Number(constantsSource.match(/forestSpacingMeters: ([\d.]+)/)?.[1]);
 const shrubSpacing = Number(constantsSource.match(/shrubSpacingMeters: ([\d.]+)/)?.[1]);
-const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? "";
-const widthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
-  .map((match) => ({ distance: Number(match[1]), width: Number(match[2]) }));
+const widthProfile = readRoadWidthProfile(constantsSource);
 const shoulderWidthPerSide = Number(constantsSource.match(/export const ROAD_SHOULDER_WIDTH_PER_SIDE_METERS = ([\d.]+)/)?.[1]);
 const worldConfig = JSON.parse(fs.readFileSync("xrift.json", "utf8"));
 const tunnelBlock = routeSource.match(/export const TUNNEL = \{([\s\S]*?)\} as const/)?.[1] ?? "";

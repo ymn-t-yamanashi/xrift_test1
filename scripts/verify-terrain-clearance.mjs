@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { readRoadWidthProfile } from './read-road-width-profile.mjs'
 
 const routeSource = fs.readFileSync(new URL('../nihondaira-world/src/route.ts', import.meta.url), 'utf8')
 const constantsSource = fs.readFileSync(new URL('../nihondaira-world/src/constants.ts', import.meta.url), 'utf8')
@@ -8,9 +9,7 @@ const rawPoints = [...centerlineBlock.matchAll(/\{ distanceMeters: ([\d.]+), x: 
   .map((match) => ({ distance: Number(match[1]), x: Number(match[2]), y: Number(match[3]), z: Number(match[4]) }))
 const cellSize = Number(constantsSource.match(/terrainCellSize: ([\d.]+)/)?.[1])
 const cutMargin = Number(constantsSource.match(/terrainRoadCutMargin: ([\d.]+)/)?.[1])
-const widthProfileBlock = constantsSource.match(/export const ROAD_WIDTH_PROFILE = \[([\s\S]*?)\] as const/)?.[1] ?? ''
-const roadWidthProfile = [...widthProfileBlock.matchAll(/\{ fromDistanceMeters: ([\d.]+), widthMeters: ([\d.]+) \}/g)]
-  .map((match) => ({ from: Number(match[1]), width: Number(match[2]) }))
+const roadWidthProfile = readRoadWidthProfile(constantsSource).map(({ distance, width }) => ({ from: distance, width }))
 const roadWidthAtDistance = (distance) => roadWidthProfile.reduce(
   (width, segment) => distance >= segment.from ? segment.width : width,
   roadWidthProfile[0]?.width ?? Number.NaN,

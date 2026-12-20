@@ -41,6 +41,14 @@ export const getTerrainPlacementHeight = (
   const roadHalf = getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
   // 道路脇は切り抜きと側溝を含む専用メッシュを使う。
   if (ground.distanceToRoad <= roadHalf + WORLD_CONFIG.terrainRoadCutMargin + WORLD_CONFIG.terrainCellSize * 2) return ground.height
+  return getTerrainGridSurfaceHeight(x, z, points, index, ground)
+}
+
+// 地形格子の三角形上の高さを補間する。
+export const getTerrainGridSurfaceHeight = (
+  x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  ground: ReturnType<typeof getTerrainHeight>,
+) => {
   const grid = getTerrainPlacementGrid(points)
   const gx = (x - grid.minX) / grid.stepX, gz = (z - grid.minZ) / grid.stepZ
   const ix = Math.floor(gx), iz = Math.floor(gz)

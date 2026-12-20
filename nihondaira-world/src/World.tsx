@@ -33,6 +33,7 @@ import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, c
 import { getVegetationKind } from './vegetationMap'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
+import { createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
@@ -2227,6 +2228,18 @@ const SummitParking = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const RoadsideParking = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createRoadsideParkingGeometry(points, createRouteSegmentIndex(points)), [points])
+  const texture = useMemo(createRoadTexture, [])
+  const material = useMemo(() => new MeshStandardMaterial({ map: texture, roughness: 0.98 }), [texture])
+  useEffect(() => () => { geometry.dispose(); texture.dispose(); material.dispose() }, [geometry, texture, material])
+  return (
+    <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
+      <mesh geometry={geometry} material={material} receiveShadow />
+    </RigidBody>
+  )
+}
+
 const makeSignTexture = (lines: readonly string[]) => {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -2857,7 +2870,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
-          if (!isNearMappedBuilding(x, z, scaleX) && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
+          if (!isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
+            && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
             shrubs.push({
@@ -2896,13 +2910,15 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
       if (ground.distanceToRoad <= getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + scale * 0.75 + 0.2
         || isNearMappedBuilding(x, z, scale)
+        || isNearRoadsideParking(x, z, scale)
         || isInsideSummitParkingFootprint(x, z, parkingLayout, scale)
         || isInsideDigitalTowerSite(x, z, scale)
         || !isClearOfMuseumSign(x, z, scale)) return null
       return getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground)
     }
     const roadsideGrass = createRoadsideGrass(points, routeSegmentIndex, (x, z, radius) =>
-      !isNearMappedBuilding(x, z, radius) && !isInsideSummitParkingFootprint(x, z, parkingLayout, radius)
+      !isNearMappedBuilding(x, z, radius) && !isNearRoadsideParking(x, z, radius)
+      && !isInsideSummitParkingFootprint(x, z, parkingLayout, radius)
       && !isInsideDigitalTowerSite(x, z, radius) && isClearOfMuseumSign(x, z, radius))
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)
     const forestGrass = createForestGrassPatches(treePositions, getUnderstoryGround)
@@ -3185,6 +3201,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <FujiLandscape worldRootRef={worldRootRef} />
         <Road points={ROAD_RENDER_POINTS} />
         <SummitParking points={ROAD_RENDER_POINTS} />
+        <RoadsideParking points={ROAD_RENDER_POINTS} />
         <DigitalTower points={ROAD_RENDER_POINTS} />
         <MappedBuildings points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />

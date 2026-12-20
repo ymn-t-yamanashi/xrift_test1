@@ -1,4 +1,5 @@
 import { TUNNEL } from './route'
+import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
 
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
@@ -256,7 +257,7 @@ export const OBSERVED_ROADSIDE_CAUTION_SIGNS = [
 export const OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP = {
   distanceMeters: 4700,
   side: -1,
-  speedLimitKph: 40,
+  speedLimitKph: ROAD_CENSUS_SECTIONS[0].speedLimitKph,
 } as const
 
 // 2026年5月の4.4km付近で見えた円形40km/h標識。駅程・左右は概算。
@@ -264,7 +265,7 @@ export const OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS = [
   {
     distanceMeters: 4400,
     side: -1,
-    speedLimitKph: 40,
+    speedLimitKph: ROAD_CENSUS_SECTIONS[0].speedLimitKph,
   },
 ] as const
 
