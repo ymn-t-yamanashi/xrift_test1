@@ -1,4 +1,5 @@
 import { SHIZUOKA_TERRAIN_HEIGHTS, SHIZUOKA_TERRAIN_GRID } from './shizuokaTerrainData'
+import { ROADSIDE_GRID, ROADSIDE_HEIGHTS, ROADSIDE_HEIGHT_TILE_INDEX } from './shizuokaRoadsideGrid'
 import { getTerrainReferenceHeight } from './terrainReferenceHeight'
 import { ESTIMATED_HILLSIDES } from './terrainHillside'
 import { TUNNEL } from './route'
@@ -22,18 +23,39 @@ export const getShizuokaGroundHeight = (x: number, z: number): number | null => 
   return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 10
 }
 
+const readRoadsideHeight = (column: number, row: number): number | null => {
+  const cells = ROADSIDE_GRID.cells
+  const tx = Math.floor(column / cells), tz = Math.floor(row / cells)
+  const tile = ROADSIDE_HEIGHT_TILE_INDEX[`${tx}:${tz}`]
+  if (tile === undefined) return null
+  const value = ROADSIDE_HEIGHTS[tile * cells * cells + (row - tz * cells) * cells + column - tx * cells]
+  return value === -32768 ? null : value / 10
+}
+
+// 道路沿いの2m格子を補間する。欠損や範囲外では従来の10m格子へ戻す。
+export const getShizuokaRoadsideGroundHeight = (x: number, z: number): number | null => {
+  const gx = x / ROADSIDE_GRID.step, gz = z / ROADSIDE_GRID.step
+  const column = Math.floor(gx), row = Math.floor(gz), u = gx - column, v = gz - row
+  const a = readRoadsideHeight(column, row), b = readRoadsideHeight(column + 1, row)
+  const c = readRoadsideHeight(column, row + 1), d = readRoadsideHeight(column + 1, row + 1)
+  if (a === null || b === null || c === null || d === null) return null
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+}
+
 const groundRoutes = new WeakMap<readonly RouteSegmentPoint[], readonly RouteSegmentPoint[]>()
-const getGroundRoute = (points: readonly RouteSegmentPoint[]) => {
-  const cached = groundRoutes.get(points)
+const roadsideGroundRoutes = new WeakMap<readonly RouteSegmentPoint[], readonly RouteSegmentPoint[]>()
+const getGroundRoute = (points: readonly RouteSegmentPoint[], roadside = false) => {
+  const cache = roadside ? roadsideGroundRoutes : groundRoutes
+  const cached = cache.get(points)
   if (cached) return cached
   const sampled: RouteSegmentPoint[] = []
   for (const p of points) {
     if (sampled.length && p.distanceMeters - sampled[sampled.length - 1].distanceMeters < 5 && p !== points[points.length - 1]) continue
-    const height = getShizuokaGroundHeight(p.x, p.z)
+    const height = (roadside ? getShizuokaRoadsideGroundHeight(p.x, p.z) : null) ?? getShizuokaGroundHeight(p.x, p.z)
     if (height === null) throw new Error('道路中心線の静岡県標高が欠損しています')
     sampled.push({ x: p.x, z: p.z, y: height, distanceMeters: p.distanceMeters })
   }
-  groundRoutes.set(points, sampled)
+  cache.set(points, sampled)
   return sampled
 }
 
@@ -87,29 +109,49 @@ export const getShizuokaRoadsideCorrection = (
   return cap * Math.tanh(difference / cap) * (1 - smooth((edgeDistance - 30) / 25)) * weight
 }
 
+// 近接道路間では基準高を補間し、折返しでの段差を抑える。
+export const getShizuokaReliefInputs = (
+  x: number, z: number, points: readonly RouteSegmentPoint[],
+  distanceMeters: number, distanceToRoad: number, roadHalfWidth: number,
+) => {
+  const edgeDistance = distanceToRoad - roadHalfWidth
+  const strength = smooth((edgeDistance - 12) / 43)
+  const ground = getShizuokaGroundHeight(x, z)
+  if (ground === null) return { rawRelief: 0, baseRelief: 0 }
+  const getRawRelief = (height: number, roadside: boolean) => {
+    const route = getGroundRoute(points, roadside)
+    let lo = 0, hi = route.length - 1
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (route[mid].distanceMeters <= distanceMeters) lo = mid
+      else hi = mid
+    }
+    const a = route[lo], b = route[hi]
+    const t = Math.max(0, Math.min(1, (distanceMeters - a.distanceMeters) / (b.distanceMeters - a.distanceMeters)))
+    const nearestGround = a.y + (b.y - a.y) * t
+    const reference = getTerrainReferenceHeight(x, z, route, nearestGround, distanceToRoad, roadHalfWidth)
+    return height - reference
+  }
+  const fineWeight = 1 - smooth((edgeDistance - 32) / 23)
+  const fineGround = fineWeight > 0 ? getShizuokaRoadsideGroundHeight(x, z) : null
+  let rawRelief: number
+  if (fineGround === null) rawRelief = getRawRelief(ground, false)
+  else if (fineWeight === 1) rawRelief = getRawRelief(fineGround, true)
+  else {
+    const coarseRelief = getRawRelief(ground, false)
+    rawRelief = coarseRelief + (getRawRelief(fineGround, true) - coarseRelief) * fineWeight
+  }
+  const baseRelief = rawRelief * strength
+  return { rawRelief, baseRelief }
+}
+
 // 道路の推定縦断を維持し、道路から離れた地表に公開標高の横断変化を加える。
-// 近接道路間は既存地形と同じ方法で基準を補間し、折返しでの段差を防ぐ。
 export const getShizuokaTerrainRelief = (
   x: number, z: number, points: readonly RouteSegmentPoint[],
   distanceMeters: number, distanceToRoad: number, roadHalfWidth: number,
 ) => {
   const edgeDistance = distanceToRoad - roadHalfWidth
   if (edgeDistance <= 3) return 0
-  const strength = smooth((edgeDistance - 12) / 43)
-  const ground = getShizuokaGroundHeight(x, z)
-  if (ground === null) return 0
-  const route = getGroundRoute(points)
-  let lo = 0, hi = route.length - 1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (route[mid].distanceMeters <= distanceMeters) lo = mid
-    else hi = mid
-  }
-  const a = route[lo], b = route[hi]
-  const t = Math.max(0, Math.min(1, (distanceMeters - a.distanceMeters) / (b.distanceMeters - a.distanceMeters)))
-  const nearestGround = a.y + (b.y - a.y) * t
-  const reference = getTerrainReferenceHeight(x, z, route, nearestGround, distanceToRoad, roadHalfWidth)
-  const rawRelief = ground - reference
-  const baseRelief = rawRelief * strength
+  const { rawRelief, baseRelief } = getShizuokaReliefInputs(x, z, points, distanceMeters, distanceToRoad, roadHalfWidth)
   return baseRelief + getShizuokaRoadsideCorrection(x, z, points, edgeDistance, rawRelief, baseRelief)
 }

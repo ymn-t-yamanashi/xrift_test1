@@ -85,3 +85,19 @@ node scripts/measure-local-render.mjs --diagnose
 元タイルとの4点照合、既存地形との549境界点の照合、ローカル描画時の遠景衝突判定を検証する。俯瞰表示はローカルの `/bench/?preview-horizon=1` で確認できる。
 
 固定視点2,288m・3,400m・4,560mの短時間診断では、追加前後の描画呼び出しは213→213、521→530、470→476回、三角形数の増加は0・22,998・20,168だった。遠景は960m区画にまとめた。SwiftShaderの3フレーム計測で、XR実機性能は未確認。
+
+## 道路脇の2m格子
+
+同じ静岡県公開標高から道路周囲80m以内を2m格子に抽出した。32m四方の1,281タイルを0.1m単位で保存する。道路端から32mまでは細かい格子を使用し、32〜55mで従来の10m格子へ移行する。欠損時は10m格子を使用する。路面、路肩の保護範囲、道路縦断は維持する。
+
+格子点と異なる1,392地点で元タイルと照合した結果、平均絶対差は10m格子の0.485mから0.070mに、95%点は1.443mから0.213mになった。地形の補正と道路への接続を含まない格子自体の照合値で、現地の測量精度を示さない。描画地形は5m格子を基本とし、道路脇の補正上限と既存の斜面保護を維持する。
+
+```sh
+python3 scripts/extract-shizuoka-roadside-grid.py \
+  --output nihondaira-world/src/shizuokaRoadsideGrid.ts \
+  --samples-output docs/data/shizuoka-roadside-samples.csv
+node scripts/verify-shizuoka-roadside-grid.mjs
+node scripts/verify-shizuoka-roadside.mjs
+```
+
+抽出にはPillowを使用する。不足タイルのみ取得し、実行時に標高サービスへ接続しない。出典と利用条件は本書冒頭の静岡県・産総研の記載に従う。

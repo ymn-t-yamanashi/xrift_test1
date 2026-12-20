@@ -17,30 +17,16 @@ const bundle = await build({
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
-const smooth = (n) => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t) }
-const groundRoute = []
-for (const p of points) {
-  if (groundRoute.length && p.distanceMeters - groundRoute.at(-1).distanceMeters < 5 && p !== points.at(-1)) continue
-  groundRoute.push({ ...p, y: d.getShizuokaGroundHeight(p.x, p.z) })
-}
 const sample = (x, z) => {
   const p = d.getNearestRouteProjection(x, z, points, index)
   const half = d.getRoadSurfaceWidthAtDistance(p.nearestDistanceMeters) / 2
   const edge = p.nearestDistance - half
-  const ground = d.getShizuokaGroundHeight(x, z)
+  const ground = d.getShizuokaRoadsideGroundHeight(x, z) ?? d.getShizuokaGroundHeight(x, z)
   assert.notEqual(ground, null)
-  let lo = 0, hi = groundRoute.length - 1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (groundRoute[mid].distanceMeters <= p.nearestDistanceMeters) lo = mid
-    else hi = mid
-  }
-  const a = groundRoute[lo], b = groundRoute[hi]
-  const t = Math.max(0, Math.min(1, (p.nearestDistanceMeters - a.distanceMeters) / (b.distanceMeters - a.distanceMeters)))
-  const reference = d.getTerrainReferenceHeight(x, z, groundRoute, a.y + (b.y - a.y) * t, p.nearestDistance, half)
-  const base = (ground - reference) * smooth((edge - 12) / 43)
+  const { rawRelief, baseRelief: base } = d.getShizuokaReliefInputs(x, z, points, p.nearestDistanceMeters, p.nearestDistance, half)
   const relief = d.getShizuokaTerrainRelief(x, z, points, p.nearestDistanceMeters, p.nearestDistance, half)
   const correction = relief - base
+  assert.ok(Math.abs(correction - d.getShizuokaRoadsideCorrection(x, z, points, edge, rawRelief, base)) < 1e-8)
   assert.ok(Math.abs(correction) <= 0.35 * Math.max(0, edge - 3) + 1e-8)
   if (edge <= 3 || edge >= 55) assert.ok(Math.abs(correction) < 1e-8)
   const height = d.getTerrainHeight(x, z, points, index).height
