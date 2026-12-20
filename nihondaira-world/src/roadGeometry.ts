@@ -1,4 +1,4 @@
-import { ROAD_WIDTH_PROFILE } from './constants'
+import { ROAD_WIDTH_PROFILE, ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS } from './constants'
 import { OBSERVED_CURVE_FIXTURE, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL } from './roadFixtures'
 import {
   COURSE_END_DISTANCE_METERS,
@@ -76,7 +76,11 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
   }
   distances.add(routeEnd)
   sourcePoints.forEach((point) => distances.add(point.distanceMeters))
-  ROAD_WIDTH_PROFILE.slice(1).forEach((segment) => distances.add(segment.fromDistanceMeters))
+  ROAD_WIDTH_PROFILE.slice(1).forEach((segment) => {
+    distances.add(segment.fromDistanceMeters - ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS)
+    distances.add(segment.fromDistanceMeters)
+    distances.add(segment.fromDistanceMeters + ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS)
+  })
   // 柵の端点を描画線に含め、梁と終端支柱が同じ断面を使うようにする。
   const fixtureRanges = [...OBSERVED_GUARDRAIL_GAPS, ...OBSERVED_LOW_RETAINING_WALLS,
     OBSERVED_CURVE_FIXTURE, OBSERVED_WEATHERED_GUARDRAIL]

@@ -12,6 +12,7 @@ const bundle = await build({
       export { createGuardrailGeometry, getGuardrailSampleIndices } from './guardrailGeometry'
       export { getGuardrailTerminalPostDistances, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS } from './roadFixtures'
       export { ROUTE_LENGTH_METERS } from './route'
+      export { getRoadWidthAtDistance, getRoadSurfaceWidthAtDistance, ROAD_WIDTH_PROFILE, ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS } from './constants'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
@@ -73,7 +74,23 @@ const moved = data.getSunShadowAnchor(camera.clone().addScaledVector(right, 1000
 assert.ok(moved.distanceTo(anchor) > 999)
 
 const rails = data.createGuardrailGeometry(data.ROAD_RENDER_POINTS)
+const boundary = data.ROAD_WIDTH_PROFILE[1].fromDistanceMeters
+const halfTransition = data.ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS
+assert.equal(data.getRoadWidthAtDistance(boundary - halfTransition), 6)
+assert.equal(data.getRoadWidthAtDistance(boundary), 6.5)
+assert.equal(data.getRoadWidthAtDistance(boundary + halfTransition), 7)
+let previousWidth = 6
+for (let step = 1; step <= halfTransition * 20; step += 1) {
+  const distance = boundary - halfTransition + step / 10
+  const width = data.getRoadWidthAtDistance(distance)
+  assert.ok(width >= previousWidth - 1e-10 && width - previousWidth <= 0.0038, '幅員移行が不連続です')
+  assert.ok(Math.abs(data.getRoadSurfaceWidthAtDistance(distance) - width - 1) < 1e-10)
+  previousWidth = width
+}
 const pointIndices = new Map(data.ROAD_RENDER_POINTS.map((point, index) => [point.distanceMeters, index]))
+for (const distance of [boundary - halfTransition, boundary, boundary + halfTransition]) {
+  assert.ok(pointIndices.has(distance), `幅員移行の描画点がありません: ${distance}m`)
+}
 let terminalCount = 0
 for (const side of [-1, 1]) {
   const samples = new Set(data.getGuardrailSampleIndices(data.ROAD_RENDER_POINTS, side, data.GUARDRAIL_BEAM_SAMPLE_SPACING_METERS))

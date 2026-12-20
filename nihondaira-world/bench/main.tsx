@@ -12,7 +12,8 @@ import { getTerrainHeight } from '../src/terrainHeight'
 import { SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 
-const stations = [2288, 3400, 4560]
+const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
+const stations = widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const diagnostic = new URLSearchParams(location.search).get('diagnose') === '1'
 const warmupFrames = diagnostic ? 6 : 8
 const sampleFrames = diagnostic ? 3 : 24
