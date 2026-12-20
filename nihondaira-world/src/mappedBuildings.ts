@@ -10,6 +10,7 @@ import { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summit
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getBuildingRoofLayout } from './buildingRoof'
+import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
 
 type XY = readonly [number, number]
 interface BuildingSite {
@@ -115,18 +116,29 @@ export const BUILDING_FOUNDATION_DEPTH_METERS = 1.5
 
 // PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
 export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
-  const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[] }
-  const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[] }
+  const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
+  const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const face = (target: typeof body, vertices: readonly Vertex[], color: Color, triangles: readonly number[][]) => {
     const first = target.positions.length / 3
-    for (const v of vertices) { target.positions.push(...v); target.colors.push(color.r, color.g, color.b) }
+    const [a, b, c] = vertices
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+    const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    const horizontal = Math.abs(normal[1]) > Math.max(Math.abs(normal[0]), Math.abs(normal[2]))
+    for (const p of vertices) {
+      target.positions.push(...p); target.colors.push(color.r, color.g, color.b)
+      const scale = BUILDING_SURFACE_PERIOD_METERS
+      target.uvs.push((horizontal || Math.abs(normal[2]) >= Math.abs(normal[0]) ? p[0] : p[2]) / scale,
+        (horizontal ? p[2] : p[1]) / scale)
+    }
     for (const tri of triangles) target.indices.push(...tri.map((i) => first + i))
   }
   const quad = (target: typeof body, vertices: readonly Vertex[], color: Color) =>
     face(target, vertices, color, [[0, 1, 2], [0, 2, 3]])
   const wallColors = ['#a8a395', '#b5ad9c', '#999c94', '#b4aca2']
   const roofColors = ['#676a65', '#68635b', '#73746d']
-  const windowColor = new Color('#52636a'), frameColor = new Color('#85877e')
+  const windowColor = new Color('#70838a'), frameColor = new Color('#96988e')
+  const skyReflection = new Color('#a4b4b7')
   const foundationColor = new Color('#858176'), foundationJoint = new Color('#77736a')
   for (const site of getMappedBuildingSites()) {
     const { outline } = site
@@ -218,6 +230,16 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       }
       const floorHeight = (eave - base) / site.floors
       if (floorHeight < 2) continue
+      if (site.area > 200 && site.floors > 1) {
+        const band = wall.clone().multiplyScalar(0.88)
+        for (let floor = 1; floor < site.floors; floor++) {
+          const y = base + floor * floorHeight
+          quad(body, [edge(0, y, -0.07), edge(length, y, -0.07),
+            edge(length, y + 0.12, -0.07), edge(0, y + 0.12, -0.07)], band)
+          quad(body, [edge(0, y + 0.12, -0.07), edge(length, y + 0.12, -0.07),
+            edge(length, y + 0.12, 0), edge(0, y + 0.12, 0)], wall)
+        }
+      }
       for (let floor = 0; floor < site.floors; floor += 1) for (let j = 1; j <= count; j += 1) {
         const mid = length * j / (count + 1), low = base + floor * floorHeight + Math.min(1.05, floorHeight * 0.32)
         if (edgeIndex === entranceEdge && floor === 0 && Math.abs(mid - length / 2) < width / 2 + 0.55) continue
@@ -228,9 +250,16 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         rectangle(left - 0.055, right + 0.055, low - 0.055, low + 1.205, -0.025, frameColor)
         const pane = windowColor.clone().multiplyScalar(0.82 + ((site.id + floor * 7 + j * 13) % 11) / 40)
         rectangle(left, right, low, low + 1.15, -0.04, pane)
+        // 上側に空の色を薄く映し、窓面の平坦な色を和らげる。
+        const reflected = pane.clone().lerp(skyReflection, 0.48)
+        for (let k = glass.colors.length - 6; k < glass.colors.length; k += 3) {
+          glass.colors[k] = reflected.r; glass.colors[k + 1] = reflected.g; glass.colors[k + 2] = reflected.b
+        }
         rectangle(mid - 0.022, mid + 0.022, low, low + 1.15, -0.05, frameColor)
         quad(body, [edge(left - 0.06, low - 0.07, 0), edge(right + 0.06, low - 0.07, 0),
           edge(right + 0.06, low - 0.07, -0.12), edge(left - 0.06, low - 0.07, -0.12)], wall)
+        quad(body, [edge(left - 0.06, low - 0.07, -0.12), edge(right + 0.06, low - 0.07, -0.12),
+          edge(right + 0.06, low - 0.13, -0.12), edge(left - 0.06, low - 0.13, -0.12)], frameColor)
       }
     }
   }
@@ -238,6 +267,7 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
     const result = new BufferGeometry()
     result.setAttribute('position', new Float32BufferAttribute(data.positions, 3))
     result.setAttribute('color', new Float32BufferAttribute(data.colors, 3))
+    result.setAttribute('uv', new Float32BufferAttribute(data.uvs, 2))
     result.setIndex(data.indices); result.computeVertexNormals()
     return result
   }

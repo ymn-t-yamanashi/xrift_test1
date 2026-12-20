@@ -6,6 +6,7 @@ const bundle = await build({
     contents: `
       export * from './mappedBuildings'
       export * from './buildingRoof'
+      export * from './buildingSurface'
       export { OSM_BUILDING_FOOTPRINTS } from './osmBuildingData'
       export { PLATEAU_BUILDINGS } from './plateauBuildingData'
       export { ROAD_CENTERLINE_POINTS } from './route'
@@ -105,12 +106,30 @@ for (const site of sites) {
 assert.ok(roofChecks >= 2, '住宅の推定屋根が不足しています')
 roofMesh.material.dispose()
 for (const geometry of [body, glass]) {
-  for (const name of ['position', 'normal', 'color']) {
+  for (const name of ['position', 'normal', 'color', 'uv']) {
     const a = geometry.getAttribute(name)
     assert.ok(a.count > 0 && [...a.array].every(Number.isFinite), `${name} が不正です`)
+    assert.equal(a.count, geometry.getAttribute('position').count)
   }
   assert.ok(geometry.getIndex().count >= 3)
 }
+const surface = d.createBuildingSurfaceTexture()
+const pixels = surface.image.data
+assert.equal(pixels.length, d.BUILDING_SURFACE_SIZE ** 2 * 4)
+assert.deepEqual(pixels, d.createBuildingSurfacePixels())
+let minPixel = 255, maxPixel = 0
+for (let i = 0; i < pixels.length; i += 4) {
+  assert.equal(pixels[i], pixels[i + 1]); assert.equal(pixels[i], pixels[i + 2]); assert.equal(pixels[i + 3], 255)
+  minPixel = Math.min(minPixel, pixels[i]); maxPixel = Math.max(maxPixel, pixels[i])
+}
+assert.ok(minPixel >= 230 && maxPixel <= 255 && maxPixel - minPixel >= 12, '外壁の粒状感が範囲外です')
+const glassColors = glass.getAttribute('color')
+let reflectedPanes = 0
+for (let i = 0; i + 3 < glassColors.count; i += 4) {
+  if (Math.abs(glassColors.getY(i + 2) - glassColors.getY(i)) > 0.01) reflectedPanes++
+}
+assert.ok(reflectedPanes > 100, '窓面の色の変化が不足しています')
+surface.dispose()
 // 壁の下端が地表に埋まり、屋上が地表より上にあることを確かめる。
 const pos = body.getAttribute('position')
 const cornerHeights = new Map()
