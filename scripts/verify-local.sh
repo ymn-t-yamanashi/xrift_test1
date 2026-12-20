@@ -271,7 +271,7 @@ if (!worldSource.includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
 }
 const roadSurfaceYOffset = Number(worldSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
 const paintThickness = Number(worldSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
-if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset)")
+if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset, point.distanceMeters)")
   || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
   || !Number.isFinite(roadSurfaceYOffset)
   || !Number.isFinite(paintThickness)
@@ -367,6 +367,7 @@ node "${repo_root}/scripts/verify-roadside-thicket.mjs"
 node "${repo_root}/scripts/verify-road-paint.mjs"
 node "${repo_root}/scripts/verify-road-surface.mjs"
 node "${repo_root}/scripts/verify-road-crossfall.mjs"
+node "${repo_root}/scripts/derive-road-crossfall.mjs" --check
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!

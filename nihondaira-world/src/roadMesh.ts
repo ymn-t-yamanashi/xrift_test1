@@ -24,7 +24,7 @@ export const createRoadGeometry = (points: readonly RoadPoint[], samples = point
     const lineHalfWidth = ORANGE_CENTER_LINE_WIDTH_METERS / 2
     for (const lateralOffset of [halfWidth, lineHalfWidth, 0, -lineHalfWidth, -halfWidth]) {
       vertices.push(point.x + normal.x * lateralOffset,
-        point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset),
+        point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset, point.distanceMeters),
         point.z + normal.z * lateralOffset)
       const u = 0.5 - lateralOffset / (2 * halfWidth)
       colors.push(...getRoadWeatheringTint(point.distanceMeters, u))

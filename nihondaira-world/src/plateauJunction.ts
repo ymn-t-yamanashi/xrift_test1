@@ -17,7 +17,7 @@ export const getJunctionSurfaceHeight = (x: number, z: number, points: readonly 
   const outside = projection.nearestDistance - half
   // 本線との重なりは舗装面より低くし、既存の標示と横断勾配を維持する。
   const roadY = projection.nearestHeight + ROAD_SURFACE_Y_OFFSET_METERS
-    + getRoadCrossfallHeight(Math.min(half, projection.nearestDistance)) - 0.025
+    + getRoadCrossfallHeight(Math.max(-half, Math.min(half, projection.signedLateralDistance)), projection.nearestDistanceMeters) - 0.025
   if (outside <= 0) return roadY
   const groundY = getRoadsideParkingHeight(x, z, points, index) + 0.055
   const t = Math.min(1, outside / 2)

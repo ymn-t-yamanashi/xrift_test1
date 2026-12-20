@@ -4,7 +4,7 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({
   stdin: {
     contents: `
-      export * from './roadLeafLitter'; export { getRoadCrossfallHeight, ROAD_CROSSFALL } from './roadCrossfall'
+      export * from './roadLeafLitter'; export { getRoadCrossfallHeight, getRoadCrossfallSlope } from './roadCrossfall'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance } from './constants'
     `,
@@ -39,8 +39,8 @@ for (const leaf of leaves) {
   const offset = data.getRoadSurfaceWidthAtDistance(d) / 2 - inset
   assert.ok(Math.abs(position[0] - (p.x - Math.cos(heading) * offset * side)) < 1e-6)
   assert.ok(Math.abs(position[2] - (p.z + Math.sin(heading) * offset * side)) < 1e-6)
-  assert.ok(Math.abs(position[1] - p.y - data.getRoadCrossfallHeight(offset) - 0.023) < 1e-6, '舗装面から浮いています')
-  assert.equal(leaf.crossGrade, -side * data.ROAD_CROSSFALL)
+  assert.ok(Math.abs(position[1] - p.y - data.getRoadCrossfallHeight(offset * side, d) - 0.023) < 1e-6, '舗装面から浮いています')
+  assert.equal(leaf.crossGrade, data.getRoadCrossfallSlope(offset * side, d))
   assert.ok(Number.isFinite(grade) && Math.abs(grade) < 0.2)
 }
 console.log(`落ち葉検証成功: ${leaves.length}枚 / 18三角形の共有形状 / 舗装端・勾配・再現性`)

@@ -114,3 +114,18 @@ node scripts/verify-shizuoka-roadside.mjs
 node scripts/verify-terrain-refinement.mjs
 node scripts/measure-local-render.mjs --diagnose
 ```
+
+## 道路曲線部の横断勾配
+
+静岡県の公開地表から道路中心の左右2mの高さを取得し、中心線の曲率と照合した。曲線の外側が高い傾向を踏まえ、左右差と曲率を平滑化して片勾配を推定する。両勾配から片勾配へ連続的に移行し、片勾配は最大8%に制限する。隧道5,650〜5,780mと両端では従来の2%両勾配へ戻す。道路中心の縦断高と全体の高低差は維持する。
+
+これは地表と暫定中心線を使った推定で、路面の測量値ではない。道路位置のずれや橋の下の地表が含まれる可能性がある。描画・衝突・路肩・塗装・進入部・落ち葉に同じ横断面を使う。生成に使わなかった5mずらした断面で公開地表の左右差との二乗平均平方根差を比較した。
+
+6,640m付近の急な進入交差部では、道路面同士の重なりを検出した。検査した三角形中心では最上面との差は2cm未満だった。交差部全体の面分割と現地の路面高は未確認。
+
+```sh
+node scripts/derive-road-crossfall.mjs --check
+node scripts/verify-road-crossfall.mjs
+```
+
+元データを更新した場合は `node scripts/derive-road-crossfall.mjs` で再生成する。

@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
-import { getRoadCrossfallHeight, ROAD_CROSSFALL } from './roadCrossfall'
+import { getRoadCrossfallHeight, getRoadCrossfallSlope } from './roadCrossfall'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import type { RoadPoint } from './route'
 
@@ -66,12 +66,12 @@ export const createRoadLeafLitter = (points: readonly RoadPoint[]) => {
           leaves.push({
             position: [
               point.x - Math.cos(point.heading) * offset * side,
-              point.y + getRoadCrossfallHeight(offset) + 0.023,
+              point.y + getRoadCrossfallHeight(offset * side, distanceMeters) + 0.023,
               point.z + Math.sin(point.heading) * offset * side,
             ],
             distanceMeters, side, insetMeters, heading: point.heading,
             grade: (after.y - before.y) / 0.5,
-            crossGrade: -side * ROAD_CROSSFALL,
+            crossGrade: getRoadCrossfallSlope(offset * side, distanceMeters),
             yaw: random() * Math.PI * 2,
             scale: 0.65 + random() * 0.65,
             color: palette[Math.floor(random() * palette.length)],

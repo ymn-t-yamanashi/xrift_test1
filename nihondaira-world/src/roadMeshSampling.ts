@@ -26,8 +26,8 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
   for (let i = 0; i < points.length; i += 1) {
     const p = points[i], n = getRouteMiterNormal(points, i)
     const half = getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
-    const edgeY = p.y + getRoadCrossfallHeight(half)
-    edges.set([p.x + n.x * half, edgeY, p.z + n.z * half, p.x - n.x * half, edgeY, p.z - n.z * half, p.y], i * 7)
+    edges.set([p.x + n.x * half, p.y + getRoadCrossfallHeight(half, p.distanceMeters), p.z + n.z * half,
+      p.x - n.x * half, p.y + getRoadCrossfallHeight(-half, p.distanceMeters), p.z - n.z * half, p.y], i * 7)
   }
   const selected = [0]
   const append = (start: number, end: number) => {

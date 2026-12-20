@@ -77,6 +77,7 @@ const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => 
   const end = points[index + 1]
   const fraction = (boundedDistance - start.distanceMeters) / (end.distanceMeters - start.distanceMeters || 1)
   const point = {
+    distanceMeters: boundedDistance,
     x: start.x + (end.x - start.x) * fraction,
     y: start.y + (end.y - start.y) * fraction,
     z: start.z + (end.z - start.z) * fraction,
@@ -228,8 +229,8 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const halfWidth = 0.08 / 2
       vertices.push(
-        centerX - miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(offset - side * halfWidth / normalLength) + 0.004, centerZ - miter.z / normalLength * halfWidth,
-        centerX + miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(offset + side * halfWidth / normalLength) + 0.004, centerZ + miter.z / normalLength * halfWidth,
+        centerX - miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(side * offset - halfWidth / normalLength, point.distanceMeters) + 0.004, centerZ - miter.z / normalLength * halfWidth,
+        centerX + miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(side * offset + halfWidth / normalLength, point.distanceMeters) + 0.004, centerZ + miter.z / normalLength * halfWidth,
       )
       const along = point.distanceMeters / ROAD_PAINT_PERIOD_METERS + (side < 0 ? 0.37 : 0)
       uvs.push(0, along, 1, along)
@@ -1216,7 +1217,7 @@ const createPavementNumberGeometry = (points: readonly RoadPoint[], marking: typ
   const heightOffset = 0.045
   const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
     frame.point.x + frame.normal.x * lateralOffset,
-    frame.point.y + getRoadCrossfallHeight(lateralOffset) + heightOffset,
+    frame.point.y + getRoadCrossfallHeight(lateralOffset, frame.point.distanceMeters) + heightOffset,
     frame.point.z + frame.normal.z * lateralOffset,
   ]
   const vertices = [
@@ -1255,7 +1256,7 @@ const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + 0.045,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + 0.045,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1315,7 +1316,7 @@ const createPavementChevronGeometry = (points: readonly RoadPoint[]) => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + 0.048,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + 0.048,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1383,7 +1384,7 @@ const createObservedCrosswalkGeometry = (points: readonly RoadPoint[]) => {
     const endFrame = getRouteFrame(points, centerDistance + crosswalk.stripeWidthMeters / 2)
     const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
       frame.point.x + frame.normal.x * lateralOffset,
-      frame.point.y + getRoadCrossfallHeight(lateralOffset) + heightOffset,
+      frame.point.y + getRoadCrossfallHeight(lateralOffset, frame.point.distanceMeters) + heightOffset,
       frame.point.z + frame.normal.z * lateralOffset,
     ]
     const baseVertex = vertices.length / 3
@@ -1421,7 +1422,7 @@ const createObservedPavementDirectionArrowGeometry = (points: readonly RoadPoint
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + heightOffset,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + heightOffset,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1482,7 +1483,7 @@ const createObservedJunctionChannelizingGeometry = (points: readonly RoadPoint[]
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + 0.055,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + 0.055,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }

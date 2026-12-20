@@ -35,7 +35,7 @@ export const getDrainageProfile = (distance: number, innerHeight: number, outerH
 export const getShoulderSurfaceHeight = (point: RoadPoint, side: number, offset: number, outerHeight: number) => {
   const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
   const innerOffset = edge - 0.15, outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
-  const innerHeight = point.y - 0.01 + getRoadCrossfallHeight(innerOffset)
+  const innerHeight = point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters)
   const base = (at: number, outerBase: number) => innerHeight
     + (outerBase - innerHeight) * (at - innerOffset) / (outerOffset - innerOffset)
   if (!hasHillsideBankAt(point.distanceMeters, side)) return base(offset, outerHeight)
@@ -76,7 +76,7 @@ export const appendTerrainShoulder = (
     const outerHeight = getOuterHeight(outerX, outerZ) + 0.01
     outerHeights.push(outerHeight)
     vertices.push(
-      point.x + normal.x * innerOffset * side, point.y - 0.01 + getRoadCrossfallHeight(innerOffset), point.z + normal.z * innerOffset * side,
+      point.x + normal.x * innerOffset * side, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), point.z + normal.z * innerOffset * side,
       outerX, outerHeight, outerZ,
     )
   })
@@ -89,7 +89,7 @@ export const appendTerrainShoulder = (
     const normal = getRouteNormal(points, index)
     const row = vertices.length / 3
     const innerOffset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15
-    const profile = getDrainageProfile(point.distanceMeters, point.y - 0.01 + getRoadCrossfallHeight(innerOffset), outerHeights[index])
+    const profile = getDrainageProfile(point.distanceMeters, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), outerHeights[index])
     profile.forEach((entry, profileIndex) => {
       vertices.push(point.x + normal.x * entry.offset * side, entry.height, point.z + normal.z * entry.offset * side)
       channelUvs.set(row + profileIndex, [
@@ -111,7 +111,7 @@ export const appendTerrainShoulder = (
     const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
     const innerOffset = edge - 0.15
     const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)
-    const innerHeight = point.y - 0.01 + getRoadCrossfallHeight(innerOffset)
+    const innerHeight = point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters)
     const outerBase = outerHeights[index] - outerRise
     const row = vertices.length / 3
     for (const offset of [edge + 0.6, edge + 1.4]) {

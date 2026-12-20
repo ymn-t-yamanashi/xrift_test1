@@ -24,7 +24,7 @@ export const createTheatronJunctionOutlineGeometry = (points: readonly RoadPoint
     const point = getRoadRenderPointAtDistance(distance, points)
     vertices.push(
       point.x - Math.cos(point.heading) * offset,
-      point.y + getRoadCrossfallHeight(offset) + JUNCTION_OUTLINE_HEIGHT_METERS,
+      point.y + getRoadCrossfallHeight(offset, distance) + JUNCTION_OUTLINE_HEIGHT_METERS,
       point.z + Math.sin(point.heading) * offset,
     )
   }

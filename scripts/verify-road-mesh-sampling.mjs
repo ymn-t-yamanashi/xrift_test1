@@ -21,7 +21,7 @@ assert.ok(samples.length < points.length / 3, '描画断面の削減が不足し
 const edge = (index, side) => {
   const p = points[index], n = d.getRouteMiterNormal(points, index)
   const half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
-  return [p.x + n.x * half * side, p.y + d.getRoadCrossfallHeight(half), p.z + n.z * half * side]
+  return [p.x + n.x * half * side, p.y + d.getRoadCrossfallHeight(half * side, p.distanceMeters), p.z + n.z * half * side]
 }
 let maxError = 0, maxSpan = 0
 for (let j = 0; j < samples.length - 1; j += 1) {
