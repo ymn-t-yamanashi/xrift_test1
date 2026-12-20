@@ -152,6 +152,12 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     toDistanceMeters: 4990,
     sides: [1],
   },
+  {
+    // 山頂交差部の歩行者柵・植栽島側は実物の防護柵が見えないため、景観だけ開けて仮想柵を残す。
+    fromDistanceMeters: 6634,
+    toDistanceMeters: 6662,
+    sides: [1],
+  },
 ] as const
 
 // 2026年5月、1.8〜2.2kmで白い破線中央線、2.5kmで橙色実線を確認。駅程と破線間隔は概算。
@@ -336,6 +342,58 @@ export const OBSERVED_PAVEMENT_DIRECTION_ARROWS = [
   { distanceMeters: 6656, side: -1, direction: 1 },
   { distanceMeters: 6663, side: 1, direction: -1 },
 ] as const
+
+// 山頂交差部の導流表示。駅程・幅・斜線方向はStreet Viewに合わせた近似で、現地実測値ではない。
+export const OBSERVED_JUNCTION_CHANNELIZING_STRIPES = {
+  firstDistanceMeters: 6642,
+  count: 5,
+  spacingMeters: 1.1,
+  side: 1,
+  innerOffsetMeters: 0.65,
+  outerOffsetMeters: 3.35,
+  stripeWidthMeters: 0.16,
+  diagonalOffsetMeters: 0.48,
+} as const
+
+// 山頂交差部の植栽島。形状・寸法・駅程はパノラマからの視覚近似。
+export const OBSERVED_JUNCTION_LANDSCAPED_ISLAND = {
+  tipDistanceMeters: 6647,
+  baseDistanceMeters: 6658,
+  side: 1,
+  tipOffsetMeters: 4.05,
+  baseInnerOffsetMeters: 4.05,
+  baseOuterOffsetMeters: 5.6,
+  raisedHeightMeters: 0.24,
+  shrubs: [
+    { distanceMeters: 6650, offsetMeters: 4.2, scale: 0.72 },
+    { distanceMeters: 6653, offsetMeters: 4.6, scale: 0.88 },
+    { distanceMeters: 6656, offsetMeters: 5.0, scale: 0.7 },
+  ],
+} as const
+
+// 白い歩行者用柵の配置・寸法はパノラマからの目視近似。
+export const OBSERVED_JUNCTION_PEDESTRIAN_FENCE = {
+  fromDistanceMeters: 6634,
+  toDistanceMeters: 6642,
+  side: 1,
+  lateralOffsetMeters: 4.35,
+  postSpacingMeters: 1.25,
+  postWidthMeters: 0.09,
+  heightMeters: 1.05,
+  railThicknessMeters: 0.075,
+  railHeightsMeters: [0.42, 0.9],
+} as const
+
+// 公式意匠を転用しない汎用注意表示。位置・寸法は推定値。
+export const OBSERVED_JUNCTION_PEDESTRIAN_SIGN = {
+  distanceMeters: 6637,
+  side: 1,
+  lateralOffsetMeters: 5.15,
+  poleHeightMeters: 1.95,
+  boardWidthMeters: 0.84,
+  boardHeightMeters: 0.62,
+  text: '歩行者注意',
+} as const
 
 // Issue #33向けの山頂駐車場プロトタイプ。既存OSM終点に接続する寸法・区画数の近似で、現地測量値ではない。
 export const SUMMIT_PARKING_PROTOTYPE = {

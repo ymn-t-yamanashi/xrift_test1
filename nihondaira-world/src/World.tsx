@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
@@ -1568,6 +1568,253 @@ const ObservedPavementDirectionArrows = ({ points }: { points: readonly RoadPoin
   )
 }
 
+const createObservedJunctionChannelizingGeometry = (points: readonly RoadPoint[]) => {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const channelizing = OBSERVED_JUNCTION_CHANNELIZING_STRIPES
+  const positionAt = (distanceMeters: number, lateralOffsetMeters: number): [number, number, number] => {
+    const frame = getRouteFrame(points, distanceMeters)
+    return [
+      frame.point.x + frame.normal.x * lateralOffsetMeters,
+      frame.point.y + 0.055,
+      frame.point.z + frame.normal.z * lateralOffsetMeters,
+    ]
+  }
+
+  for (let stripeIndex = 0; stripeIndex < channelizing.count; stripeIndex += 1) {
+    const centerDistance = channelizing.firstDistanceMeters + stripeIndex * channelizing.spacingMeters
+    const halfWidth = channelizing.stripeWidthMeters / 2
+    const diagonal = channelizing.diagonalOffsetMeters * channelizing.side
+    const innerOffset = channelizing.innerOffsetMeters * channelizing.side
+    const outerOffset = channelizing.outerOffsetMeters * channelizing.side
+    const baseVertex = vertices.length / 3
+    vertices.push(
+      ...positionAt(centerDistance - halfWidth - diagonal / 2, innerOffset),
+      ...positionAt(centerDistance - halfWidth + diagonal / 2, outerOffset),
+      ...positionAt(centerDistance + halfWidth - diagonal / 2, innerOffset),
+      ...positionAt(centerDistance + halfWidth + diagonal / 2, outerOffset),
+    )
+    indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedJunctionChannelizing = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createObservedJunctionChannelizingGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial color="#f0eee5" transparent opacity={0.9} depthWrite={false} toneMapped={false} side={DoubleSide} />
+    </mesh>
+  )
+}
+
+const createObservedJunctionIslandGeometry = (
+  points: readonly RoadPoint[],
+  routeSegmentIndex: ReturnType<typeof createRouteSegmentIndex>,
+) => {
+  const vertices: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  const island = OBSERVED_JUNCTION_LANDSCAPED_ISLAND
+  const positionAt = (distanceMeters: number, lateralOffsetMeters: number, heightOffsetMeters: number): [number, number, number] => {
+    const frame = getRouteFrame(points, distanceMeters)
+    const x = frame.point.x + frame.normal.x * lateralOffsetMeters * island.side
+    const z = frame.point.z + frame.normal.z * lateralOffsetMeters * island.side
+    const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
+    return [
+      x,
+      ground.height + heightOffsetMeters,
+      z,
+    ]
+  }
+  const tipBase = positionAt(island.tipDistanceMeters, island.tipOffsetMeters, 0.015)
+  const innerBase = positionAt(island.baseDistanceMeters, island.baseInnerOffsetMeters, 0.015)
+  const outerBase = positionAt(island.baseDistanceMeters, island.baseOuterOffsetMeters, 0.015)
+  const tipTop = positionAt(island.tipDistanceMeters, island.tipOffsetMeters, island.raisedHeightMeters)
+  const innerTop = positionAt(island.baseDistanceMeters, island.baseInnerOffsetMeters, island.raisedHeightMeters)
+  const outerTop = positionAt(island.baseDistanceMeters, island.baseOuterOffsetMeters, island.raisedHeightMeters)
+
+  const appendFace = (faceVertices: Array<[number, number, number]>, colorHex: string, faceIndices: number[]) => {
+    const baseVertex = vertices.length / 3
+    const color = new Color(colorHex)
+    faceVertices.forEach((vertex) => {
+      vertices.push(...vertex)
+      colors.push(color.r, color.g, color.b)
+    })
+    indices.push(...faceIndices.map((index) => baseVertex + index))
+  }
+
+  appendFace([tipTop, innerTop, outerTop], '#697e4c', [0, 1, 2])
+  appendFace([tipBase, innerBase, tipTop, innerTop], '#85877d', [0, 1, 2, 2, 1, 3])
+  appendFace([innerBase, outerBase, innerTop, outerTop], '#85877d', [0, 1, 2, 2, 1, 3])
+  appendFace([outerBase, tipBase, outerTop, tipTop], '#85877d', [0, 1, 2, 2, 1, 3])
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedJunctionLandscapedIsland = ({ points }: { points: readonly RoadPoint[] }) => {
+  const routeSegmentIndex = useMemo(() => createRouteSegmentIndex(points), [points])
+  const geometry = useMemo(() => createObservedJunctionIslandGeometry(points, routeSegmentIndex), [points, routeSegmentIndex])
+  const islandMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }), [])
+  const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.58, 1), [])
+  const shrubMaterial = useMemo(() => new MeshStandardMaterial({ color: '#52734a', roughness: 1, flatShading: true }), [])
+  const shrubPositions = useMemo(() => OBSERVED_JUNCTION_LANDSCAPED_ISLAND.shrubs.map((shrub) => {
+    const frame = getRouteFrame(points, shrub.distanceMeters)
+    const x = frame.point.x + frame.normal.x * shrub.offsetMeters * OBSERVED_JUNCTION_LANDSCAPED_ISLAND.side
+    const z = frame.point.z + frame.normal.z * shrub.offsetMeters * OBSERVED_JUNCTION_LANDSCAPED_ISLAND.side
+    const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
+    return {
+      position: [
+        x,
+        ground.height + OBSERVED_JUNCTION_LANDSCAPED_ISLAND.raisedHeightMeters + shrub.scale * 0.26,
+        z,
+      ] as [number, number, number],
+      scale: shrub.scale,
+    }
+  }), [points, routeSegmentIndex])
+
+  useEffect(() => () => {
+    geometry.dispose()
+    islandMaterial.dispose()
+    shrubGeometry.dispose()
+    shrubMaterial.dispose()
+  }, [geometry, islandMaterial, shrubGeometry, shrubMaterial])
+
+  return (
+    <group>
+      <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
+        <mesh geometry={geometry} material={islandMaterial} castShadow receiveShadow />
+      </RigidBody>
+      {shrubPositions.map((shrub, index) => (
+        <mesh key={`junction-island-shrub-${index}`} geometry={shrubGeometry} material={shrubMaterial} position={shrub.position} scale={[shrub.scale, shrub.scale * 0.68, shrub.scale * 0.92]} castShadow />
+      ))}
+    </group>
+  )
+}
+
+const makeObservedJunctionPedestrianSignTexture = (text: string) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 540
+  canvas.height = 400
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.fillStyle = '#f0ead8'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#604f3c'
+  context.lineWidth = 18
+  context.strokeRect(9, 9, canvas.width - 18, canvas.height - 18)
+  context.fillStyle = '#272c2a'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.font = 'bold 104px sans-serif'
+  context.fillText(text.slice(0, 3), canvas.width / 2, 135)
+  context.fillText(text.slice(3), canvas.width / 2, 270)
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}
+
+const ObservedJunctionPedestrianDetails = ({ points }: { points: readonly RoadPoint[] }) => {
+  const fence = OBSERVED_JUNCTION_PEDESTRIAN_FENCE
+  const sign = OBSERVED_JUNCTION_PEDESTRIAN_SIGN
+  const postDistances = useMemo(() => {
+    const distances: number[] = []
+    for (let distance = fence.fromDistanceMeters; distance < fence.toDistanceMeters; distance += fence.postSpacingMeters) {
+      distances.push(distance)
+    }
+    if (distances[distances.length - 1] !== fence.toDistanceMeters) distances.push(fence.toDistanceMeters)
+    return distances
+  }, [])
+  const posts = useMemo(() => postDistances.map((distanceMeters) => {
+    const frame = getRouteFrame(points, distanceMeters)
+    return {
+      position: [
+        frame.point.x + frame.normal.x * fence.lateralOffsetMeters * fence.side,
+        frame.point.y + fence.heightMeters / 2,
+        frame.point.z + frame.normal.z * fence.lateralOffsetMeters * fence.side,
+      ] as [number, number, number],
+    }
+  }), [fence.heightMeters, fence.lateralOffsetMeters, fence.side, points, postDistances])
+  const rails = useMemo(() => postDistances.slice(0, -1).flatMap((fromDistanceMeters, index) => {
+    const toDistanceMeters = postDistances[index + 1]
+    const from = getRouteFrame(points, fromDistanceMeters)
+    const to = getRouteFrame(points, toDistanceMeters)
+    const dx = to.point.x - from.point.x
+    const dz = to.point.z - from.point.z
+    const length = Math.hypot(dx, dz)
+    const center = [
+      (from.point.x + to.point.x) / 2 + from.normal.x * fence.lateralOffsetMeters * fence.side,
+      (from.point.y + to.point.y) / 2,
+      (from.point.z + to.point.z) / 2 + from.normal.z * fence.lateralOffsetMeters * fence.side,
+    ] as const
+    return fence.railHeightsMeters.map((heightMeters, railIndex) => ({
+      key: `${fromDistanceMeters}-${railIndex}`,
+      position: [center[0], center[1] + heightMeters, center[2]] as [number, number, number],
+      length,
+      heading: Math.atan2(dx, dz),
+    }))
+  }), [fence.lateralOffsetMeters, fence.railHeightsMeters, fence.side, points, postDistances])
+  const signFrame = useMemo(() => getRouteFrame(points, sign.distanceMeters), [points, sign.distanceMeters])
+  const signPosition: [number, number, number] = [
+    signFrame.point.x + signFrame.normal.x * sign.lateralOffsetMeters * sign.side,
+    signFrame.point.y,
+    signFrame.point.z + signFrame.normal.z * sign.lateralOffsetMeters * sign.side,
+  ]
+  const signHeading = signFrame.heading + sign.side * Math.PI / 2
+  const signTexture = useMemo(() => makeObservedJunctionPedestrianSignTexture(sign.text), [sign.text])
+  const fenceMaterial = useMemo(() => new MeshStandardMaterial({ color: '#f2f0e9', roughness: 0.82 }), [])
+  const signMaterial = useMemo(() => new MeshStandardMaterial({ map: signTexture ?? undefined, color: signTexture ? '#ffffff' : '#f0ead8', roughness: 0.9, side: DoubleSide }), [signTexture])
+
+  useEffect(() => () => {
+    fenceMaterial.dispose()
+    signMaterial.dispose()
+    signTexture?.dispose()
+  }, [fenceMaterial, signMaterial, signTexture])
+
+  return (
+    <group>
+      <group>
+        {posts.map((post, index) => (
+          <mesh key={`junction-fence-post-${index}`} position={post.position} material={fenceMaterial} castShadow>
+            <boxGeometry args={[fence.postWidthMeters, fence.heightMeters, fence.postWidthMeters]} />
+          </mesh>
+        ))}
+        {rails.map((rail) => (
+          <mesh key={`junction-fence-rail-${rail.key}`} position={rail.position} rotation={[0, rail.heading, 0]} material={fenceMaterial} castShadow>
+            <boxGeometry args={[fence.railThicknessMeters, fence.railThicknessMeters, rail.length]} />
+          </mesh>
+        ))}
+      </group>
+      <group position={signPosition} rotation={[0, signHeading, 0]}>
+        <mesh position={[0, sign.poleHeightMeters / 2, 0]} material={fenceMaterial} castShadow>
+          <boxGeometry args={[0.08, sign.poleHeightMeters, 0.08]} />
+        </mesh>
+        <mesh position={[0, sign.poleHeightMeters, 0]} material={fenceMaterial} castShadow>
+          <boxGeometry args={[sign.boardWidthMeters, sign.boardHeightMeters, 0.09]} />
+        </mesh>
+        <mesh position={[0, sign.poleHeightMeters, 0.047]} material={signMaterial}>
+          <planeGeometry args={[sign.boardWidthMeters * 0.9, sign.boardHeightMeters * 0.88]} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
 const createMossPatchGeometry = () => {
   const geometry = new BufferGeometry()
   const positions: number[] = [0, 0, 0]
@@ -1909,6 +2156,9 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <ObservedPavementChevrons points={points} />
       <ObservedParkwayCrosswalk points={points} />
       <ObservedPavementDirectionArrows points={points} />
+      <ObservedJunctionChannelizing points={points} />
+      <ObservedJunctionLandscapedIsland points={points} />
+      <ObservedJunctionPedestrianDetails points={points} />
       <Guardrails points={points} />
       <ObservedDrainageChannel points={points} />
       <RetainingWall points={points} />
