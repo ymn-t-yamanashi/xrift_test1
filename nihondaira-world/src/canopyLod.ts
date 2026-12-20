@@ -4,10 +4,13 @@ import type { SpatialInstance } from './spatialInstances'
 export const CANOPY_CELL_SIZE_METERS = 160
 export const CANOPY_LOD_DISTANCE_METERS = 90
 export const CANOPY_LOD_HYSTERESIS = 0.12
+export const CANOPY_DETAIL_CELL_SIZE_METERS = 64
+export const CANOPY_DETAIL_DISTANCE_METERS = 18
 
 // 区画の中心を基準に、同じ配置と色を近距離・遠距離の両方で使用する。
 export const createCanopyLodCell = (
   entries: readonly SpatialInstance[], nearGeometry: BufferGeometry, farGeometry: BufferGeometry, material: Material,
+  detailedGeometry?: BufferGeometry, detailedMaterial?: Material,
 ) => {
   if (entries.length === 0) throw new RangeError('樹冠区画には配置が必要です')
   const center = new Vector3()
@@ -22,18 +25,20 @@ export const createCanopyLodCell = (
   }
   const near = new InstancedMesh(nearGeometry, material, entries.length)
   const far = new InstancedMesh(farGeometry, material, entries.length)
+  const detailed = detailedGeometry ? new InstancedMesh(detailedGeometry, detailedMaterial ?? material, entries.length) : undefined
+  const meshes = detailed ? [detailed, near, far] : [near, far]
   const relative = new Matrix4()
   entries.forEach(({ matrix, color }, index) => {
     relative.copy(matrix)
     relative.elements[12] -= center.x
     relative.elements[13] -= center.y
     relative.elements[14] -= center.z
-    for (const mesh of [near, far]) {
+    for (const mesh of meshes) {
       mesh.setMatrixAt(index, relative)
       if (color) mesh.setColorAt(index, color)
     }
   })
-  for (const mesh of [near, far]) {
+  for (const mesh of meshes) {
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.castShadow = true
@@ -43,7 +48,13 @@ export const createCanopyLodCell = (
   far.visible = false
   const lod = new LOD()
   lod.position.copy(center)
-  lod.addLevel(near, 0)
+  if (detailed) {
+    near.visible = false
+    lod.addLevel(detailed, 0)
+    lod.addLevel(near, CANOPY_DETAIL_DISTANCE_METERS + radius, CANOPY_LOD_HYSTERESIS)
+  } else {
+    lod.addLevel(near, 0)
+  }
   lod.addLevel(far, CANOPY_LOD_DISTANCE_METERS + radius, CANOPY_LOD_HYSTERESIS)
   return lod
 }

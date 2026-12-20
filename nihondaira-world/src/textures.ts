@@ -296,6 +296,63 @@ export const createFoliageTexture = () => createTexture(256, 256, (context, widt
   }
 })
 
+// 細枝と葉を透過背景に描き、近距離の固定された葉群面に使用する。
+export const createBroadleafSprayTexture = () => {
+  const texture = createTexture(256, 256, (context) => {
+    context.clearRect(0, 0, 256, 256)
+    context.lineCap = 'round'
+    const line = (x: number, y: number, ex: number, ey: number, width: number) => {
+      context.strokeStyle = '#77704a'
+      context.lineWidth = width
+      context.beginPath()
+      context.moveTo(x, y)
+      context.quadraticCurveTo((x + ex) / 2 + 3, (y + ey) / 2, ex, ey)
+      context.stroke()
+    }
+    const leaf = (x: number, y: number, angle: number, length: number, seed: number) => {
+      context.save()
+      context.translate(x, y)
+      context.rotate(angle)
+      const shade = 105 + Math.floor(sample(seed) * 48)
+      context.fillStyle = `rgb(${Math.floor(shade * 0.83)}, ${shade}, ${Math.floor(shade * 0.70)})`
+      context.beginPath()
+      context.moveTo(0, 0)
+      context.quadraticCurveTo(length * 0.45, -length * 0.42, length, 0)
+      context.quadraticCurveTo(length * 0.48, length * 0.36, 0, 0)
+      context.fill()
+      context.strokeStyle = 'rgba(173, 180, 115, 0.5)'
+      context.lineWidth = 0.8
+      context.beginPath()
+      context.moveTo(1, 0)
+      context.lineTo(length * 0.83, 0)
+      context.stroke()
+      context.restore()
+    }
+    line(128, 249, 127, 20, 3)
+    for (let branch = 0; branch < 12; branch += 1) {
+      const side = branch % 2 ? 1 : -1
+      const y = 229 - branch * 16
+      const ex = 128 + side * (70 - branch * 2.8 + sample(branch + 803) * 10)
+      const ey = y - 34 - sample(branch + 809) * 12
+      line(128, y, ex, ey, 1.8)
+      for (let n = 0; n < 7; n += 1) {
+        const t = 0.16 + n * 0.13
+        const x = 128 + (ex - 128) * t, ly = y + (ey - y) * t
+        const angle = Math.atan2(ey - y, ex - 128) + (n % 2 ? 1 : -1) * 0.78
+        leaf(x, ly, angle, 23 + sample(branch * 7 + n + 817) * 12, branch * 11 + n + 829)
+      }
+    }
+    leaf(127, 30, -Math.PI / 2, 24, 913)
+    // 立体の葉と細枝に使う不透明な白い領域。
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, 24, 24)
+    context.fillRect(0, 232, 24, 24)
+  })
+  texture.wrapS = ClampToEdgeWrapping
+  texture.wrapT = ClampToEdgeWrapping
+  return texture
+}
+
 export const createNeedleTexture = () => createTexture(256, 256, (context, width, height) => {
   context.fillStyle = '#687b50'
   context.fillRect(0, 0, width, height)
