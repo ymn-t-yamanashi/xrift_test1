@@ -27,6 +27,15 @@ export const getHillsideStrength = (distanceMeters: number, side: number) => {
   ))
 }
 
+// 壁と路肩の形状を残し、奥の斜面だけを公開地表の横断形状へつなぐ。
+export const getHillsideGroundWeight = (
+  distanceMeters: number, signedLateralDistance: number, roadHalfWidth: number,
+) => {
+  const edgeDistance = Math.abs(signedLateralDistance) - roadHalfWidth
+  return getHillsideStrength(distanceMeters, Math.sign(signedLateralDistance))
+    * smoothStep((edgeDistance - 7) / 21) * (1 - smoothStep((edgeDistance - 40) / 35))
+}
+
 export const hasHillsideBankAt = (distanceMeters: number, side: number) =>
   ESTIMATED_HILLSIDES.some((section) => section.side === side && section.bankRiseMeters > 0
     && distanceMeters > section.fromMeters && distanceMeters < section.toMeters)

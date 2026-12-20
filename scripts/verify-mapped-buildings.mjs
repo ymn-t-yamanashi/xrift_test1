@@ -53,7 +53,7 @@ const groundAt = (x, z) => {
   const ground = d.getTerrainHeight(x, z, points, index)
   return d.getTerrainPlacementHeight(x, z, points, index, ground)
 }
-let foundationChecks = 0
+let foundationChecks = 0, worstFoundationGap = -Infinity, worstFoundationAt = ''
 for (const site of sites) for (let i = 0; i < site.outline.length; i++) {
   const [ax, az] = site.outline[i], [bx, bz] = site.outline[(i + 1) % site.outline.length]
   const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4))
@@ -63,12 +63,14 @@ for (const site of sites) for (let i = 0; i < site.outline.length; i++) {
     const b = groundAt(...at((j + 1) / steps)) - d.BUILDING_FOUNDATION_DEPTH_METERS
     for (let k = 1; k < 8; k++) {
       const t = k / 8, ground = groundAt(...at((j + t) / steps))
-      assert.ok(a * (1 - t) + b * t < ground - 0.05, '基礎と地形の間に隙間があります')
+      const gap = a * (1 - t) + b * t - ground
+      if (gap > worstFoundationGap) { worstFoundationGap = gap; worstFoundationAt = `${site.id} / 辺${i}` }
       foundationChecks++
     }
   }
 }
 assert.ok(foundationChecks > 1000)
+assert.ok(worstFoundationGap < -0.05, `基礎と地形の間に隙間があります ${worstFoundationAt} / ${worstFoundationGap.toFixed(3)}m`)
 // 用途が不明な建物や複雑な外形に推定屋根を適用しない。
 const rectangle = [[0, 0], [6, 0], [6, 10], [0, 10]]
 assert.equal(d.getBuildingRoofLayout(rectangle, ['461'], 6, 2, 1), null)

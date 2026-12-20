@@ -112,7 +112,8 @@ export const isNearMappedBuilding = (x: number, z: number, margin = 0) => {
 }
 
 type Vertex = readonly [number, number, number]
-export const BUILDING_FOUNDATION_DEPTH_METERS = 1.5
+// 急斜面で外形の補間が地表を上回る箇所にも基礎を届かせる。
+export const BUILDING_FOUNDATION_DEPTH_METERS = 4.5
 
 // PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
 export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {

@@ -8,6 +8,7 @@ const bundle = await build({
     contents: `
       export * from './terrainHeight'
       export * from './shizuokaTerrain'
+      export * from './terrainHillside'
       export { getTerrainReferenceHeight } from './terrainReferenceHeight'
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export * from './routeSpatialIndex'
@@ -49,11 +50,15 @@ for (const { station, offset, height } of baseline.samples) {
   const projection = d.getNearestRouteProjection(x, z, points, index)
   const halfWidth = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
   const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
+  const weight = d.getHillsideGroundWeight(projection.nearestDistanceMeters, projection.signedLateralDistance, halfWidth)
+  const hillside = d.getHillsideTerrainRise(x, z, points, projection.nearestDistance, halfWidth)
+  const { rawRelief } = d.getShizuokaReliefInputs(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
+  const hillsideCorrection = d.getShizuokaGroundHeight(x, z) === null ? 0 : (rawRelief - hillside - relief) * weight
   if (projection.nearestDistance <= halfWidth + 3) assert.equal(relief, 0, '道路と側溝付近の起伏を変更しています')
   const oldProjection = d.getNearestRouteProjection(x, z, legacyPoints, legacyIndex)
   const newReference = d.getTerrainReferenceHeight(x, z, points, projection.nearestHeight, projection.nearestDistance, halfWidth)
   const oldReference = d.getTerrainReferenceHeight(x, z, legacyPoints, oldProjection.nearestHeight, oldProjection.nearestDistance, halfWidth)
-  const error = Math.abs(actual - relief - (newReference - oldReference) - height)
+  const error = Math.abs(actual - relief - hillsideCorrection - (newReference - oldReference) - height)
   maxError = Math.max(maxError, error)
   assert.ok(error <= 0.01, `公開標高の加算前の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)
 }
