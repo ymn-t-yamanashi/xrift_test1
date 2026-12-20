@@ -9,9 +9,10 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
+import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
 
 export interface WorldProps {
@@ -1471,6 +1472,102 @@ const ObservedPavementChevrons = ({ points }: { points: readonly RoadPoint[] }) 
   )
 }
 
+const createObservedCrosswalkGeometry = (points: readonly RoadPoint[]) => {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const crosswalk = OBSERVED_PARKWAY_CROSSWALK
+  const firstStripeDistance = crosswalk.distanceMeters - ((crosswalk.stripeCount - 1) * crosswalk.stripeCenterSpacingMeters) / 2
+  const halfRoadWidth = getRoadWidthAtDistance(crosswalk.distanceMeters) / 2
+  const heightOffset = 0.05
+
+  for (let stripeIndex = 0; stripeIndex < crosswalk.stripeCount; stripeIndex += 1) {
+    const centerDistance = firstStripeDistance + stripeIndex * crosswalk.stripeCenterSpacingMeters
+    const startFrame = getRouteFrame(points, centerDistance - crosswalk.stripeWidthMeters / 2)
+    const endFrame = getRouteFrame(points, centerDistance + crosswalk.stripeWidthMeters / 2)
+    const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
+      frame.point.x + frame.normal.x * lateralOffset,
+      frame.point.y + heightOffset,
+      frame.point.z + frame.normal.z * lateralOffset,
+    ]
+    const baseVertex = vertices.length / 3
+    vertices.push(
+      ...positionAt(startFrame, -halfRoadWidth),
+      ...positionAt(startFrame, halfRoadWidth),
+      ...positionAt(endFrame, -halfRoadWidth),
+      ...positionAt(endFrame, halfRoadWidth),
+    )
+    indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedParkwayCrosswalk = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createObservedCrosswalkGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial color="#eeeae2" transparent opacity={0.92} depthWrite={false} toneMapped={false} side={DoubleSide} />
+    </mesh>
+  )
+}
+
+const createObservedPavementDirectionArrowGeometry = (points: readonly RoadPoint[]) => {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const heightOffset = 0.052
+  const positionAt = (distanceMeters: number, lateralOffsetMeters: number): [number, number, number] => {
+    const frame = getRouteFrame(points, distanceMeters)
+    return [
+      frame.point.x + frame.normal.x * lateralOffsetMeters,
+      frame.point.y + heightOffset,
+      frame.point.z + frame.normal.z * lateralOffsetMeters,
+    ]
+  }
+
+  OBSERVED_PAVEMENT_DIRECTION_ARROWS.forEach((arrow) => {
+    const lateralCenter = arrow.side * getRoadWidthAtDistance(arrow.distanceMeters) / 4
+    const direction = arrow.direction
+    const baseVertex = vertices.length / 3
+    vertices.push(
+      ...positionAt(arrow.distanceMeters - direction * 1.05, lateralCenter - 0.16),
+      ...positionAt(arrow.distanceMeters + direction * 0.25, lateralCenter - 0.16),
+      ...positionAt(arrow.distanceMeters - direction * 1.05, lateralCenter + 0.16),
+      ...positionAt(arrow.distanceMeters + direction * 0.25, lateralCenter + 0.16),
+      ...positionAt(arrow.distanceMeters + direction * 0.22, lateralCenter - 0.55),
+      ...positionAt(arrow.distanceMeters + direction * 1.05, lateralCenter),
+      ...positionAt(arrow.distanceMeters + direction * 0.22, lateralCenter + 0.55),
+    )
+    indices.push(
+      baseVertex, baseVertex + 1, baseVertex + 2,
+      baseVertex + 2, baseVertex + 1, baseVertex + 3,
+      baseVertex + 4, baseVertex + 5, baseVertex + 6,
+    )
+  })
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const ObservedPavementDirectionArrows = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createObservedPavementDirectionArrowGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial color="#eeeae2" transparent opacity={0.92} depthWrite={false} toneMapped={false} side={DoubleSide} />
+    </mesh>
+  )
+}
+
 const createMossPatchGeometry = () => {
   const geometry = new BufferGeometry()
   const positions: number[] = [0, 0, 0]
@@ -1810,11 +1907,131 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
       <ObservedPavementChevrons points={points} />
+      <ObservedParkwayCrosswalk points={points} />
+      <ObservedPavementDirectionArrows points={points} />
       <Guardrails points={points} />
       <ObservedDrainageChannel points={points} />
       <RetainingWall points={points} />
       <RoadsideMarkers points={points} />
     </>
+  )
+}
+
+const makeSummitHotelSignTexture = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 320
+  const context = canvas.getContext('2d')
+  if (!context) return null
+
+  context.fillStyle = '#243c34'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.strokeStyle = '#d2bf7d'
+  context.lineWidth = 10
+  context.strokeRect(10, 10, canvas.width - 20, canvas.height - 20)
+  context.fillStyle = '#f6f2df'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.font = 'bold 88px sans-serif'
+  context.fillText('日本平ホテル', canvas.width / 2, 132)
+  context.font = '34px sans-serif'
+  context.fillText('NIHONDAIRA HOTEL', canvas.width / 2, 232)
+
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  texture.anisotropy = 8
+  return texture
+}
+
+const createSummitParkingMarkings = () => {
+  const vertices: number[] = []
+  const indices: number[] = []
+  const lineWidthMeters = 0.12
+  const lineHeight = 0.052
+  const halfDepth = SUMMIT_PARKING_PROTOTYPE.depthMeters / 2
+  const aisleHalfWidth = SUMMIT_PARKING_PROTOTYPE.aisleWidthMeters / 2
+  const rowOuterEdge = aisleHalfWidth + SUMMIT_PARKING_PROTOTYPE.stallDepthMeters
+  const rowStart = -halfDepth + SUMMIT_PARKING_PROTOTYPE.stallStartOffsetMeters
+  const rowEnd = rowStart + SUMMIT_PARKING_PROTOTYPE.stallCountPerSide * SUMMIT_PARKING_PROTOTYPE.stallWidthMeters
+
+  const addMarking = (centerX: number, centerZ: number, width: number, depth: number) => {
+    const baseVertex = vertices.length / 3
+    vertices.push(
+      centerX - width / 2, lineHeight, centerZ - depth / 2,
+      centerX + width / 2, lineHeight, centerZ - depth / 2,
+      centerX + width / 2, lineHeight, centerZ + depth / 2,
+      centerX - width / 2, lineHeight, centerZ + depth / 2,
+    )
+    indices.push(baseVertex, baseVertex + 2, baseVertex + 1, baseVertex, baseVertex + 3, baseVertex + 2)
+  }
+
+  for (const side of [-1, 1]) {
+    const rowCenter = side * (aisleHalfWidth + SUMMIT_PARKING_PROTOTYPE.stallDepthMeters / 2)
+    addMarking(side * aisleHalfWidth, (rowStart + rowEnd) / 2, lineWidthMeters, rowEnd - rowStart)
+    addMarking(side * rowOuterEdge, (rowStart + rowEnd) / 2, lineWidthMeters, rowEnd - rowStart)
+    for (let stallIndex = 0; stallIndex <= SUMMIT_PARKING_PROTOTYPE.stallCountPerSide; stallIndex += 1) {
+      addMarking(
+        rowCenter,
+        rowStart + stallIndex * SUMMIT_PARKING_PROTOTYPE.stallWidthMeters,
+        SUMMIT_PARKING_PROTOTYPE.stallDepthMeters,
+        lineWidthMeters,
+      )
+    }
+  }
+
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const SummitParking = ({ points }: { points: readonly RoadPoint[] }) => {
+  const layout = useMemo(() => getSummitParkingLayout(points), [points])
+  const asphaltTexture = useMemo(createRoadTexture, [])
+  const markingsGeometry = useMemo(createSummitParkingMarkings, [])
+  const signTexture = useMemo(makeSummitHotelSignTexture, [])
+  const surfaceMaterial = useMemo(() => new MeshStandardMaterial({ map: asphaltTexture, color: '#ffffff', roughness: 0.98 }), [asphaltTexture])
+  useEffect(() => () => {
+    asphaltTexture.dispose()
+    markingsGeometry.dispose()
+    signTexture?.dispose()
+    surfaceMaterial.dispose()
+  }, [asphaltTexture, markingsGeometry, signTexture, surfaceMaterial])
+
+  const signX = SUMMIT_PARKING_PROTOTYPE.widthMeters / 2 - 2.7
+  const signZ = -SUMMIT_PARKING_PROTOTYPE.depthMeters / 2 + 4.2
+
+  return (
+    <group position={[layout.centerX, layout.centerY, layout.centerZ]} rotation={[0, layout.heading, 0]}>
+      <RigidBody type="fixed" colliders={false} position={[0, 0.02, 0]} friction={1} restitution={0}>
+        <CuboidCollider args={[layout.widthMeters / 2, 0.02, layout.depthMeters / 2]} />
+      </RigidBody>
+      <mesh position={[0, 0.02, 0]} material={surfaceMaterial} receiveShadow castShadow>
+        <boxGeometry args={[layout.widthMeters, 0.04, layout.depthMeters]} />
+      </mesh>
+      <mesh geometry={markingsGeometry}>
+        <meshBasicMaterial color="#eeeade" toneMapped={false} side={DoubleSide} />
+      </mesh>
+      <group position={[signX, 0, signZ]}>
+        {[-1, 1].map((side) => (
+          <mesh key={`summit-hotel-sign-post-${side}`} position={[side * 1.55, 1.15, 0]} castShadow>
+            <boxGeometry args={[0.12, 2.3, 0.12]} />
+            <meshStandardMaterial color="#4e5652" roughness={0.86} />
+          </mesh>
+        ))}
+        <mesh position={[0, 2.65, 0]} castShadow>
+          <boxGeometry args={[3.7, 1.12, 0.14]} />
+          <meshStandardMaterial color="#243c34" roughness={0.82} />
+        </mesh>
+        {signTexture && (
+          <mesh position={[0, 2.65, -0.071]}>
+            <planeGeometry args={[3.5, 0.96]} />
+            <meshBasicMaterial map={signTexture} side={DoubleSide} toneMapped={false} />
+          </mesh>
+        )}
+      </group>
+    </group>
   )
 }
 
@@ -2300,7 +2517,8 @@ const GROUND_COVER_PROTOTYPE_TO_METERS = 1220
 
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
-    const routeSegmentIndex = createRouteSegmentIndex(points)
+    const routeSegmentIndex = createTreeClearanceRouteIndex(points)
+    const parkingLayout = getSummitParkingLayout(points)
     const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const groundCover: Array<{ position: [number, number, number]; scale: [number, number, number]; yaw: number }> = []
@@ -2332,13 +2550,16 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const scale = row === 0
             ? 1.6 + variation(point.distanceMeters, side, row, 3) * 0.9
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
-          trees.push({
-            position: [x, ground.height, z],
-            scale,
-            species: variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
-            foliageHue: variation(point.distanceMeters, side, row, 10),
-            foliageLightness: variation(point.distanceMeters, side, row, 11),
-          })
+          // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
+          if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)) {
+            trees.push({
+              position: [x, ground.height, z],
+              scale,
+              species: variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
+              foliageHue: variation(point.distanceMeters, side, row, 10),
+              foliageLightness: variation(point.distanceMeters, side, row, 11),
+            })
+          }
         }
 
         if (point.distanceMeters >= GROUND_COVER_PROTOTYPE_FROM_METERS && point.distanceMeters <= GROUND_COVER_PROTOTYPE_TO_METERS) {
@@ -2348,15 +2569,17 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
             const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
             const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
-            groundCover.push({
-              position: [x, ground.height + 0.015, z],
-              scale: [
-                0.85 + variation(point.distanceMeters, side, clusterIndex, 14) * 0.35,
-                0.8 + variation(point.distanceMeters, side, clusterIndex, 15) * 0.35,
-                0.85 + variation(point.distanceMeters, side, clusterIndex, 16) * 0.35,
-              ],
-              yaw: variation(point.distanceMeters, side, clusterIndex, 17) * Math.PI * 2,
-            })
+            if (!isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)) {
+              groundCover.push({
+                position: [x, ground.height + 0.015, z],
+                scale: [
+                  0.85 + variation(point.distanceMeters, side, clusterIndex, 14) * 0.35,
+                  0.8 + variation(point.distanceMeters, side, clusterIndex, 15) * 0.35,
+                  0.85 + variation(point.distanceMeters, side, clusterIndex, 16) * 0.35,
+                ],
+                yaw: variation(point.distanceMeters, side, clusterIndex, 17) * Math.PI * 2,
+              })
+            }
           }
         }
 
@@ -2368,10 +2591,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
-          shrubs.push({
-            position: [x, ground.height - 0.2, z],
-            scale: [scaleX, 0.65 + variation(point.distanceMeters, side, shrubIndex, 8) * 0.45, 0.8 + variation(point.distanceMeters, side, shrubIndex, 9) * 0.6],
-          })
+          if (!isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)) {
+            shrubs.push({
+              position: [x, ground.height - 0.2, z],
+              scale: [scaleX, 0.65 + variation(point.distanceMeters, side, shrubIndex, 8) * 0.45, 0.8 + variation(point.distanceMeters, side, shrubIndex, 9) * 0.6],
+            })
+          }
         }
       }
     })
@@ -2526,6 +2751,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <Terrain />
         <DistantLandscape />
         <Road points={ROAD_RENDER_POINTS} />
+        <SummitParking points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
         <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
         {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}

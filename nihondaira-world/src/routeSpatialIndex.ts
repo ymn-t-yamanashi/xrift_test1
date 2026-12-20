@@ -11,7 +11,7 @@ export interface NearestRouteProjection {
   nearestDistanceMeters: number
 }
 
-interface RouteSegmentIndexNode {
+export interface RouteSegmentIndexNode {
   minX: number
   maxX: number
   minZ: number

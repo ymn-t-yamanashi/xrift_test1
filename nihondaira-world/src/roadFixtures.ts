@@ -323,6 +323,32 @@ export const OBSERVED_PAVEMENT_CHEVRONS = [
   })),
 ] as const
 
+// 山頂駐車場進入部の横断歩道と進行方向矢印。位置・左右はStreet Viewからの近似。
+// 横断歩道は白線幅0.45m、白線間隔0.45mとなる中心間隔0.9mを採用。現地の実測値ではない。
+export const OBSERVED_PARKWAY_CROSSWALK = {
+  distanceMeters: 6637,
+  stripeCount: 5,
+  stripeCenterSpacingMeters: 0.9,
+  stripeWidthMeters: 0.45,
+} as const
+
+export const OBSERVED_PAVEMENT_DIRECTION_ARROWS = [
+  { distanceMeters: 6656, side: -1, direction: 1 },
+  { distanceMeters: 6663, side: 1, direction: -1 },
+] as const
+
+// Issue #33向けの山頂駐車場プロトタイプ。既存OSM終点に接続する寸法・区画数の近似で、現地測量値ではない。
+export const SUMMIT_PARKING_PROTOTYPE = {
+  widthMeters: 26,
+  depthMeters: 44,
+  centerOffsetFromRouteEndMeters: 21.5,
+  aisleWidthMeters: 8,
+  stallCountPerSide: 12,
+  stallWidthMeters: 2.5,
+  stallDepthMeters: 5.2,
+  stallStartOffsetMeters: 5,
+} as const
+
 // 2026年5月、34.96446, 138.45078のStreet Viewで確認した黄色い斜線表示。枚数・間隔・幅・駅程は画像からの概算。
 export const OBSERVED_YELLOW_PAVEMENT_STRIPES = {
   centerDistanceMeters: 3010,
