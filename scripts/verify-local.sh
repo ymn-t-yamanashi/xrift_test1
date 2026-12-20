@@ -24,6 +24,7 @@ node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
 node "${repo_root}/scripts/verify-historic-bridge.mjs"
 node "${repo_root}/scripts/verify-museum-sign.mjs"
+node "${repo_root}/scripts/verify-weathered-guardrail.mjs"
 npx --yes @xrift/cli@0.27.0 check
 
 node --input-type=module -e '
@@ -132,7 +133,7 @@ if (anchors.some((anchor) => {
 if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1")) {
   throw new Error("1ワールド単位=1mの設定がありません");
 }
-const worldSource = fs.readFileSync("src/World.tsx", "utf8");
+const worldSource = fs.readFileSync("src/World.tsx", "utf8") + "\n" + fs.readFileSync("src/guardrailGeometry.ts", "utf8");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
   || shoulderWidthPerSide !== 0.5
@@ -243,7 +244,7 @@ const failedObservedFixtureChecks = observedFixtureChecks.filter(([, passed]) =>
 if (failedObservedFixtureChecks.length > 0) {
   throw new Error(`Street Viewアセットの検証に失敗しました: ${failedObservedFixtureChecks.join(", ")}`)
 }
-if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("const getGuardrailSampleIndices") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)") || !worldSource.includes("hasGuardrailCollisionAt(distanceMeters, side)") || !roadFixturesSource.includes("GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1") || !roadFixturesSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2") || !worldSource.includes("getRouteMiterNormal(points, pointIndex)") || !roadGeometrySource.includes("export const getRouteMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) >= 0.08") || !worldSource.includes("position={[segment.midpoint.x, segment.midpoint.y, segment.midpoint.z]}")) {
+if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("const getGuardrailSampleIndices") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)") || !worldSource.includes("hasGuardrailCollisionAt(distanceMeters, side)") || !roadFixturesSource.includes("GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1") || !roadFixturesSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2") || !worldSource.includes("getRouteMiterNormal(points, pointIndex)") || !roadGeometrySource.includes("export const getRouteMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry.standard}") || !worldSource.includes("<mesh geometry={railGeometry.weathered}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) >= 0.08") || !worldSource.includes("position={[segment.midpoint.x, segment.midpoint.y, segment.midpoint.z]}")) {
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
 }
 const textureSource = fs.readFileSync("src/textures.ts", "utf8");

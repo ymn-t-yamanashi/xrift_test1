@@ -21,6 +21,18 @@ export const GUARDRAIL_GEOMETRY = {
   postHeightMeters: 0.7,
 } as const
 
+// 1.2km付近のStreet Viewで見える茶色の防護柵と淡い地衣類状の斑点。区間端は目視推定。
+export const OBSERVED_WEATHERED_GUARDRAIL = {
+  fromDistanceMeters: 1200,
+  toDistanceMeters: 1208,
+  side: -1,
+} as const
+
+export const isWeatheredGuardrailAt = (distanceMeters: number, side: number) =>
+  side === OBSERVED_WEATHERED_GUARDRAIL.side
+  && distanceMeters >= OBSERVED_WEATHERED_GUARDRAIL.fromDistanceMeters
+  && distanceMeters < OBSERVED_WEATHERED_GUARDRAIL.toDistanceMeters
+
 export const GUARDRAIL_BEAM_PROFILE = Array.from({ length: 9 }, (_, index) => {
   const progress = index / 8
   return {

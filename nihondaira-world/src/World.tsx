@@ -10,13 +10,14 @@ import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
+import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
-import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
+import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -27,48 +28,6 @@ interface SegmentDecoration {
   angle: number
   length: number
   midpoint: RouteWorldPoint
-}
-
-const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
-  if (index === 0 || index === points.length - 1) return 0
-  const previous = points[index - 1]
-  const point = points[index]
-  const next = points[index + 1]
-  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
-  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
-  const dot = ((point.x - previous.x) * (next.x - point.x) + (point.z - previous.z) * (next.z - point.z)) / (incomingLength * outgoingLength)
-  return Math.acos(Math.min(1, Math.max(-1, dot)))
-}
-
-const getGuardrailSampleIndices = (
-  points: readonly RoadPoint[],
-  side: number,
-  sampleSpacingMeters: number,
-  barrierAt = hasGuardrailAt,
-) => points.flatMap((point, index) => {
-  const isEndpoint = index === 0 || index === points.length - 1
-  const samplePosition = (point.distanceMeters - points[0].distanceMeters) / sampleSpacingMeters
-  const isBeamSampleStation = Math.abs(samplePosition - Math.round(samplePosition)) < 1e-7
-  const isSharpTurn = getTurnAngle(points, index) >= 0.08
-  const guardrailBefore = barrierAt(point.distanceMeters - 0.5, side)
-  const guardrailAfter = barrierAt(point.distanceMeters + 0.5, side)
-  return isEndpoint || isBeamSampleStation || isSharpTurn || guardrailBefore !== guardrailAfter ? [index] : []
-})
-
-const getGuardrailCenter = (
-  points: readonly RoadPoint[],
-  pointIndex: number,
-  side: number,
-  roadEdgeClearanceMeters = GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS,
-) => {
-  const point = points[pointIndex]
-  const miter = getRouteMiterNormal(points, pointIndex)
-  const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
-  return {
-    x: point.x + miter.x * offset * side,
-    y: point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
-    z: point.z + miter.z * offset * side,
-  }
 }
 
 const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => {
@@ -376,112 +335,6 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
   return geometry
 }
 
-const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
-  const geometry = new BufferGeometry()
-  const vertices: number[] = []
-  const indices: number[] = []
-
-  for (const side of [-1, 1]) {
-    const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)
-    const sideStart = vertices.length / 3
-    sampleIndices.forEach((pointIndex) => {
-      const point = points[pointIndex]
-      const miter = getRouteMiterNormal(points, pointIndex)
-      const normalLength = Math.hypot(miter.x, miter.z) || 1
-      const normalX = miter.x / normalLength
-      const normalZ = miter.z / normalLength
-      const center = getGuardrailCenter(points, pointIndex, side)
-      GUARDRAIL_BEAM_PROFILE.forEach((profilePoint) => {
-        const lateralOffset = profilePoint.depthMeters * side
-        const frontX = center.x - normalX * lateralOffset
-        const frontZ = center.z - normalZ * lateralOffset
-        vertices.push(
-          frontX,
-          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
-          frontZ,
-          frontX + normalX * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
-          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
-          frontZ + normalZ * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
-        )
-      })
-    })
-
-    const segmentEnabled = sampleIndices.slice(0, -1).map((pointIndex, sampleIndex) => {
-      const nextPoint = points[sampleIndices[sampleIndex + 1]]
-      return hasGuardrailAt((points[pointIndex].distanceMeters + nextPoint.distanceMeters) / 2, side)
-    })
-
-    const appendCap = (sampleIndex: number) => {
-      const ringStart = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
-      const centerIndex = vertices.length / 3
-      const ringIndices = [
-        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + profileIndex * 2),
-        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + (GUARDRAIL_BEAM_PROFILE.length - 1 - profileIndex) * 2 + 1),
-      ]
-      let centerX = 0
-      let centerY = 0
-      let centerZ = 0
-      for (const ringIndex of ringIndices) {
-        const vertexIndex = ringIndex * 3
-        centerX += vertices[vertexIndex]
-        centerY += vertices[vertexIndex + 1]
-        centerZ += vertices[vertexIndex + 2]
-      }
-      vertices.push(centerX / ringIndices.length, centerY / ringIndices.length, centerZ / ringIndices.length)
-      for (let ringIndex = 0; ringIndex < ringIndices.length; ringIndex += 1) {
-        indices.push(centerIndex, ringIndices[ringIndex], ringIndices[(ringIndex + 1) % ringIndices.length])
-      }
-    }
-
-    segmentEnabled.forEach((enabled, sampleIndex) => {
-      if (!enabled) return
-      const current = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
-      const next = current + GUARDRAIL_BEAM_PROFILE.length * 2
-      for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex += 1) {
-        const currentFront = current + profileIndex * 2
-        const currentBack = currentFront + 1
-        const nextFront = next + profileIndex * 2
-        const nextBack = nextFront + 1
-        indices.push(
-          currentFront,
-          nextFront,
-          nextFront + 2,
-          currentFront,
-          nextFront + 2,
-          currentFront + 2,
-          currentBack,
-          currentBack + 2,
-          nextBack + 2,
-          currentBack,
-          nextBack + 2,
-          nextBack,
-        )
-      }
-      const lastProfileIndex = GUARDRAIL_BEAM_PROFILE.length - 1
-      const currentBottomFront = current
-      const currentBottomBack = current + 1
-      const nextBottomFront = next
-      const nextBottomBack = next + 1
-      const currentTopFront = current + lastProfileIndex * 2
-      const currentTopBack = currentTopFront + 1
-      const nextTopFront = next + lastProfileIndex * 2
-      const nextTopBack = nextTopFront + 1
-      indices.push(
-        currentBottomFront, currentBottomBack, nextBottomBack,
-        currentBottomFront, nextBottomBack, nextBottomFront,
-        currentTopFront, nextTopFront, nextTopBack,
-        currentTopFront, nextTopBack, currentTopBack,
-      )
-      if (sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]) appendCap(sampleIndex)
-      if (sampleIndex === segmentEnabled.length - 1 || !segmentEnabled[sampleIndex + 1]) appendCap(sampleIndex + 1)
-    })
-  }
-
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
 
 const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
@@ -709,10 +562,15 @@ const CenterLineMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
   const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.35, roughness: 0.58, side: DoubleSide }), [])
+  const weatheredTexture = useMemo(createWeatheredGuardrailTexture, [])
+  const weatheredMaterial = useMemo(() => new MeshStandardMaterial({ map: weatheredTexture, metalness: 0.18, roughness: 0.82, side: DoubleSide }), [weatheredTexture])
   useEffect(() => () => {
-    railGeometry.dispose()
+    railGeometry.standard.dispose()
+    railGeometry.weathered.dispose()
     railMaterial.dispose()
-  }, [railGeometry, railMaterial])
+    weatheredMaterial.dispose()
+    weatheredTexture.dispose()
+  }, [railGeometry, railMaterial, weatheredMaterial, weatheredTexture])
   const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
   const posts = useMemo(() => {
     const stations = new Map<string, { distanceMeters: number; side: number }>()
@@ -773,7 +631,8 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         height={GUARDRAIL_GEOMETRY.postHeightMeters}
         color={COLORS.guardrailShadow}
       />
-      <mesh geometry={railGeometry} material={railMaterial} castShadow receiveShadow />
+      <mesh geometry={railGeometry.standard} material={railMaterial} castShadow receiveShadow />
+      <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
         {collisionSegments.map(({ segment }, index) => (
           <CuboidCollider

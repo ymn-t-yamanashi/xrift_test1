@@ -1,0 +1,191 @@
+import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { getRoadSurfaceWidthAtDistance } from './constants'
+import { getRouteMiterNormal } from './roadGeometry'
+import type { RoadPoint, RouteWorldPoint } from './route'
+import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, isWeatheredGuardrailAt, OBSERVED_WEATHERED_GUARDRAIL } from './roadFixtures'
+
+const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
+  if (index === 0 || index === points.length - 1) return 0
+  const previous = points[index - 1]
+  const point = points[index]
+  const next = points[index + 1]
+  const incomingLength = Math.hypot(point.x - previous.x, point.z - previous.z) || 1
+  const outgoingLength = Math.hypot(next.x - point.x, next.z - point.z) || 1
+  const dot = ((point.x - previous.x) * (next.x - point.x) + (point.z - previous.z) * (next.z - point.z)) / (incomingLength * outgoingLength)
+  return Math.acos(Math.min(1, Math.max(-1, dot)))
+}
+
+export const getGuardrailSampleIndices = (
+  points: readonly RoadPoint[],
+  side: number,
+  sampleSpacingMeters: number,
+  barrierAt = hasGuardrailAt,
+) => points.flatMap((point, index) => {
+  const isEndpoint = index === 0 || index === points.length - 1
+  const samplePosition = (point.distanceMeters - points[0].distanceMeters) / sampleSpacingMeters
+  const isBeamSampleStation = Math.abs(samplePosition - Math.round(samplePosition)) < 1e-7
+  const isSharpTurn = getTurnAngle(points, index) >= 0.08
+  const guardrailBefore = barrierAt(point.distanceMeters - 0.5, side)
+  const guardrailAfter = barrierAt(point.distanceMeters + 0.5, side)
+  return isEndpoint || isBeamSampleStation || isSharpTurn || guardrailBefore !== guardrailAfter ? [index] : []
+})
+
+export const getGuardrailCenter = (
+  points: readonly RoadPoint[],
+  pointIndex: number,
+  side: number,
+  roadEdgeClearanceMeters = GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS,
+) => {
+  const point = points[pointIndex]
+  const miter = getRouteMiterNormal(points, pointIndex)
+  const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
+  return {
+    x: point.x + miter.x * offset * side,
+    y: point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
+    z: point.z + miter.z * offset * side,
+  }
+}
+
+export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
+  const geometry = new BufferGeometry()
+  const vertices: number[] = []
+  const indices: number[] = []
+  const weatheredIndices: number[] = []
+  const weatheredUvs = new Map<number, [number, number]>()
+
+  for (const side of [-1, 1]) {
+    const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)
+    const sideStart = vertices.length / 3
+    sampleIndices.forEach((pointIndex) => {
+      const point = points[pointIndex]
+      const miter = getRouteMiterNormal(points, pointIndex)
+      const normalLength = Math.hypot(miter.x, miter.z) || 1
+      const normalX = miter.x / normalLength
+      const normalZ = miter.z / normalLength
+      const center = getGuardrailCenter(points, pointIndex, side)
+      GUARDRAIL_BEAM_PROFILE.forEach((profilePoint) => {
+        const lateralOffset = profilePoint.depthMeters * side
+        const frontX = center.x - normalX * lateralOffset
+        const frontZ = center.z - normalZ * lateralOffset
+        if (isWeatheredGuardrailAt(point.distanceMeters, side)
+          || (side === OBSERVED_WEATHERED_GUARDRAIL.side && point.distanceMeters === OBSERVED_WEATHERED_GUARDRAIL.toDistanceMeters)) {
+          const vertexIndex = vertices.length / 3
+          const uv: [number, number] = [
+            (point.distanceMeters - OBSERVED_WEATHERED_GUARDRAIL.fromDistanceMeters) / 8,
+            profilePoint.heightMeters / GUARDRAIL_GEOMETRY.beamHeightMeters + 0.5,
+          ]
+          weatheredUvs.set(vertexIndex, uv)
+          weatheredUvs.set(vertexIndex + 1, uv)
+        }
+        vertices.push(
+          frontX,
+          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
+          frontZ,
+          frontX + normalX * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
+          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
+          frontZ + normalZ * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
+        )
+      })
+    })
+
+    const segmentEnabled = sampleIndices.slice(0, -1).map((pointIndex, sampleIndex) => {
+      const nextPoint = points[sampleIndices[sampleIndex + 1]]
+      return hasGuardrailAt((points[pointIndex].distanceMeters + nextPoint.distanceMeters) / 2, side)
+    })
+
+    const appendCap = (sampleIndex: number) => {
+      const ringStart = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
+      const centerIndex = vertices.length / 3
+      const ringIndices = [
+        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + profileIndex * 2),
+        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + (GUARDRAIL_BEAM_PROFILE.length - 1 - profileIndex) * 2 + 1),
+      ]
+      let centerX = 0
+      let centerY = 0
+      let centerZ = 0
+      for (const ringIndex of ringIndices) {
+        const vertexIndex = ringIndex * 3
+        centerX += vertices[vertexIndex]
+        centerY += vertices[vertexIndex + 1]
+        centerZ += vertices[vertexIndex + 2]
+      }
+      vertices.push(centerX / ringIndices.length, centerY / ringIndices.length, centerZ / ringIndices.length)
+      for (let ringIndex = 0; ringIndex < ringIndices.length; ringIndex += 1) {
+        indices.push(centerIndex, ringIndices[ringIndex], ringIndices[(ringIndex + 1) % ringIndices.length])
+      }
+    }
+
+    segmentEnabled.forEach((enabled, sampleIndex) => {
+      if (!enabled) return
+      const midpoint = (points[sampleIndices[sampleIndex]].distanceMeters + points[sampleIndices[sampleIndex + 1]].distanceMeters) / 2
+      const segmentIndices = isWeatheredGuardrailAt(midpoint, side) ? weatheredIndices : indices
+      const current = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
+      const next = current + GUARDRAIL_BEAM_PROFILE.length * 2
+      for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex += 1) {
+        const currentFront = current + profileIndex * 2
+        const currentBack = currentFront + 1
+        const nextFront = next + profileIndex * 2
+        const nextBack = nextFront + 1
+        segmentIndices.push(
+          currentFront,
+          nextFront,
+          nextFront + 2,
+          currentFront,
+          nextFront + 2,
+          currentFront + 2,
+          currentBack,
+          currentBack + 2,
+          nextBack + 2,
+          currentBack,
+          nextBack + 2,
+          nextBack,
+        )
+      }
+      const lastProfileIndex = GUARDRAIL_BEAM_PROFILE.length - 1
+      const currentBottomFront = current
+      const currentBottomBack = current + 1
+      const nextBottomFront = next
+      const nextBottomBack = next + 1
+      const currentTopFront = current + lastProfileIndex * 2
+      const currentTopBack = currentTopFront + 1
+      const nextTopFront = next + lastProfileIndex * 2
+      const nextTopBack = nextTopFront + 1
+      segmentIndices.push(
+        currentBottomFront, currentBottomBack, nextBottomBack,
+        currentBottomFront, nextBottomBack, nextBottomFront,
+        currentTopFront, nextTopFront, nextTopBack,
+        currentTopFront, nextTopBack, currentTopBack,
+      )
+      if (sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]) appendCap(sampleIndex)
+      if (sampleIndex === segmentEnabled.length - 1 || !segmentEnabled[sampleIndex + 1]) appendCap(sampleIndex + 1)
+    })
+  }
+
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+
+  // 全線の頂点にUVを持たせず、斑点を付ける短区間だけを別の形状にまとめる。
+  const compactPositions: number[] = []
+  const compactUvs: number[] = []
+  const compactIndices: number[] = []
+  const compactIndexByVertex = new Map<number, number>()
+  for (const vertexIndex of weatheredIndices) {
+    let compactIndex = compactIndexByVertex.get(vertexIndex)
+    if (compactIndex === undefined) {
+      const uv = weatheredUvs.get(vertexIndex)
+      if (!uv) throw new Error('防護柵の材質座標がありません')
+      compactIndex = compactPositions.length / 3
+      compactIndexByVertex.set(vertexIndex, compactIndex)
+      compactPositions.push(...vertices.slice(vertexIndex * 3, vertexIndex * 3 + 3))
+      compactUvs.push(...uv)
+    }
+    compactIndices.push(compactIndex)
+  }
+  const weathered = new BufferGeometry()
+  weathered.setAttribute('position', new Float32BufferAttribute(compactPositions, 3))
+  weathered.setAttribute('uv', new Float32BufferAttribute(compactUvs, 2))
+  weathered.setIndex(compactIndices)
+  weathered.computeVertexNormals()
+  return { standard: geometry, weathered }
+}

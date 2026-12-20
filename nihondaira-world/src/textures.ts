@@ -134,6 +134,36 @@ export const createRoadRoughnessTexture = () => {
   return texture
 }
 
+// 茶色の防護柵に見える淡い地衣類状の斑点を独立に生成する。
+export const createWeatheredGuardrailTexture = () => createTexture(512, 128, (context, width, height) => {
+  context.fillStyle = '#806b53'
+  context.fillRect(0, 0, width, height)
+  for (let index = 0; index < 2200; index += 1) {
+    const shade = 65 + Math.floor(sample(index + 1201) * 62)
+    context.fillStyle = `rgba(${shade}, ${shade - 6}, ${shade - 13}, 0.18)`
+    const x = sample(index + 1209) * width
+    const y = sample(index + 1217) * height
+    const size = 0.5 + sample(index + 1225) * 1.2
+    fillWrappedEllipse(context, width, height, x, y, size, size * 2.4, 0)
+  }
+  for (let cluster = 0; cluster < 58; cluster += 1) {
+    const x = sample(cluster + 1301) * width
+    const y = sample(cluster + 1311) * height
+    const spread = 2 + sample(cluster + 1321) * 5
+    for (let lobe = 0; lobe < 7; lobe += 1) {
+      const seed = cluster * 11 + lobe
+      const shade = 165 + Math.floor(sample(seed + 1331) * 40)
+      context.fillStyle = `rgba(${shade}, ${shade + 4}, ${shade - 10}, ${0.48 + sample(seed + 1341) * 0.32})`
+      const angle = sample(seed + 1351) * Math.PI * 2
+      const radius = sample(seed + 1361) * spread
+      const size = 1.0 + sample(seed + 1371) * 1.7
+      fillWrappedEllipse(context, width, height,
+        x + Math.cos(angle) * radius, y + Math.sin(angle) * radius * 2.4,
+        size, size * 2.4, 0)
+    }
+  }
+})
+
 export const createRetainingWallTexture = () => createTexture(512, 512, (context, width, height) => {
   context.fillStyle = '#96948e'
   context.fillRect(0, 0, width, height)
