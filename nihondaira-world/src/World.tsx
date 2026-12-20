@@ -12,6 +12,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
+import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
@@ -2425,6 +2426,34 @@ const Terrain = () => {
   )
 }
 
+const RoadLeafLitter = ({ points }: { points: readonly RoadPoint[] }) => {
+  const meshRef = useRef<InstancedMesh>(null)
+  const leaves = useMemo(() => createRoadLeafLitter(points), [points])
+  const geometry = useMemo(createFallenLeafGeometry, [])
+  const material = useMemo(() => new MeshStandardMaterial({
+    vertexColors: true, roughness: 1, side: DoubleSide,
+  }), [])
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current
+    if (!mesh) return
+    const up = new Vector3(0, 1, 0)
+    leaves.forEach(({ position, heading, grade, yaw, scale, color }, index) => {
+      const normal = new Vector3(-grade * Math.sin(heading), 1, -grade * Math.cos(heading)).normalize()
+      const rotation = new Quaternion().setFromUnitVectors(up, normal)
+        .multiply(new Quaternion().setFromAxisAngle(up, yaw))
+      mesh.setMatrixAt(index, new Matrix4().compose(new Vector3(...position), rotation, new Vector3(scale, scale, scale)))
+      mesh.setColorAt(index, new Color(color))
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [leaves])
+  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+
+  return <instancedMesh ref={meshRef} args={[geometry, material, leaves.length]} receiveShadow />
+}
+
 const DistantLandscape = () => {
   const ridges = useMemo(() => DISTANT_RIDGES.map(createDistantRidgeGeometry), [])
   useEffect(() => () => ridges.forEach((geometry) => geometry.dispose()), [ridges])
@@ -2753,6 +2782,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
         <Forest points={ROAD_RENDER_POINTS} />
+        <RoadLeafLitter points={ROAD_RENDER_POINTS} />
         <KilometerPosts points={ROUTE_POINTS} />
         <Tunnel points={ROAD_RENDER_POINTS} />
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
