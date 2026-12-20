@@ -1,6 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, ShapeUtils, Vector2 } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { JUNCTION_BARRIER, JUNCTION_RINGS } from './plateauJunctionData'
+import { PLATEAU_INTERSECTION_CENTER } from './plateauIntersectionData'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadsideParkingHeight } from './roadsideParking'
@@ -25,8 +26,29 @@ export const getJunctionSurfaceHeight = (x: number, z: number, points: readonly 
   return roadY + (groundY - roadY) * blend
 }
 
+// 交差部は路肩の描画面に早めに接続し、舗装の間に地表が露出するのを防ぐ。
+export const getIntersectionSurfaceHeight = (x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
+  const projection = getNearestRouteProjection(x, z, points, index)
+  const half = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
+  const outside = projection.nearestDistance - half
+  if (outside <= 0) return getJunctionSurfaceHeight(x, z, points, index)
+  const ground = getRoadsideParkingHeight(x, z, points, index)
+  const t = Math.min(1, outside / 0.15)
+  return ground - 0.02 + 0.075 * t * t * (3 - 2 * t)
+}
+
+// 本線との接合付近を細かく分割し、離れた枝道の描画量を抑える。
+export const getIntersectionTriangleSpan = (a: Point, b: Point, c: Point) => {
+  const [cx, cz] = PLATEAU_INTERSECTION_CENTER
+  const near = [a, b, c].some(([x, z]) => (x - cx) ** 2 + (z - cz) ** 2 < 40 ** 2)
+  return near ? 0.4 : 1.25
+}
+
 // 外形を細分化し、描画と衝突で同じ地形追従面を使う。
-export const createJunctionGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
+export const createJunctionGeometry = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, shapeRings: readonly (readonly Point[])[] = rings,
+  surfaceHeight = getJunctionSurfaceHeight, maxSpan: number | ((a: Point, b: Point, c: Point) => number) = 1.25,
+) => {
   const positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = []
   const vertices = new Map<string, number>()
   const vertex = ([x, z]: Point) => {
@@ -34,7 +56,7 @@ export const createJunctionGeometry = (points: readonly RoadPoint[], index: Rout
     const previous = vertices.get(key)
     if (previous !== undefined) return previous
     const id = positions.length / 3
-    positions.push(x, getJunctionSurfaceHeight(x, z, points, index), z)
+    positions.push(x, surfaceHeight(x, z, points, index), z)
     uvs.push(x / 12, z / 12)
     colors.push(1, 1, 1)
     vertices.set(key, id)
@@ -45,7 +67,7 @@ export const createJunctionGeometry = (points: readonly RoadPoint[], index: Rout
   const triangle = (a: Point, b: Point, c: Point) => {
     const lengths = [length(a, b), length(b, c), length(c, a)]
     const longest = lengths.indexOf(Math.max(...lengths))
-    if (lengths[longest] > 1.25) {
+    if (lengths[longest] > (typeof maxSpan === 'number' ? maxSpan : maxSpan(a, b, c))) {
       if (longest === 0) { const m = midpoint(a, b); triangle(a, m, c); triangle(m, b, c) }
       else if (longest === 1) { const m = midpoint(b, c); triangle(a, b, m); triangle(a, m, c) }
       else { const m = midpoint(c, a); triangle(a, b, m); triangle(m, b, c) }
@@ -55,8 +77,8 @@ export const createJunctionGeometry = (points: readonly RoadPoint[], index: Rout
     if (Math.abs(cross) < 1e-9) return
     indices.push(vertex(a), vertex(cross > 0 ? c : b), vertex(cross > 0 ? b : c))
   }
-  const vectors = rings.map(r => r.map(([x, z]) => new Vector2(x, z)))
-  const flat = rings.flat()
+  const vectors = shapeRings.map(r => r.map(([x, z]) => new Vector2(x, z)))
+  const flat = shapeRings.flat()
   for (const [a, b, c] of ShapeUtils.triangulateShape(vectors[0], vectors.slice(1))) triangle(flat[a], flat[b], flat[c])
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
@@ -69,10 +91,12 @@ export const createJunctionGeometry = (points: readonly RoadPoint[], index: Rout
 }
 
 // 本線の柵を開けた区間では、進入部の外周から2mの位置に不可視の衝突柵を置く。
-export const createJunctionBarrierSegments = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
+export const createJunctionBarrierSegments = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, paths: readonly (readonly Point[])[] = [JUNCTION_BARRIER],
+) => {
   const segments: { position: [number, number, number]; angle: number; length: number }[] = []
-  for (let i = 1; i < JUNCTION_BARRIER.length; i += 1) {
-    const [ax, az] = JUNCTION_BARRIER[i - 1], [bx, bz] = JUNCTION_BARRIER[i]
+  for (const path of paths) for (let i = 1; i < path.length; i += 1) {
+    const [ax, az] = path[i - 1], [bx, bz] = path[i]
     const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)))
     for (let j = 0; j < steps; j += 1) {
       const x0 = ax + (bx - ax) * j / steps, z0 = az + (bz - az) * j / steps
@@ -85,9 +109,9 @@ export const createJunctionBarrierSegments = (points: readonly RoadPoint[], inde
   return segments
 }
 
-export const isNearJunctionArea = (x: number, z: number, margin = 0) => {
+export const isNearJunctionArea = (x: number, z: number, margin = 0, shapeRings: readonly (readonly Point[])[] = rings) => {
   let inside = false
-  for (const ring of rings) {
+  for (const ring of shapeRings) {
     let inRing = false
     for (let i = 0; i < ring.length; i += 1) {
       const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]

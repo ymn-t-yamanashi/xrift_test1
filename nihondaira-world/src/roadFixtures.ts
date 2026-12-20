@@ -1,5 +1,6 @@
 import { TUNNEL } from './route'
 import { JUNCTION_GAP } from './plateauJunctionData'
+import { PLATEAU_INTERSECTION_GAP } from './plateauIntersectionData'
 import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
 
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
@@ -224,6 +225,13 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     fromDistanceMeters: JUNCTION_GAP.from,
     toDistanceMeters: JUNCTION_GAP.to,
     sides: [JUNCTION_GAP.side],
+    virtualCollider: false,
+  },
+  {
+    // 公開交差部の衝突柵は交差部外周へ移す。
+    fromDistanceMeters: PLATEAU_INTERSECTION_GAP.from,
+    toDistanceMeters: PLATEAU_INTERSECTION_GAP.to,
+    sides: [-1, 1],
     virtualCollider: false,
   },
 ] as const
@@ -562,7 +570,8 @@ export const getGuardrailTerminalPostDistances = (routeLengthMeters: number, sid
 
 // 実物の柵がない区間は見た目だけ開け、コース逸脱防止の見えない衝突柵を残す。
 export const hasVirtualGuardrailAt = (distanceMeters: number, side: number) =>
-  OBSERVED_GUARDRAIL_GAPS.some((gap) => !('virtualCollider' in gap && gap.virtualCollider === false)
+  !(distanceMeters >= PLATEAU_INTERSECTION_GAP.from && distanceMeters <= PLATEAU_INTERSECTION_GAP.to)
+  && OBSERVED_GUARDRAIL_GAPS.some((gap) => !('virtualCollider' in gap && gap.virtualCollider === false)
     && gap.sides.some((gapSide) => gapSide === side)
     && distanceMeters >= gap.fromDistanceMeters
     && distanceMeters <= gap.toDistanceMeters)

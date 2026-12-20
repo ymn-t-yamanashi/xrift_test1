@@ -10,9 +10,11 @@ const bundle = await build({
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const rows = []
+const from = Number(process.argv[2] ?? 1100), to = Number(process.argv[3] ?? 1300)
+if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw Error('駅程範囲が不正です')
 for (let i = 1; i < d.ROAD_RENDER_POINTS.length - 1; i++) {
   const p = d.ROAD_RENDER_POINTS[i]
-  if (p.distanceMeters < 1100 || p.distanceMeters > 1300) continue
+  if (p.distanceMeters < from || p.distanceMeters > to) continue
   const n = d.getRouteMiterNormal(d.ROAD_RENDER_POINTS, i)
   rows.push([p.distanceMeters, p.x, p.z, n.x, n.z, d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2])
 }

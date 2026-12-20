@@ -41,7 +41,8 @@ import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlan
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { isNearMappedRoadArea } from './mappedRoadArea'
-import { createJunctionBarrierSegments, createJunctionGeometry, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
+import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionSurfaceHeight, getIntersectionTriangleSpan, getJunctionSurfaceHeight, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
+import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createBuildingSurfaceTexture } from './buildingSurface'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
@@ -264,6 +265,11 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
       const current = sideStart + index * 2
       const next = current + 2
       const station = (points[samples[index]].distanceMeters + points[samples[index + 1]].distanceMeters) / 2
+      if (side === -1 && station >= PLATEAU_INTERSECTION_GAP.from && station <= PLATEAU_INTERSECTION_GAP.to) {
+        const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
+        const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
+        if (isNearJunctionArea(x, z, 0, PLATEAU_INTERSECTION_RINGS)) continue
+      }
       if (station > SUMMIT_ROAD_FROM && station < SUMMIT_ROAD_TO) {
         const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
         const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
@@ -474,6 +480,23 @@ const createGuardrailBoltGeometry = () => new CylinderGeometry(
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const junctionBarrier = useMemo(() => createJunctionBarrierSegments(points, createRouteSegmentIndex(points)), [points])
+  const intersectionBarrier = useMemo(() => {
+    const index = createRouteSegmentIndex(points)
+    const segments = createJunctionBarrierSegments(points, index, PLATEAU_INTERSECTION_BARRIERS)
+    for (const [pathIndex, path] of PLATEAU_INTERSECTION_BARRIERS.entries()) {
+      const side = pathIndex === 0 ? -1 : 1
+      for (const [station, endpoint] of [[PLATEAU_INTERSECTION_GAP.from, path[0]], [PLATEAU_INTERSECTION_GAP.to, path[path.length - 1]]] as const) {
+        const i = points.findIndex(p => p.distanceMeters === station)
+        if (i < 0) continue
+        const physical = getGuardrailCenter(points, i, side, side === -1 ? GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS)
+        const [x, z] = endpoint
+        const outer = { x, z, y: getJunctionSurfaceHeight(x, z, points, index) + GUARDRAIL_GEOMETRY.beamCenterHeightMeters }
+        const { midpoint, angle, length } = getSegments([physical, outer])[0]
+        if (length > 0.001) segments.push({ position: [midpoint.x, midpoint.y, midpoint.z], angle, length })
+      }
+    }
+    return segments
+  }, [points])
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
   const railCells = useMemo(() => partitionIndexedGeometry(railGeometry.standard), [railGeometry])
   const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.35, roughness: 0.58, side: DoubleSide }), [])
@@ -558,7 +581,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         castShadow receiveShadow dispose={null} />)}
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
-        {junctionBarrier.map(({ position, angle, length }, index) => (
+        {[...junctionBarrier, ...intersectionBarrier].map(({ position, angle, length }, index) => (
           <CuboidCollider key={`junction-barrier-${index}`}
             args={[0.08, GUARDRAIL_GEOMETRY.beamHeightMeters / 2 + 0.02, (length + 0.15) / 2]}
             position={position} rotation={[0, angle, 0]} />
@@ -2063,7 +2086,14 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
   const junctionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points)), [points])
   const junctionCollider = useMemo(() => [junctionGeometry.getAttribute('position').array, junctionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [junctionGeometry])
-  useEffect(() => () => junctionGeometry.dispose(), [junctionGeometry])
+  const intersectionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points), PLATEAU_INTERSECTION_RINGS, getIntersectionSurfaceHeight, getIntersectionTriangleSpan), [points])
+  const intersectionCells = useMemo(() => partitionIndexedGeometry(intersectionGeometry, 48), [intersectionGeometry])
+  const intersectionCollider = useMemo(() => [intersectionGeometry.getAttribute('position').array, intersectionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [intersectionGeometry])
+  useEffect(() => () => {
+    junctionGeometry.dispose()
+    intersectionCells.forEach(({ geometry }) => geometry.dispose())
+    intersectionGeometry.dispose()
+  }, [junctionGeometry, intersectionGeometry, intersectionCells])
   const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
   const roadCollider = useMemo(() => [renderGeometry.getAttribute('position').array, renderGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [renderGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
@@ -2096,7 +2126,9 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
         <TrimeshCollider args={roadCollider} />
         <TrimeshCollider args={junctionCollider} />
+        <TrimeshCollider args={intersectionCollider} />
         <mesh geometry={junctionGeometry} material={roadMaterial} receiveShadow dispose={null} />
+        {intersectionCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={roadMaterial} receiveShadow dispose={null} />)}
         {roadCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>

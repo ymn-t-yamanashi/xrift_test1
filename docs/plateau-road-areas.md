@@ -20,3 +20,18 @@ node scripts/verify-plateau-road-areas.mjs
 `node scripts/audit-plateau-road-widths.mjs` は、本線の各点で法線方向に区域の外周と穴を交差させ、中心を含む連続区間と現行車道の幅を照合する。隧道付近は除外する。重なる区域は横断方向で統合する。
 
 今回の照合では1,016地点で中心を含む区域を確認した。4,310m付近の例では、現行車道の両端より道路区域が片側約2.97m、反対側約4.49m広い。4,300〜4,328m付近を追加調査候補とする。区域は歩道や道路用地を含む可能性があり、この差を舗装幅や待避所の寸法には採用しない。現地の路端・用途・高さは未確認。
+
+## 4.3km付近の交差部と枝道
+
+静岡市PLATEAUの交差部 `tran_c9a83ea6` と接続する道路面 `tran_71edd0bc` を使用した。[道路区域の出典と利用条件](plateau-road-areas.md)に従い、両面の水平外形を統合した。原CityGMLの交差部は `uro:sectionType=4`、枝道は `1`。区分の意味は[国交省の仕様資料](https://www.mlit.go.jp/plateau/file/libraries/doc/plateau_tech_doc_0061_ver01.pdf#page=65)を参照。道路の機能区分は両面とも不明（9020）。
+
+本線との接合、枝道の舗装色と高さは推定した。枝道は公開面の端までを描画する。先の接続先と現地の舗装材、柵の有無は未確認。待避所としては扱わない。本線の柵を4,320〜4,360mで開き、公開外形と本線の外側2mへ仮想衝突柵を沿わせた。交差部に重なる左側の白線は省く。区間端はモデル距離。
+
+```sh
+# 生成にはShapely 2が必要
+python3 scripts/derive-plateau-intersection.py
+python3 scripts/derive-plateau-intersection.py --check
+node scripts/verify-plateau-intersection.mjs
+```
+
+ローカルの徒歩視点と俯瞰は `/bench/?preview-intersection=1` と `/bench/?preview-intersection=top` で確認できる。
