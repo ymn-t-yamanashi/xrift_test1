@@ -13,6 +13,7 @@ import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
+import { getLandUseTint } from './landUseTint'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
@@ -390,7 +391,9 @@ const createTerrainGeometry = (
   const colors: number[] = []
   for (let index = 0; index < vertices.length; index += 3) {
     uvs.push(vertices[index] / 48, vertices[index + 2] / 48)
-    colors.push(...getTerrainTint(vertices[index], vertices[index + 2]))
+    const tint = getTerrainTint(vertices[index], vertices[index + 2])
+    const landUse = getLandUseTint(vertices[index], vertices[index + 2])
+    colors.push(tint[0] * landUse[0], tint[1] * landUse[1], tint[2] * landUse[2])
   }
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))

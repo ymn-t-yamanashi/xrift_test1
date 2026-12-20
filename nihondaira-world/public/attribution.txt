@@ -18,3 +18,9 @@
 - OSM/OSRM由来形状のProduced Work / Derivative Database分類と配布条件は確認中です。縦断は独立した仮勾配で生成し、実測標高を示しません。
 - 2026-12-18にXRift version 13〜17をアップロードしました。version 13・14は同じコミット `d3200e3` の旧ルートです。version 15〜17にはIssue #21による約6.98kmルート、トンネル、旧料金所跡が含まれ、version 17はコミット `a508f4d` です。version 16の通称距離表示誤りはversion 17で置き換えました。各データの再配布条件、GSIの承認要否、XRift上の公開範囲は未確定で、この履歴は利用許諾やG1承認を意味しません。
 - 権利条件が確定するまで、写真・音源・フォント・ロゴ・実在施設モデルは含めません。
+
+土地利用
+- 国土交通省「国土数値情報 土地利用細分メッシュ」2021年度版（CC BY 4.0）
+  https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-2021.html
+  https://creativecommons.org/licenses/by/4.0/deed.ja
+  日本平周辺の土地利用区分を抽出・補間し、地表色に反映しています。個々の植生や標高を示すものではありません。

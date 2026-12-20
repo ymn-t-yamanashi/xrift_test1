@@ -331,6 +331,7 @@ console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.l
 node "${repo_root}/scripts/verify-route-progress.mjs"
 node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-tint.mjs"
+node "${repo_root}/scripts/verify-land-use-tint.mjs"
 node "${repo_root}/scripts/verify-terrain-reference.mjs"
 node "${repo_root}/scripts/verify-terrain-relief.mjs"
 node "${repo_root}/scripts/verify-shizuoka-ground-profile.mjs"
