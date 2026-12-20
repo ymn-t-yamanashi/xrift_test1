@@ -6,6 +6,7 @@ import {
   COURSE_START_DISTANCE_METERS,
   HISTORIC_PEDESTRIAN_BRIDGE,
   ROAD_CENTERLINE_POINTS,
+  TUNNEL,
   type RoadPoint,
   type RouteWorldPoint,
 } from './route'
@@ -93,6 +94,8 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
   distances.add(COURSE_START_DISTANCE_METERS)
   distances.add(COURSE_END_DISTANCE_METERS)
   distances.add(HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters)
+  distances.add(TUNNEL.fromMeters)
+  distances.add(TUNNEL.toMeters)
 
   const sortedDistances = [...distances].filter(d => d >= routeStart && d <= routeEnd).sort((left, right) => left - right)
   let segmentIndex = 0

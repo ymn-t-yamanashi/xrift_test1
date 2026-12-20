@@ -2,8 +2,8 @@ import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
-import type { InstancedMesh, Material } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
+import type { InstancedMesh, Material, PointLight } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
@@ -19,6 +19,10 @@ import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
+import { createTunnelLiningPixels, getTunnelLightStations, TUNNEL_LINING_LENGTH_METERS, TUNNEL_LINING_PERIMETER_METERS } from './tunnelSurface'
+import { createTunnelCoverData, createTunnelWalkwayData } from './tunnelCover'
+import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
+import { TUNNEL_ARCH_RISE, TUNNEL_ARCH_SPRING_HEIGHT, TUNNEL_INNER_HALF_WIDTH } from './tunnelTerrain'
 import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBoundary } from './summitRoadSurface'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
@@ -2422,24 +2426,30 @@ const createTunnelLiningGeometry = (points: readonly RoadPoint[]) => {
   const end = TUNNEL.toMeters
   const stationCount = Math.ceil((end - start) / 2)
   const archSegments = 12
-  const profile: Array<[number, number]> = [[-4.8, 0], [-4.8, 4.1]]
+  const profile: Array<[number, number]> = [[-TUNNEL_INNER_HALF_WIDTH, 0]]
   for (let index = 0; index <= archSegments; index += 1) {
     const angle = -Math.PI / 2 + Math.PI * index / archSegments
-    profile.push([4.8 * Math.sin(angle), 4.1 + 1.15 * Math.cos(angle)])
+    profile.push([TUNNEL_INNER_HALF_WIDTH * Math.sin(angle), TUNNEL_ARCH_SPRING_HEIGHT + TUNNEL_ARCH_RISE * Math.cos(angle)])
   }
-  profile.push([4.8, 0])
+  profile.push([TUNNEL_INNER_HALF_WIDTH, 0])
+  const perimeter = [0]
+  for (let i = 1; i < profile.length; i += 1) {
+    perimeter.push(perimeter[i - 1] + Math.hypot(profile[i][0] - profile[i - 1][0], profile[i][1] - profile[i - 1][1]))
+  }
 
   const vertices: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
   for (let stationIndex = 0; stationIndex <= stationCount; stationIndex += 1) {
     const distance = start + (end - start) * stationIndex / stationCount
     const frame = getRouteFrame(points, distance)
-    profile.forEach(([lateral, height]) => {
+    profile.forEach(([lateral, height], profileIndex) => {
       vertices.push(
         frame.point.x + frame.normal.x * lateral,
         frame.point.y + height,
         frame.point.z + frame.normal.z * lateral,
       )
+      uvs.push((distance - start) / TUNNEL_LINING_LENGTH_METERS, perimeter[profileIndex] / TUNNEL_LINING_PERIMETER_METERS)
     })
   }
 
@@ -2453,6 +2463,7 @@ const createTunnelLiningGeometry = (points: readonly RoadPoint[]) => {
 
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
@@ -2502,18 +2513,127 @@ const createTunnelWallColliders = (points: readonly RoadPoint[]) => {
 const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createTunnelLiningGeometry(points), [points])
   const wallColliders = useMemo(() => createTunnelWallColliders(points), [points])
-  useEffect(() => () => geometry.dispose(), [geometry])
+  const cover = useMemo(() => {
+    const index = createRouteSegmentIndex(points)
+    const data = createTunnelCoverData(distance => getRouteFrame(points, distance),
+      (x, z) => getTerrainHeight(x, z, points, index).height,
+      (x, z) => getShizuokaRoadsideGroundHeight(x, z) ?? getShizuokaGroundHeight(x, z))
+    const walkway = createTunnelWalkwayData(distance => getRouteFrame(points, distance))
+    const makeGeometry = (mesh: typeof data.roof) => {
+      const geometry = new BufferGeometry()
+      geometry.setAttribute('position', new Float32BufferAttribute(mesh.positions, 3))
+      geometry.setAttribute('uv', new Float32BufferAttribute(mesh.uvs, 2))
+      geometry.setIndex(mesh.indices)
+      geometry.computeVertexNormals()
+      return geometry
+    }
+    const roof = makeGeometry(data.roof), portals = makeGeometry(data.portals), walkwayGeometry = makeGeometry(walkway)
+    const normals = roof.getAttribute('normal'), positions = roof.getAttribute('position')
+    const colors: number[] = []
+    for (let i = 0; i < positions.count; i += 1) {
+      const x = positions.getX(i), z = positions.getZ(i)
+      const tint = getTerrainTint(x, z), land = getLandUseTint(x, z), vegetation = getVegetationGroundTint(x, z)
+      const slope = getTerrainSlopeTint(x, z, normals.getY(i))
+      colors.push(...tint.map((value, channel) => value * land[channel] * vegetation[channel] * slope[channel]))
+    }
+    roof.setAttribute('color', new Float32BufferAttribute(colors, 3))
+    const colliders = [data.roof, data.portals, walkway].map(mesh =>
+      [new Float32Array(mesh.positions), new Uint32Array(mesh.indices)] as [Float32Array, Uint32Array])
+    return { roof, portals, walkway: walkwayGeometry, colliders }
+  }, [points])
+  const earthTexture = useMemo(createTerrainTexture, [])
+  const earthMaterial = useMemo(() => new MeshStandardMaterial({
+    map: earthTexture, vertexColors: true, roughness: 1, side: DoubleSide,
+  }), [earthTexture])
+  const texture = useMemo(() => {
+    const map = new DataTexture(createTunnelLiningPixels(), 512, 256, RGBAFormat)
+    map.colorSpace = SRGBColorSpace
+    map.wrapS = map.wrapT = RepeatWrapping
+    map.magFilter = LinearFilter
+    map.minFilter = LinearMipMapLinearFilter
+    map.generateMipmaps = true
+    map.anisotropy = 4
+    map.needsUpdate = true
+    return map
+  }, [])
+  const fixtures = useMemo(() => getTunnelLightStations(TUNNEL.fromMeters, TUNNEL.toMeters).map(station => {
+    const frame = getRouteFrame(points, station.distance)
+    const position = new Vector3(frame.point.x + frame.normal.x * station.lateral,
+      frame.point.y + station.height, frame.point.z + frame.normal.z * station.lateral)
+    return { position, heading: frame.heading }
+  }), [points])
+  const housing = useRef<InstancedMesh>(null), panels = useRef<InstancedMesh>(null)
+  const lightGroup = useRef<Group>(null), lights = useRef<Array<PointLight | null>>([])
+  const cameraPosition = useMemo(() => new Vector3(), [])
+  const center = useMemo(() => fixtures[Math.floor(fixtures.length / 2)].position, [fixtures])
+  useLayoutEffect(() => {
+    if (!housing.current || !panels.current) return
+    const matrix = new Matrix4(), rotation = new Quaternion(), scale = new Vector3(1, 1, 1)
+    const position = new Vector3(), axis = new Vector3(0, 1, 0)
+    fixtures.forEach((fixture, index) => {
+      rotation.setFromAxisAngle(axis, fixture.heading)
+      matrix.compose(fixture.position, rotation, scale)
+      housing.current!.setMatrixAt(index, matrix)
+      position.copy(fixture.position).y -= 0.085
+      matrix.compose(position, rotation, scale)
+      panels.current!.setMatrixAt(index, matrix)
+    })
+    housing.current.instanceMatrix.needsUpdate = true
+    panels.current.instanceMatrix.needsUpdate = true
+    housing.current.computeBoundingSphere()
+    panels.current.computeBoundingSphere()
+  }, [fixtures])
+  useFrame(({ camera }) => {
+    if (!lightGroup.current) return
+    camera.getWorldPosition(cameraPosition)
+    lightGroup.current.worldToLocal(cameraPosition)
+    const active = cameraPosition.distanceToSquared(center) < 110 ** 2
+    lightGroup.current.visible = active
+    if (!active) return
+    const nearest = fixtures.map(fixture => ({ fixture, distance: fixture.position.distanceToSquared(cameraPosition) }))
+      .sort((a, b) => a.distance - b.distance)
+    lights.current.forEach((light, index) => {
+      if (light && nearest[index]) {
+        light.position.copy(nearest[index].fixture.position)
+        light.position.y -= 0.18
+      }
+    })
+  })
+  useEffect(() => () => {
+    geometry.dispose(); texture.dispose(); cover.roof.dispose(); cover.portals.dispose(); cover.walkway.dispose()
+    earthMaterial.dispose(); earthTexture.dispose()
+  }, [geometry, texture, cover, earthMaterial, earthTexture])
 
   return (
     <>
       <RigidBody type="fixed" colliders={false} friction={0.85} restitution={0}>
+        {cover.colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
         {wallColliders.map(({ key, args, position, rotation }) => (
           <CuboidCollider key={key} args={args} position={position} rotation={rotation} />
         ))}
       </RigidBody>
       <mesh geometry={geometry} receiveShadow castShadow>
-        <meshStandardMaterial color={COLORS.tunnelLining} roughness={0.95} side={DoubleSide} />
+        <meshStandardMaterial map={texture} roughness={0.94} side={DoubleSide} />
       </mesh>
+      <mesh geometry={cover.roof} material={earthMaterial} receiveShadow castShadow dispose={null} />
+      <mesh geometry={cover.portals} receiveShadow castShadow dispose={null}>
+        <meshStandardMaterial map={texture} roughness={0.94} side={DoubleSide} />
+      </mesh>
+      <mesh geometry={cover.walkway} receiveShadow dispose={null}>
+        <meshStandardMaterial map={texture} roughness={0.95} side={DoubleSide} />
+      </mesh>
+      <instancedMesh ref={housing} args={[undefined, undefined, fixtures.length]}>
+        <boxGeometry args={[0.36, 0.14, 1.1]} />
+        <meshStandardMaterial color="#555952" roughness={0.72} metalness={0.25} />
+      </instancedMesh>
+      <instancedMesh ref={panels} args={[undefined, undefined, fixtures.length]}>
+        <boxGeometry args={[0.27, 0.03, 0.91]} />
+        <meshBasicMaterial color="#fff1d9" toneMapped={false} />
+      </instancedMesh>
+      <group ref={lightGroup} visible={false}>
+        {[0, 1, 2].map(index => <pointLight key={index} ref={light => { lights.current[index] = light }}
+          color="#fff1d9" intensity={72} distance={16} decay={2} />)}
+      </group>
     </>
   )
 }

@@ -13,6 +13,7 @@ import { getTerrainPlacementHeight } from '../src/terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from '../src/constants'
 import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
 import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
+import { TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
@@ -20,11 +21,14 @@ import { WalkingProbe } from './walking'
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
 const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
 const orchard = new URLSearchParams(location.search).get('orchard') === '1'
-const stations = orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
+const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
+const stations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
+  : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
 const fujiPreview = new URLSearchParams(location.search).get('preview-fuji') === '1'
+const tunnelPreview = new URLSearchParams(location.search).get('preview-tunnel')
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking') === '1'
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
@@ -103,6 +107,13 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = frame.x - Math.cos(frame.heading) * 20, z = frame.z + Math.sin(frame.heading) * 20
       target.set(x, frame.y + 2, z)
+    } else if (tunnelPreview) {
+      const distance = tunnelPreview === 'inside' ? TUNNEL.fromMeters + 34
+        : tunnelPreview === 'exit' ? TUNNEL.toMeters - 8 : TUNNEL.fromMeters - 18
+      const frame = getRoadRenderPointAtDistance(distance)
+      const ahead = getRoadRenderPointAtDistance(distance + 15)
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      target.set(ahead.x, ahead.y + 1.65, ahead.z)
     } else if (fujiPreview) {
       const frame = getRoadRenderPointAtDistance(3400)
       // 周囲の樹木に隠れる山体の形状も確認できるよう、検証視点を上げる。
@@ -191,16 +202,17 @@ function RenderProbe() {
       const terrainX = point.x - Math.cos(point.heading) * 9
       const terrainZ = point.z + Math.sin(point.heading) * 9
       const expectedTerrain = getTerrainHeight(terrainX, terrainZ, ROAD_RENDER_POINTS, createRouteSegmentIndex(ROAD_RENDER_POINTS)).height
-      const rayHeight = point.y + 12
-      const hitAt = (x: number, z: number) => world.castRay(
-        new rapier.Ray({ x, y: rayHeight, z }, { x: 0, y: -1, z: 0 }), 30, true,
+      const rayHeight = point.y + (distance > TUNNEL.fromMeters && distance < TUNNEL.toMeters ? 3 : 12)
+      const terrainRayHeight = Math.max(point.y + 40, expectedTerrain + 5)
+      const hitAt = (x: number, z: number, height = rayHeight) => world.castRay(
+        new rapier.Ray({ x, y: height, z }, { x: 0, y: -1, z: 0 }), height - point.y + 30, true,
         undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false,
       )
       const roadHit = hitAt(point.x, point.z)
-      const terrainHit = hitAt(terrainX, terrainZ)
+      const terrainHit = hitAt(terrainX, terrainZ, terrainRayHeight)
       current.collisions.push({ distance,
         roadError: roadHit ? Math.abs(rayHeight - roadHit.timeOfImpact - point.y - 0.02) : null,
-        terrainError: terrainHit ? Math.abs(rayHeight - terrainHit.timeOfImpact - expectedTerrain) : null })
+        terrainError: terrainHit ? Math.abs(terrainRayHeight - terrainHit.timeOfImpact - expectedTerrain) : null })
     }
     if (current.frame === warmupFrames) {
       if (!sun?.isDirectionalLight) throw new Error('太陽光がありません')
@@ -279,7 +291,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || roadsidePreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

@@ -11,6 +11,9 @@ const bundle = await build({
       export { getRoadCrossfallHeight } from './roadCrossfall'
       export { getTerrainHeight } from './terrainHeight'
       export { createRouteSegmentIndex } from './routeSpatialIndex'
+      export { TUNNEL } from './route'
+      export { createTunnelWalkwayData } from './tunnelCover'
+      export { getRoadRenderPointAtDistance } from './roadGeometry'
       export { Mesh, MeshBasicMaterial, BufferGeometry, Float32BufferAttribute, Raycaster, Vector3, DoubleSide } from 'three'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
@@ -21,6 +24,15 @@ const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputF
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const material = new d.MeshBasicMaterial({ side: d.DoubleSide })
 const down = new d.Vector3(0, -1, 0)
+const walkwayData = d.createTunnelWalkwayData(station => {
+  const p = d.getRoadRenderPointAtDistance(station, points)
+  return { point: p, normal: { x: -Math.cos(p.heading), z: Math.sin(p.heading) } }
+})
+const walkwayGeometry = new d.BufferGeometry()
+walkwayGeometry.setAttribute('position', new d.Float32BufferAttribute(walkwayData.positions, 3))
+walkwayGeometry.setIndex(walkwayData.indices)
+const walkway = new d.Mesh(walkwayGeometry, material)
+walkway.updateMatrixWorld()
 const outerHeight = (x, z) => d.getTerrainHeight(x, z, points, index).height
 let checks = 0, smallestGap = Infinity, largestGap = 0
 let nextStation = 1
@@ -47,13 +59,14 @@ for (let i = 3; i < points.length - 3; i++) {
     // 舗装端から4cm内側で、実際の三角形同士の上下関係を調べる。
     const offset = (half - 0.04) * side
     const ray = new d.Raycaster(new d.Vector3(p.x + normal.x * offset, p.y + 20, p.z + normal.z * offset), down)
-    let roadHit = ray.intersectObject(road)[0], shoulderHit = ray.intersectObject(shoulder)[0]
+    const surface = p.distanceMeters > d.TUNNEL.fromMeters && p.distanceMeters < d.TUNNEL.toMeters ? walkway : shoulder
+    let roadHit = ray.intersectObject(road)[0], shoulderHit = ray.intersectObject(surface)[0]
     if (!roadHit || !shoulderHit) {
       // 断面の共有辺上の丸め誤差を避け、進行方向へ1mmずらして再確認する。
       for (const shift of [0.001, -0.001]) {
         ray.ray.origin.x += -normal.z * shift
         ray.ray.origin.z += normal.x * shift
-        roadHit = ray.intersectObject(road)[0]; shoulderHit = ray.intersectObject(shoulder)[0]
+        roadHit = ray.intersectObject(road)[0]; shoulderHit = ray.intersectObject(surface)[0]
         if (roadHit && shoulderHit) break
       }
     }
@@ -66,6 +79,7 @@ for (let i = 3; i < points.length - 3; i++) {
   roadGeometry.dispose()
 }
 material.dispose()
+walkwayGeometry.dispose()
 assert.ok(checks > 1300)
 // 全断面を基準に、間引いた内端・舗装端・地形端の誤差を検査する。
 const counts = []

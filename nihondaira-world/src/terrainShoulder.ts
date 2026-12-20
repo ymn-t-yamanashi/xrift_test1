@@ -4,7 +4,7 @@ import { getRouteNormal, getRouteMiterNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { OBSERVED_DRAINAGE_CHANNEL } from './roadFixtures'
 import { getEstimatedHillsideRise, hasHillsideBankAt } from './terrainHillside'
-import type { RoadPoint } from './route'
+import { TUNNEL, type RoadPoint } from './route'
 
 export const DRAINAGE_END_TAPER_METERS = 1
 const SHOULDER_MAX_SPAN_METERS = 1
@@ -123,6 +123,7 @@ export const appendTerrainShoulder = (
   const hasDetail = (i: number) => {
     const distance = points[i].distanceMeters, channel = OBSERVED_DRAINAGE_CHANNEL
     return hasHillsideBankAt(distance, side)
+      || Math.abs(distance - TUNNEL.fromMeters) < 0.11 || Math.abs(distance - TUNNEL.toMeters) < 0.11
       || (side === channel.side && distance >= channel.fromDistanceMeters && distance <= channel.toDistanceMeters)
   }
   let start = 0
@@ -190,8 +191,10 @@ export const appendTerrainShoulder = (
     const inner = firstIndex + sample * 3
     const edge = inner + 1, outer = inner + 2
     const nextInner = inner + 3, nextEdge = inner + 4, nextOuter = inner + 5
-    appendStrip(terrainIndices, inner, edge, nextInner, nextEdge)
     const midpoint = (points[index].distanceMeters + points[nextIndex].distanceMeters) / 2
+    // 隧道内は専用のコンクリート路肩を使う。
+    if (midpoint > TUNNEL.fromMeters && midpoint < TUNNEL.toMeters) continue
+    appendStrip(terrainIndices, inner, edge, nextInner, nextEdge)
     if (hasHillsideBankAt(midpoint, side)) {
       const row = getBankRow(index)
       const nextRow = getBankRow(nextIndex)

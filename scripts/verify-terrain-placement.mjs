@@ -12,6 +12,8 @@ const bundle = await build({
       export * from './routeSpatialIndex'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
+      export { TUNNEL } from './route'
+      export { getTerrainRoadCutDistance } from './terrainCut'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
@@ -69,7 +71,13 @@ for (let station = 5; station < points.at(-1).distanceMeters - 5; station += 5) 
     const shoulder = shoulderHeight(x, z)
     const terrainHeight = referenceClippedTerrainHeight(d, grid, points, index, x, z)
     const surfaces = [shoulder, terrainHeight].filter(y => y !== null)
-    if (!surfaces.length) { missing++; continue }
+    if (!surfaces.length) {
+      // 隧道内空は通常の草地路肩を省き、専用の覆工・路肩・土被りで構成する。
+      const inTunnel = ground.distanceMeters > d.TUNNEL.fromMeters && ground.distanceMeters < d.TUNNEL.toMeters
+        && ground.distanceToRoad < d.getTerrainRoadCutDistance(ground.distanceMeters) + 1
+      if (!inTunnel) missing++
+      continue
+    }
     if (shoulder !== null && terrainHeight !== null && ground.distanceToRoad < half + 3) {
       overlapRise = Math.max(overlapRise, terrainHeight - shoulder)
     }
