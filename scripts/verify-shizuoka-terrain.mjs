@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+import { referenceTerrainTriangleHeight } from './terrain-grid-reference.mjs'
 
 const bundle = await build({
   stdin: {
@@ -48,7 +49,7 @@ assert.ok(minX >= grid.minX && maxX < grid.minX + (grid.width - 1) * grid.step
 const stepX = (maxX - minX) / Math.ceil((maxX - minX) / cellSize)
 const stepZ = (maxZ - minZ) / Math.ceil((maxZ - minZ) / cellSize)
 let placed = 0, largestPlacementCorrection = 0
-const vertex = (x, z) => d.getTerrainHeight(x, z, points, index).height
+const referenceCache = new Map()
 const verifyPlacement = (x, z, ground) => {
   const half = d.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
   const placement = d.getTerrainPlacementHeight(x, z, points, index, ground)
@@ -56,13 +57,7 @@ const verifyPlacement = (x, z, ground) => {
     assert.equal(placement, ground.height)
     return
   }
-  const gx = (x - minX) / stepX, gz = (z - minZ) / stepZ
-  const ix = Math.floor(gx), iz = Math.floor(gz), u = gx - ix, v = gz - iz
-  const x0 = minX + ix * stepX, z0 = minZ + iz * stepZ
-  const expected = u + v <= 1
-    ? vertex(x0, z0) * (1 - u - v) + vertex(x0 + stepX, z0) * u + vertex(x0, z0 + stepZ) * v
-    : vertex(x0 + stepX, z0 + stepZ) * (u + v - 1)
-      + vertex(x0 + stepX, z0) * (1 - v) + vertex(x0, z0 + stepZ) * (1 - u)
+  const expected = referenceTerrainTriangleHeight(d, d.getTerrainPlacementGrid(points), points, index, x, z, referenceCache)
   assert.ok(Math.abs(placement - expected) < 1e-8, '植生が描画地形に接地していません')
   largestPlacementCorrection = Math.max(largestPlacementCorrection, Math.abs(placement - ground.height))
   placed++

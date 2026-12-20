@@ -12,7 +12,7 @@ import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
-import { getTerrainPlacementHeight } from './terrainPlacement'
+import { getTerrainCellTriangles, getTerrainPlacementGrid, getTerrainPlacementHeight, type TerrainGridPoint } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
@@ -87,16 +87,6 @@ const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => 
     normal: { x: -dz / horizontalLength, z: dx / horizontalLength },
   }
 }
-
-const ROUTE_BOUNDS = ROAD_RENDER_POINTS.reduce(
-  (bounds, point) => ({
-    minX: Math.min(bounds.minX, point.x),
-    maxX: Math.max(bounds.maxX, point.x),
-    minZ: Math.min(bounds.minZ, point.z),
-    maxZ: Math.max(bounds.maxZ, point.z),
-  }),
-  { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
-)
 
 interface BoxInstance {
   position: [number, number, number]
@@ -257,33 +247,40 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
 }
 
 
-const createTerrainGeometry = (
-  width: number,
-  depth: number,
-  centerX: number,
-  centerZ: number,
-  points: readonly RoadPoint[],
-) => {
+const createTerrainGeometry = (points: readonly RoadPoint[]) => {
   const routeSegmentIndex = createRouteSegmentIndex(points)
-  const cellsX = Math.max(1, Math.ceil(width / WORLD_CONFIG.terrainCellSize))
-  const cellsZ = Math.max(1, Math.ceil(depth / WORLD_CONFIG.terrainCellSize))
+  const grid = getTerrainPlacementGrid(points)
+  const { cellsX, cellsZ } = grid
   const vertices: number[] = []
   const indices: number[] = []
   const roadDistances: number[] = []
   const roadCutDistances: number[] = []
   const clippedEdgeVertices = new Map<string, number>()
-  const halfWidth = width / 2
-  const halfDepth = depth / 2
-
   for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
-      const x = (xIndex / cellsX) * width - halfWidth + centerX
-      const z = (zIndex / cellsZ) * depth - halfDepth + centerZ
+      const x = grid.minX + xIndex * grid.stepX
+      const z = grid.minZ + zIndex * grid.stepZ
       const terrainSample = getTerrainHeight(x, z, points, routeSegmentIndex)
       vertices.push(x, terrainSample.height, z)
       roadDistances.push(terrainSample.distanceToRoad)
       roadCutDistances.push(getRoadSurfaceWidthAtDistance(terrainSample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin)
     }
+  }
+
+  const addedGridVertices = new Map<number, number>()
+  const getGridVertex = (halfColumn: number, halfRow: number) => {
+    if (halfColumn % 2 === 0 && halfRow % 2 === 0) return halfRow / 2 * (cellsX + 1) + halfColumn / 2
+    const key = halfRow * (cellsX * 2 + 1) + halfColumn
+    const cached = addedGridVertices.get(key)
+    if (cached !== undefined) return cached
+    const x = grid.minX + halfColumn * grid.stepX / 2, z = grid.minZ + halfRow * grid.stepZ / 2
+    const sample = getTerrainHeight(x, z, points, routeSegmentIndex)
+    const vertex = vertices.length / 3
+    vertices.push(x, sample.height, z)
+    roadDistances[vertex] = sample.distanceToRoad
+    roadCutDistances[vertex] = getRoadSurfaceWidthAtDistance(sample.distanceMeters) / 2 + WORLD_CONFIG.terrainRoadCutMargin
+    addedGridVertices.set(key, vertex)
+    return vertex
   }
 
   const getClippedEdgeVertex = (firstIndex: number, secondIndex: number) => {
@@ -332,10 +329,10 @@ const createTerrainGeometry = (
 
   for (let zIndex = 0; zIndex < cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex < cellsX; xIndex += 1) {
-      const current = zIndex * (cellsX + 1) + xIndex
-      const nextRow = current + cellsX + 1
-      appendTerrainTriangle([current, nextRow, current + 1])
-      appendTerrainTriangle([current + 1, nextRow, nextRow + 1])
+      const vertex = (p: TerrainGridPoint) => getGridVertex(xIndex * 2 + p[0], zIndex * 2 + p[1])
+      for (const [a, b, c] of getTerrainCellTriangles(grid, xIndex, zIndex, points, routeSegmentIndex)) {
+        appendTerrainTriangle([vertex(a), vertex(b), vertex(c)])
+      }
     }
   }
 
@@ -2591,29 +2588,7 @@ const AmbientSound = () => {
 }
 
 const Terrain = () => {
-  const terrainBounds = useMemo(() => {
-    const margin = WORLD_CONFIG.terrainMargin
-    const minX = ROUTE_BOUNDS.minX - margin
-    const maxX = ROUTE_BOUNDS.maxX + margin
-    const minZ = ROUTE_BOUNDS.minZ - margin
-    const maxZ = ROUTE_BOUNDS.maxZ + margin
-    return {
-      width: maxX - minX,
-      depth: maxZ - minZ,
-      centerX: (minX + maxX) / 2,
-      centerZ: (minZ + maxZ) / 2,
-    }
-  }, [])
-  const geometries = useMemo(
-    () => createTerrainGeometry(
-      terrainBounds.width,
-      terrainBounds.depth,
-      terrainBounds.centerX,
-      terrainBounds.centerZ,
-      ROAD_RENDER_POINTS,
-    ),
-    [terrainBounds],
-  )
+  const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS), [])
   const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain), [geometries])
   const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])

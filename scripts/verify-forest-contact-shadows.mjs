@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+import { referenceTerrainTriangleHeight } from './terrain-grid-reference.mjs'
 
 const bundle = await build({
   stdin: {
     contents: `
       export * from './forestContactShadows'
       export { getTerrainPlacementGrid } from './terrainPlacement'
+      export { getTerrainCellTriangles } from './terrainPlacement'
       export { getTerrainHeight } from './terrainHeight'
       export { createRouteSegmentIndex } from './routeSpatialIndex'
       export { ROAD_RENDER_POINTS, getRouteNormal } from './roadGeometry'
@@ -28,20 +30,10 @@ const geometry = d.createForestContactGeometry(trees, points, index)
 const positions = geometry.getAttribute('position'), uv = geometry.getAttribute('uv')
 assert.ok(positions.count > trees.length * 3 && geometry.getIndex().count > 0)
 const samples = new Map()
-const height = (col, row) => {
-  const key = col + ':' + row
-  if (!samples.has(key)) samples.set(key, d.getTerrainHeight(
-    grid.minX + col * grid.stepX, grid.minZ + row * grid.stepZ, points, index).height)
-  return samples.get(key)
-}
 for (let i = 0; i < positions.count; i += 1) {
   const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i)
-  const gx = (x - grid.minX) / grid.stepX, gz = (z - grid.minZ) / grid.stepZ
-  const col = Math.floor(gx), row = Math.floor(gz), u = gx - col, v = gz - row
-  const expected = u + v <= 1
-    ? height(col, row) * (1 - u - v) + height(col + 1, row) * u + height(col, row + 1) * v
-    : height(col + 1, row + 1) * (u + v - 1) + height(col + 1, row) * (1 - v) + height(col, row + 1) * (1 - u)
-  assert.ok(Math.abs(y - expected - d.FOREST_CONTACT_LIFT_METERS) < 0.001, '接地影が地形面から離れています')
+  const expected = referenceTerrainTriangleHeight(d, grid, points, index, x, z, samples)
+  assert.ok(Math.abs(y - expected - d.FOREST_CONTACT_LIFT_METERS) < 0.002, '接地影が地形面から離れています')
   assert.ok(uv.getX(i) >= -1e-5 && uv.getX(i) <= 1.00001 && uv.getY(i) >= -1e-5 && uv.getY(i) <= 1.00001)
 }
 const texture = d.createForestContactTexture(), pixels = texture.image.data

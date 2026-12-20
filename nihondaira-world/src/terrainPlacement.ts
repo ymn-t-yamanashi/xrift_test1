@@ -1,7 +1,7 @@
 import { WORLD_CONFIG, getRoadSurfaceWidthAtDistance } from './constants'
 import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
-import type { RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
 interface TerrainGrid {
   minX: number
@@ -11,7 +11,31 @@ interface TerrainGrid {
   cellsX: number
   cellsZ: number
   heights: Map<number, number>
+  refinement: Uint8Array
 }
+
+// 道路付近の5m格子を2.5mに分割する。隣接する粗い格子には辺の中点を追加する。
+export const TERRAIN_REFINEMENT_DISTANCE_METERS = 60
+export type TerrainGridPoint = readonly [number, number]
+export type TerrainGridTriangle = readonly [TerrainGridPoint, TerrainGridPoint, TerrainGridPoint]
+const coarseTriangles: readonly TerrainGridTriangle[] = [
+  [[0, 0], [0, 2], [2, 0]], [[2, 0], [0, 2], [2, 2]],
+]
+const fineTriangles: readonly TerrainGridTriangle[] = [0, 1].flatMap((z) => [0, 1].flatMap((x): TerrainGridTriangle[] => [
+  [[x, z], [x, z + 1], [x + 1, z]], [[x + 1, z], [x, z + 1], [x + 1, z + 1]],
+]))
+const transitionTriangles = Array.from({ length: 16 }, (_, mask): readonly TerrainGridTriangle[] => {
+  if (!mask) return coarseTriangles
+  const perimeter: TerrainGridPoint[] = [[0, 0]]
+  if (mask & 1) perimeter.push([0, 1])
+  perimeter.push([0, 2])
+  if (mask & 2) perimeter.push([1, 2])
+  perimeter.push([2, 2])
+  if (mask & 4) perimeter.push([2, 1])
+  perimeter.push([2, 0])
+  if (mask & 8) perimeter.push([1, 0])
+  return perimeter.map((point, i): TerrainGridTriangle => [[1, 1], point, perimeter[(i + 1) % perimeter.length]])
+})
 
 const grids = new WeakMap<readonly RoadPoint[], TerrainGrid>()
 
@@ -28,9 +52,43 @@ export const getTerrainPlacementGrid = (points: readonly RoadPoint[]) => {
   const cellsX = Math.ceil((maxX - minX) / WORLD_CONFIG.terrainCellSize)
   const cellsZ = Math.ceil((maxZ - minZ) / WORLD_CONFIG.terrainCellSize)
   const grid = { minX, minZ, stepX: (maxX - minX) / cellsX, stepZ: (maxZ - minZ) / cellsZ,
-    cellsX, cellsZ, heights: new Map<number, number>() }
+    cellsX, cellsZ, heights: new Map<number, number>(), refinement: new Uint8Array(cellsX * cellsZ) }
   grids.set(points, grid)
   return grid
+}
+
+// 半格子の整数座標を使い、描画・接地・接地影で同じ三角形を共有する。
+export const getTerrainCellTriangles = (
+  grid: TerrainGrid, column: number, row: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+): readonly TerrainGridTriangle[] => {
+  const isFine = (col: number, line: number) => {
+    if (col < 0 || line < 0 || col >= grid.cellsX || line >= grid.cellsZ) return false
+    const key = line * grid.cellsX + col
+    if (!grid.refinement[key]) {
+      const x = grid.minX + (col + 0.5) * grid.stepX, z = grid.minZ + (line + 0.5) * grid.stepZ
+      const distance = getNearestRouteProjection(x, z, points, index).nearestDistance
+      grid.refinement[key] = distance <= TERRAIN_REFINEMENT_DISTANCE_METERS ? 2
+        : distance <= TERRAIN_REFINEMENT_DISTANCE_METERS + 2 * Math.max(grid.stepX, grid.stepZ) ? 1 : 3
+    }
+    return grid.refinement[key] === 2
+  }
+  if (isFine(column, row)) return fineTriangles
+  if (grid.refinement[row * grid.cellsX + column] === 3) return coarseTriangles
+  const mask = (isFine(column - 1, row) ? 1 : 0) | (isFine(column, row + 1) ? 2 : 0)
+    | (isFine(column + 1, row) ? 4 : 0) | (isFine(column, row - 1) ? 8 : 0)
+  return transitionTriangles[mask]
+}
+
+export const getTerrainGridVertexHeight = (
+  grid: TerrainGrid, halfColumn: number, halfRow: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+) => {
+  const key = halfRow * (grid.cellsX * 2 + 1) + halfColumn
+  const cached = grid.heights.get(key)
+  if (cached !== undefined) return cached
+  const height = getTerrainHeight(grid.minX + halfColumn * grid.stepX / 2,
+    grid.minZ + halfRow * grid.stepZ / 2, points, index).height
+  grid.heights.set(key, height)
+  return height
 }
 
 // 道路から離れた植生を、実際に描画する地形三角形の高さに接地させる。
@@ -53,16 +111,15 @@ export const getTerrainGridSurfaceHeight = (
   const gx = (x - grid.minX) / grid.stepX, gz = (z - grid.minZ) / grid.stepZ
   const ix = Math.floor(gx), iz = Math.floor(gz)
   if (ix < 0 || iz < 0 || ix >= grid.cellsX || iz >= grid.cellsZ) return ground.height
-  const vertex = (column: number, row: number) => {
-    const key = row * (grid.cellsX + 1) + column
-    const cached = grid.heights.get(key)
-    if (cached !== undefined) return cached
-    const height = getTerrainHeight(grid.minX + column * grid.stepX, grid.minZ + row * grid.stepZ, points, index).height
-    grid.heights.set(key, height)
-    return height
+  const u = (gx - ix) * 2, v = (gz - iz) * 2
+  for (const [a, b, c] of getTerrainCellTriangles(grid, ix, iz, points, index)) {
+    const determinant = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    const wa = ((b[1] - c[1]) * (u - c[0]) + (c[0] - b[0]) * (v - c[1])) / determinant
+    const wb = ((c[1] - a[1]) * (u - c[0]) + (a[0] - c[0]) * (v - c[1])) / determinant
+    const wc = 1 - wa - wb
+    if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) continue
+    const height = (p: TerrainGridPoint) => getTerrainGridVertexHeight(grid, ix * 2 + p[0], iz * 2 + p[1], points, index)
+    return wa * height(a) + wb * height(b) + wc * height(c)
   }
-  const u = gx - ix, v = gz - iz
-  const right = vertex(ix + 1, iz), bottom = vertex(ix, iz + 1)
-  if (u + v <= 1) return vertex(ix, iz) * (1 - u - v) + right * u + bottom * v
-  return vertex(ix + 1, iz + 1) * (u + v - 1) + right * (1 - v) + bottom * (1 - u)
+  throw new Error('地形三角形が格子を覆っていません')
 }

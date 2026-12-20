@@ -1,7 +1,7 @@
 import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, RGBAFormat } from 'three'
 import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getTerrainHeight } from './terrainHeight'
-import { getTerrainPlacementGrid } from './terrainPlacement'
+import { getTerrainCellTriangles, getTerrainPlacementGrid, type TerrainGridPoint } from './terrainPlacement'
 import type { RoadPoint } from './route'
 import type { RouteSegmentIndexNode } from './routeSpatialIndex'
 
@@ -41,10 +41,10 @@ export const createForestContactGeometry = (
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
   const cache = new Map<number, Vertex>()
   const vertex = (column: number, row: number): Vertex => {
-    const key = row * (grid.cellsX + 1) + column
+    const key = row * (grid.cellsX * 2 + 1) + column
     const saved = cache.get(key)
     if (saved) return saved
-    const x = grid.minX + column * grid.stepX, z = grid.minZ + row * grid.stepZ
+    const x = grid.minX + column * grid.stepX / 2, z = grid.minZ + row * grid.stepZ / 2
     const ground = getTerrainHeight(x, z, points, index)
     const v = { x, y: ground.height, z,
       clearance: ground.distanceToRoad - getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 - WORLD_CONFIG.terrainRoadCutMargin }
@@ -62,9 +62,9 @@ export const createForestContactGeometry = (
     const firstZ = Math.max(0, Math.floor((minZ - grid.minZ) / grid.stepZ))
     const lastZ = Math.min(grid.cellsZ - 1, Math.floor((maxZ - grid.minZ) / grid.stepZ))
     for (let row = firstZ; row <= lastZ; row += 1) for (let col = firstX; col <= lastX; col += 1) {
-      const a = vertex(col, row), b = vertex(col, row + 1)
-      const c = vertex(col + 1, row), d = vertex(col + 1, row + 1)
-      for (const triangle of [[a, b, c], [c, b, d]]) {
+      const at = (p: TerrainGridPoint) => vertex(col * 2 + p[0], row * 2 + p[1])
+      for (const [a, b, c] of getTerrainCellTriangles(grid, col, row, points, index)) {
+        const triangle = [at(a), at(b), at(c)]
         let polygon = clip(triangle, (v) => v.clearance)
         polygon = clip(polygon, (v) => v.x - minX)
         polygon = clip(polygon, (v) => maxX - v.x)
