@@ -1,0 +1,128 @@
+import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Vector3 } from 'three'
+import { getRoadSurfaceWidthAtDistance } from './constants'
+import { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
+import { getRoadRenderPointAtDistance } from './roadGeometry'
+import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getTerrainHeight } from './terrainHeight'
+import type { RoadPoint } from './route'
+
+// Street Viewで路肩近くの密な植生が見える範囲。境界・密度は目視近似。
+export const THICKET_SECTIONS = [
+  { fromMeters: 1180, toMeters: 1220 },
+  { fromMeters: 3675, toMeters: 3730 },
+] as const
+
+export const createThicketGeometry = () => {
+  const positions: number[] = [], colors: number[] = []
+  const green = new Color('#496636'), tips = new Color('#688342'), bark = new Color('#655039')
+  const add = (p: Vector3, c: Color) => { positions.push(p.x, p.y, p.z); colors.push(c.r, c.g, c.b) }
+  const lobe = new IcosahedronGeometry(1, 0)
+  const lobePositions = lobe.getAttribute('position')
+  const smoothLobes: Array<{ first: number; center: Vector3; scale: Vector3 }> = []
+  const stem = (start: Vector3, end: Vector3, radius: number) => {
+    const axis = end.clone().sub(start).normalize()
+    const u = new Vector3(1, 0, 0).cross(axis).normalize()
+    const v = axis.clone().cross(u).normalize()
+    const ring = (center: Vector3, r: number, angle: number) =>
+      center.clone().addScaledVector(u, Math.cos(angle) * r).addScaledVector(v, Math.sin(angle) * r)
+    for (let i = 0; i < 4; i += 1) {
+      const a = i * Math.PI / 2, b = (i + 1) * Math.PI / 2
+      const p = ring(start, radius, a), q = ring(start, radius, b)
+      const r = ring(end, radius * 0.35, a), s = ring(end, radius * 0.35, b)
+      for (const point of [p, q, r, q, s, r]) add(point, bark)
+    }
+  }
+  const leafCluster = (center: Vector3, angle: number, size: number, shade: number) => {
+    smoothLobes.push({ first: positions.length / 3, center, scale: new Vector3(size, size * 0.78, size) })
+    const color = green.clone().lerp(tips, shade)
+    for (let i = 0; i < lobePositions.count; i += 1) {
+      add(new Vector3(lobePositions.getX(i) * size, lobePositions.getY(i) * size * 0.78,
+        lobePositions.getZ(i) * size).add(center), color)
+    }
+    for (let leaf = 0; leaf < 5; leaf += 1) {
+      const a = angle + (leaf - 2) * 0.75
+      const forward = new Vector3(Math.cos(a), 0.22 + leaf * 0.06, Math.sin(a)).normalize()
+      const across = new Vector3(-Math.sin(a), 0, Math.cos(a))
+      const base = center.clone().addScaledVector(forward, size * 0.55)
+      const tip = center.clone().addScaledVector(forward, size + 0.13 + (leaf % 2) * 0.035)
+      const mid = base.clone().lerp(tip, 0.52)
+      const left = mid.clone().addScaledVector(across, 0.045)
+      const right = mid.clone().addScaledVector(across, -0.045)
+      const ridge = mid.clone().add(new Vector3(0, 0.014, 0))
+      const leafColor = green.clone().lerp(tips, 0.3 + (leaf % 3) * 0.2)
+      for (const p of [base, left, ridge, left, tip, ridge, tip, right, ridge, right, base, ridge]) add(p, leafColor)
+    }
+  }
+  for (let branch = 0; branch < 7; branch += 1) {
+    const angle = branch * 2.39996
+    const radius = branch === 0 ? 0.05 : 0.32 + (branch % 3) * 0.09
+    const center = new Vector3(Math.cos(angle) * radius, 0.75 + (branch % 4) * 0.15, Math.sin(angle) * radius)
+    stem(new Vector3(0, 0, 0), center, 0.018)
+    leafCluster(center, angle, 0.24, (branch % 3) * 0.19)
+    if (branch > 0) {
+      const low = new Vector3(Math.cos(angle + 0.3) * radius * 0.85,
+        0.25 + (branch % 3) * 0.12, Math.sin(angle + 0.3) * radius * 0.85)
+      leafCluster(low, angle + 0.3, 0.19, 0.12 + (branch % 3) * 0.12)
+    }
+  }
+  lobe.dispose()
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
+  for (const { first, center, scale } of smoothLobes) {
+    for (let i = 0; i < lobePositions.count; i += 1) {
+      const n = new Vector3(position.getX(first + i), position.getY(first + i), position.getZ(first + i))
+        .sub(center).divide(scale).divide(scale).normalize()
+      normal.setXYZ(first + i, n.x, n.y, n.z)
+    }
+  }
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
+export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
+  const index = createRouteSegmentIndex(points)
+  const plants: Array<{ position: [number, number, number]; distanceMeters: number; side: number; scale: number; heightScale: number; yaw: number; tint: string }> = []
+  let state = 974231
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
+  const sign = OBSERVED_THEATRE_MUSEUM_SIGN
+  const signPoint = getRoadRenderPointAtDistance(sign.distanceMeters, points)
+  const signX = signPoint.x - Math.cos(signPoint.heading) * sign.lateralOffsetMeters * sign.side
+  const signZ = signPoint.z + Math.sin(signPoint.heading) * sign.lateralOffsetMeters * sign.side
+  const tints = ['#ffffff', '#e4edcc', '#eaf0db', '#d9e5cf', '#f0e6c6']
+  for (const section of THICKET_SECTIONS) {
+    for (const side of [-1, 1]) for (const row of [0, 1]) {
+      let distanceMeters = section.fromMeters + 0.5 + random() * 0.7
+      while (distanceMeters < section.toMeters - 0.5) {
+        const point = getRoadRenderPointAtDistance(distanceMeters, points)
+        const edgeBlend = Math.min(1, (distanceMeters - section.fromMeters) / 6,
+          (section.toMeters - distanceMeters) / 6)
+        const coverage = edgeBlend * edgeBlend * (3 - 2 * edgeBlend)
+        const scale = (0.7 + random() * 0.55) * (0.65 + 0.35 * coverage)
+        const edge = getRoadSurfaceWidthAtDistance(distanceMeters) / 2
+        const extra = row === 0 ? 0.92 * scale + 0.16 + random() * 0.16 : 1.85 + random() * 0.70
+        const nx = -Math.cos(point.heading) * side, nz = Math.sin(point.heading) * side
+        const x = point.x + nx * (edge + extra), z = point.z + nz * (edge + extra)
+        const projection = getNearestRouteProjection(x, z, points, index)
+        const otherEdge = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
+        // 樹冠が近接する別の道路へ侵入する配置も除く。
+        if (random() < coverage && projection.nearestDistance > otherEdge + 0.92 * scale
+          && Math.hypot(x - signX, z - signZ) > sign.widthMeters / 2 + 0.92 * scale) {
+          const outerX = point.x + nx * (edge + 3), outerZ = point.z + nz * (edge + 3)
+          const outerY = getTerrainHeight(outerX, outerZ, points, index).height + 0.01
+          const fraction = (extra + 0.15) / 3.15
+          const y = point.y - 0.01 + (outerY - (point.y - 0.01)) * fraction - 0.06
+          plants.push({ position: [x, y, z], distanceMeters, side, scale,
+            heightScale: 0.72 + random() * 0.6, yaw: random() * Math.PI * 2, tint: tints[Math.floor(random() * tints.length)] })
+        }
+        distanceMeters += (row === 0 ? 0.85 : 1.1) + random() * 0.55
+      }
+    }
+  }
+  return plants
+}

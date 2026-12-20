@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './roadsideThicket'
+      export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
+      export { getRoadSurfaceWidthAtDistance } from './constants'
+      export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+      export { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const geometry = data.createThicketGeometry()
+const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
+assert.equal(position.count, normal.count)
+for (const attr of [position, normal, geometry.getAttribute('color')]) {
+  assert.ok([...attr.array].every(Number.isFinite))
+}
+let radius = 0, height = 0
+for (let i = 0; i < position.count; i += 1) {
+  radius = Math.max(radius, Math.hypot(position.getX(i), position.getZ(i)))
+  height = Math.max(height, position.getY(i))
+}
+assert.ok(radius <= 0.92 && height > 1 && height < 1.6, '低木の外形が配置余裕を超えています')
+const triangles = position.count / 3
+assert.ok(triangles < 800, '低木形状の三角形数が予算を超えています')
+geometry.dispose()
+const points = data.ROAD_RENDER_POINTS, index = data.createRouteSegmentIndex(points)
+const plants = data.createRoadsideThicket(points)
+assert.deepEqual(plants, data.createRoadsideThicket(points))
+assert.ok(plants.length > 150 && plants.length < 500)
+const sign = data.OBSERVED_THEATRE_MUSEUM_SIGN
+const frame = data.getRoadRenderPointAtDistance(sign.distanceMeters, points)
+const signX = frame.x - Math.cos(frame.heading) * sign.lateralOffsetMeters * sign.side
+const signZ = frame.z + Math.sin(frame.heading) * sign.lateralOffsetMeters * sign.side
+for (const section of data.THICKET_SECTIONS) for (const side of [-1, 1]) {
+  assert.ok(plants.filter((p) => p.side === side && p.distanceMeters >= section.fromMeters
+    && p.distanceMeters <= section.toMeters).length > 15, '区間の植生が不足しています')
+}
+for (const plant of plants) {
+  const [x, y, z] = plant.position
+  assert.ok([x, y, z, plant.scale, plant.heightScale, plant.yaw].every(Number.isFinite))
+  const projected = data.getNearestRouteProjection(x, z, points, index)
+  assert.ok(projected.nearestDistance > data.getRoadSurfaceWidthAtDistance(projected.nearestDistanceMeters) / 2 + radius * plant.scale,
+    '樹冠が道路へ侵入しています')
+  assert.ok(Math.hypot(x - signX, z - signZ) > sign.widthMeters / 2 + radius * plant.scale,
+    '案内板に低木が重なっています')
+}
+console.log(`路肩低木検証成功: ${plants.length}株 / 共有形状${triangles}三角形 / 最大半径${radius.toFixed(2)}m / 道路・案内板余裕`)
