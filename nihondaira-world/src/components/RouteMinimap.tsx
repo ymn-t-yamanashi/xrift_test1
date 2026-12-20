@@ -299,6 +299,19 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
               ODbL 1.0
             </a>
           </span>
+          <span>
+            地表
+            {' · '}
+            <a href="https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県 VIRTUAL SHIZUOKA</a>
+            {' / '}
+            <a href="https://gbank.gsj.jp/seamless/elev/" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>産総研</a>
+            {' / '}
+            <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY 4.0</a>
+            （加工）
+          </span>
           <span>縦断勾配は推定値</span>
         </footer>
       </aside>

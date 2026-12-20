@@ -11,6 +11,7 @@ import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
+import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
@@ -2891,7 +2892,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             && isClearOfMuseumSign(x, z, scale * 1.2)
             && isTreeClearOfUtilityLines(x, ground.height, z, scale, utilityLayout)) {
             trees.push({
-              position: [x, ground.height, z],
+              position: [x, getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground), z],
               scale,
               species: variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
               foliageHue: variation(point.distanceMeters, side, row, 10),
@@ -2911,7 +2912,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           if (ground.distanceToRoad > roadEdgeClearanceMeters && !isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)
             && !isInsideDigitalTowerSite(x, z, 1.5)) {
             groundCover.push({
-              position: [x, ground.height + 0.015, z],
+              position: [x, getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground) + 0.015, z],
               scale: [
                 0.85 + variation(point.distanceMeters, side, clusterIndex, 14) * 0.35,
                 0.8 + variation(point.distanceMeters, side, clusterIndex, 15) * 0.35,
@@ -2934,7 +2935,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
             shrubs.push({
-              position: [x, ground.height - 0.2, z],
+              position: [x, getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground) - 0.2, z],
               scale: [scaleX, 0.65 + variation(point.distanceMeters, side, shrubIndex, 8) * 0.45, 0.8 + variation(point.distanceMeters, side, shrubIndex, 9) * 0.6],
             })
           }
@@ -2948,8 +2949,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         && isClearOfMuseumSign(x, z, scale * 1.2))
     for (const tree of woodland) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
-      if (!isTreeClearOfUtilityLines(tree.x, ground.height, tree.z, tree.scale, utilityLayout)) continue
-      trees.push({ position: [tree.x, ground.height, tree.z], scale: tree.scale, species: tree.species, woodland: true,
+      const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
+      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout)) continue
+      trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, species: tree.species, woodland: true,
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
     const treePositions = trees.map(({ position }) => ({ x: position[0], z: position[2] }))
@@ -2959,7 +2961,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         || isInsideSummitParkingFootprint(x, z, parkingLayout, scale)
         || isInsideDigitalTowerSite(x, z, scale)
         || !isClearOfMuseumSign(x, z, scale)) return null
-      return ground.height
+      return getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground)
     }
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)
     const forestGrass = createForestGrassPatches(treePositions, getUnderstoryGround)

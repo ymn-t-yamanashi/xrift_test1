@@ -2,6 +2,7 @@ import { getRoadSurfaceWidthAtDistance } from './constants'
 import type { RoadPoint } from './route'
 import { getHillsideTerrainRise } from './terrainHillside'
 import { getTerrainReferenceHeight } from './terrainReferenceHeight'
+import { getShizuokaTerrainRelief } from './shizuokaTerrain'
 import { getNearestRouteProjection, type createRouteSegmentIndex } from './routeSpatialIndex'
 
 export const getTerrainHeight = (
@@ -17,9 +18,11 @@ export const getTerrainHeight = (
   const falloff = Math.min(roadEdgeDistance * 0.025, 14)
   const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
     * Math.min(roadEdgeDistance / 8, 1)
+  const hillside = getHillsideTerrainRise(x, z, points, nearestDistance, roadHalfWidth)
+  const relief = getShizuokaTerrainRelief(x, z, points, nearestDistanceMeters, nearestDistance, roadHalfWidth)
   return {
     height: getTerrainReferenceHeight(x, z, points, nearestHeight, nearestDistance, roadHalfWidth) - 0.08 - falloff + rolling
-      + getHillsideTerrainRise(x, z, points, nearestDistance, roadHalfWidth),
+      + hillside + relief,
     distanceToRoad: nearestDistance,
     distanceMeters: nearestDistanceMeters,
   }

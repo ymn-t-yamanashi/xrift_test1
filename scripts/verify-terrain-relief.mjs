@@ -7,6 +7,8 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './terrainHeight'
+      export * from './shizuokaTerrain'
+      export { getRoadSurfaceWidthAtDistance } from './constants'
       export * from './routeSpatialIndex'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
     `,
@@ -22,10 +24,14 @@ for (const { station, offset, height } of baseline.samples) {
   const p = d.getRoadRenderPointAtDistance(station)
   const x = p.x + Math.cos(p.heading) * offset, z = p.z - Math.sin(p.heading) * offset
   const actual = d.getTerrainHeight(x, z, points, index).height
-  const error = Math.abs(actual - height)
+  const projection = d.getNearestRouteProjection(x, z, points, index)
+  const halfWidth = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
+  const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
+  if (Math.abs(offset) <= 10) assert.equal(relief, 0, '道路付近の起伏を変更しています')
+  const error = Math.abs(actual - relief - height)
   maxError = Math.max(maxError, error)
-  assert.ok(error <= 0.01, `従来の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)
+  assert.ok(error <= 0.01, `公開標高の加算前の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)
 }
 const rise = points[points.length - 1].y - points[0].y
 assert.ok(Math.abs(rise - 217.49843) < 0.001, '道路全体の高低差が変わっています')
-console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点 / 最大差${maxError.toFixed(4)}m / 道路高低差${rise.toFixed(2)}m`)
+console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点（公開標高加算前） / 最大差${maxError.toFixed(4)}m / 道路高低差${rise.toFixed(2)}m`)
