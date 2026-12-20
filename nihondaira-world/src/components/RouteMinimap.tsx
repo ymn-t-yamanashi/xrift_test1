@@ -7,7 +7,7 @@ import { Vector3 } from 'three'
 import type { Group } from 'three'
 import { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from '../route'
 import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from '../routeMap'
-import { getRouteProgress } from '../routeProgress'
+import { getHorizontalMovementSpeedMetersPerSecond, getRouteProgress, MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND } from '../routeProgress'
 import { getRoadRenderPointAtDistance, getRoadRenderSlice } from '../roadGeometry'
 
 interface RouteMinimapProps {
@@ -20,9 +20,12 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
   const markerRef = useRef<SVGCircleElement>(null)
   const kilometerPostRef = useRef<HTMLSpanElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
+  const movementSpeedRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const cameraWorldDirection = useRef<Vector3 | null>(null)
   const cameraLocalPosition = useRef<Vector3 | null>(null)
+  const previousMovementPosition = useRef<{ x: number; z: number } | null>(null)
+  const smoothedMovementSpeed = useRef(0)
   const [confirmReturnToStart, setConfirmReturnToStart] = useState(false)
   const { teleport } = useTeleport()
   const spawnPoint = useMemo(() => getRoadRenderPointAtDistance(SPAWN_DISTANCE_METERS), [])
@@ -72,7 +75,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     setConfirmReturnToStart(false)
   }
 
-  useFrame(() => {
+  useFrame((_state, delta) => {
     const worldRoot = worldRootRef.current
     const marker = markerRef.current
     cameraWorldPosition.current ??= camera.position.clone()
@@ -91,6 +94,28 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
     worldRoot.updateWorldMatrix(true, false)
     cameraLocalPosition.current ??= new Vector3()
     const playerPosition = worldRoot.worldToLocal(cameraLocalPosition.current.copy(cameraWorldPosition.current))
+    const previousPosition = previousMovementPosition.current
+    if (previousPosition) {
+      const movementDistance = Math.hypot(playerPosition.x - previousPosition.x, playerPosition.z - previousPosition.z)
+      const movementSpeed = getHorizontalMovementSpeedMetersPerSecond(
+        previousPosition.x,
+        previousPosition.z,
+        playerPosition.x,
+        playerPosition.z,
+        delta,
+      )
+      const wasTeleport = delta > 0 && movementDistance / delta > MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND
+      const smoothing = 1 - Math.exp(-Math.max(0, delta) / 0.3)
+      smoothedMovementSpeed.current = wasTeleport
+        ? 0
+        : smoothedMovementSpeed.current + (movementSpeed - smoothedMovementSpeed.current) * smoothing
+    }
+    previousMovementPosition.current = { x: playerPosition.x, z: playerPosition.z }
+    const movementSpeedLabel = `${smoothedMovementSpeed.current.toFixed(1)} m/s`
+    if (movementSpeedRef.current && movementSpeedRef.current.textContent !== movementSpeedLabel) {
+      movementSpeedRef.current.textContent = movementSpeedLabel
+    }
+
     const mapPoint = getRouteMapPosition(playerPosition.x, playerPosition.z)
     marker.setAttribute('cx', mapPoint.x.toFixed(2))
     marker.setAttribute('cy', mapPoint.y.toFixed(2))
@@ -193,7 +218,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           <circle ref={markerRef} cx={start.x} cy={start.y} r="5" fill="#dc3545" stroke="#fff" strokeWidth="2" />
         </svg>
         <div
-          aria-label="現在位置とキロポスト"
+          aria-label="現在位置、キロポスト、移動速度"
           style={{
             display: 'grid',
             gap: '4px',
@@ -209,6 +234,10 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
             <span>モデル距離</span>
             <strong><span ref={distanceRef}>0m</span></strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+            <span>速度</span>
+            <strong><span ref={movementSpeedRef}>0.0 m/s</span></strong>
           </div>
           <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂側旧料金所跡です。</small>
         </div>

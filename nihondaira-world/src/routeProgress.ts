@@ -26,3 +26,21 @@ export const getRouteProgress = (x: number, z: number) => {
     nickname: '通称未確認',
   }
 }
+
+export const MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND = 15
+export const MIN_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND = 0.25
+
+export const getHorizontalMovementSpeedMetersPerSecond = (
+  previousX: number,
+  previousZ: number,
+  currentX: number,
+  currentZ: number,
+  deltaSeconds: number,
+) => {
+  if (![previousX, previousZ, currentX, currentZ, deltaSeconds].every(Number.isFinite) || deltaSeconds <= 0) return 0
+  const speedMetersPerSecond = Math.hypot(currentX - previousX, currentZ - previousZ) / deltaSeconds
+  return speedMetersPerSecond < MIN_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND
+    || speedMetersPerSecond > MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND
+    ? 0
+    : speedMetersPerSecond
+}
