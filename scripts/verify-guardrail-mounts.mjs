@@ -9,6 +9,7 @@ const bundle = await build({
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export { ROUTE_LENGTH_METERS } from './route'
       export { getTerrainHeight } from './terrainHeight'
+      export { getTerrainPlacementHeight } from './terrainPlacement'
       export { createRouteSegmentIndex } from './routeSpatialIndex'
       export * from './spatialInstances'
       export { BoxGeometry, MeshStandardMaterial, Matrix4, Vector3, PerspectiveCamera } from 'three'
@@ -22,6 +23,7 @@ const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const pointIndices = new Map(points.map((point, i) => [point.distanceMeters, i]))
 const dimensions = d.GUARDRAIL_GEOMETRY
 let count = 0
+let beforeHeightError = 0, afterHeightError = 0
 const postInstances = []
 for (const side of [-1, 1]) {
   const stations = new Set([
@@ -47,12 +49,19 @@ for (const side of [-1, 1]) {
       '支柱が梁に食い込んでいます')
     const bottom = post.position[1] - (dimensions.postHeightMeters + dimensions.postEmbedMeters) / 2
     const top = post.position[1] + (dimensions.postHeightMeters + dimensions.postEmbedMeters) / 2
-    const ground = d.getTerrainHeight(post.position[0], post.position[2], points, index).height
-    assert.ok(bottom < ground && top >= center.y, `支柱の接地・高さが不正です ${station}`)
+    const surfaceAt = (x, z) => d.getTerrainPlacementHeight(x, z, points, index, d.getTerrainHeight(x, z, points, index))
+    const ground = surfaceAt(post.position[0], post.position[2])
+    const centerSurface = surfaceAt(center.x, center.z)
+    const beamHeight = center.y - centerSurface
+    beforeHeightError += (points[i].y - centerSurface) ** 2
+    afterHeightError += (beamHeight - dimensions.beamCenterHeightMeters) ** 2
+    assert.ok(ground - bottom >= 0.1 && top >= center.y, `支柱の接地・高さが不正です ${station}`)
+    assert.ok(beamHeight >= 0.38 && beamHeight <= 0.70, `梁の地上高が不正です ${station}m / ${beamHeight.toFixed(3)}m`)
     count += 1
   }
 }
 assert.ok(count > 1000)
+assert.ok(afterHeightError < beforeHeightError * 0.01, '梁の地上高のばらつきが改善していません')
 const geometry = new d.BoxGeometry(), material = new d.MeshStandardMaterial()
 const postCells = d.groupSpatialInstances(postInstances, 160)
 assert.equal(postCells.reduce((sum, cell) => sum + cell.entries.length, 0), count)
@@ -92,4 +101,4 @@ assert.throws(() => d.createDistanceLimitedInstanceCell([], geometry, material, 
 d.disposeDistanceLimitedInstanceCell(lod)
 geometry.dispose()
 material.dispose()
-console.log(`防護柵取付検証成功: ${count}箇所 / 支柱の接地・金具の接続・ボルト位置`)
+console.log(`防護柵取付検証成功: ${count}箇所 / 梁の地上高の二乗平均平方根差 ${(Math.sqrt(beforeHeightError / count) * 100).toFixed(2)}→${(Math.sqrt(afterHeightError / count) * 100).toFixed(2)}cm / 支柱・金具・ボルト`)

@@ -31,6 +31,7 @@ const fujiPreview = new URLSearchParams(location.search).get('preview-fuji') ===
 const tunnelPreview = new URLSearchParams(location.search).get('preview-tunnel')
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const hillsidePreview = new URLSearchParams(location.search).get('preview-hillside')
+const guardrailPreview = new URLSearchParams(location.search).get('preview-guardrail')
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking') === '1'
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
@@ -103,6 +104,16 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 2.2, frame.z)
       const x = 2434, z = 551
       target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 0.3, z)
+    } else if (guardrailPreview) {
+      const distance = guardrailPreview === 'high' ? 5920 : 6848
+      const side = guardrailPreview === 'high' ? -1 : 1
+      const frame = getRoadRenderPointAtDistance(distance), ahead = getRoadRenderPointAtDistance(distance + 15)
+      const offset = getRoadSurfaceWidthAtDistance(distance) / 2 - 0.6
+      position.set(frame.x - Math.cos(frame.heading) * offset * side, frame.y + 1.65,
+        frame.z + Math.sin(frame.heading) * offset * side)
+      const farOffset = getRoadSurfaceWidthAtDistance(distance + 15) / 2 + 0.35
+      target.set(ahead.x - Math.cos(ahead.heading) * farOffset * side, ahead.y + 0.55,
+        ahead.z + Math.sin(ahead.heading) * farOffset * side)
     } else if (hillsidePreview) {
       const distance = hillsidePreview === 'stone' ? 6200 : hillsidePreview === 'low' ? 4215 : 3200
       const side = hillsidePreview === 'wall' ? -1 : 1
@@ -300,7 +311,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

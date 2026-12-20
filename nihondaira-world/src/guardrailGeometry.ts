@@ -1,8 +1,32 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
-import { getRoadSurfaceWidthAtDistance } from './constants'
-import { getRouteMiterNormal } from './roadGeometry'
+import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
+import { getRouteMiterNormal, getRouteNormal } from './roadGeometry'
+import { getTerrainHeight } from './terrainHeight'
+import { getShoulderSurfaceHeight } from './terrainShoulder'
+import { createRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint, RouteWorldPoint } from './route'
 import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, isWeatheredGuardrailAt, OBSERVED_WEATHERED_GUARDRAIL } from './roadFixtures'
+
+const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof createRouteSegmentIndex>>()
+const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, number>>()
+
+// 路肩断面と同じ高さを使い、片勾配や擁壁脇でも梁の地上高を保つ。
+const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: number, side: number, clearance: number) => {
+  let heights = railGroundHeights.get(points)
+  if (!heights) { heights = new Map(); railGroundHeights.set(points, heights) }
+  const key = `${pointIndex}:${side}:${clearance}`
+  const cached = heights.get(key)
+  if (cached !== undefined) return cached
+  let index = railGroundRoutes.get(points)
+  if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
+  const point = points[pointIndex], normal = getRouteNormal(points, pointIndex)
+  const half = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
+  const outer = (half + WORLD_CONFIG.terrainRoadCutMargin) * side
+  const outerHeight = getTerrainHeight(point.x + normal.x * outer, point.z + normal.z * outer, points, index).height + 0.01
+  const height = getShoulderSurfaceHeight(point, side, half + clearance, outerHeight)
+  heights.set(key, height)
+  return height
+}
 
 const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
   if (index === 0 || index === points.length - 1) return 0
@@ -48,14 +72,13 @@ export const getGuardrailCenter = (
   const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
   return {
     x: point.x + miter.x * offset * side,
-    y: point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
+    y: getGuardrailGroundHeight(points, pointIndex, side, roadEdgeClearanceMeters) + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
     z: point.z + miter.z * offset * side,
   }
 }
 
 // 支柱は梁の背面に置き、間の金具と路面側のボルトを同じ断面に合わせる。
 export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointIndex: number, side: number) => {
-  const point = points[pointIndex]
   const center = getGuardrailCenter(points, pointIndex, side)
   const miter = getRouteMiterNormal(points, pointIndex)
   const length = Math.hypot(miter.x, miter.z) || 1
@@ -66,7 +89,7 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
   })
   const { postHeightMeters, postEmbedMeters, postSetbackMeters, spacerDepthMeters, boltDepthMeters } = GUARDRAIL_GEOMETRY
   return {
-    post: at(postSetbackMeters, point.y + (postHeightMeters - postEmbedMeters) / 2),
+    post: at(postSetbackMeters, center.y - GUARDRAIL_GEOMETRY.beamCenterHeightMeters + (postHeightMeters - postEmbedMeters) / 2),
     spacer: at(spacerDepthMeters / 2, center.y),
     bolt: at(-boltDepthMeters / 2, center.y),
   }
@@ -105,10 +128,10 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
         }
         vertices.push(
           frontX,
-          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
+          center.y + profilePoint.heightMeters,
           frontZ,
           frontX + normalX * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
-          point.y + GUARDRAIL_GEOMETRY.beamCenterHeightMeters + profilePoint.heightMeters,
+          center.y + profilePoint.heightMeters,
           frontZ + normalZ * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
         )
       })

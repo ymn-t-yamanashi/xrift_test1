@@ -615,18 +615,19 @@ const ObservedRailDelineators = ({ points }: { points: readonly RoadPoint[] }) =
   const placement = useMemo(() => {
     const posts = fixture.reflectorDistancesMeters.map((distanceMeters) => {
       const frame = getRouteFrame(points, distanceMeters)
-      const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
-      const x = frame.point.x + frame.normal.x * offset * fixture.side
-      const z = frame.point.z + frame.normal.z * offset * fixture.side
-      return { x, z, y: frame.point.y, yaw: frame.heading }
+      const pointIndex = points.findIndex(point => point.distanceMeters === distanceMeters)
+      if (pointIndex < 0) throw new Error('反射板の道路位置がありません')
+      const center = getGuardrailCenter(points, pointIndex, fixture.side)
+      return { x: center.x, z: center.z, y: center.y - GUARDRAIL_GEOMETRY.beamCenterHeightMeters, yaw: frame.heading }
     })
     const frame = getRouteFrame(points, fixture.boardDistanceMeters)
     const offset = getRoadSurfaceWidthAtDistance(fixture.boardDistanceMeters) / 2 + fixture.boardOffsetFromRoadEdgeMeters
+    const x = frame.point.x + frame.normal.x * offset * fixture.side
+    const z = frame.point.z + frame.normal.z * offset * fixture.side
+    const index = createRouteSegmentIndex(points)
     const board = {
       position: [
-        frame.point.x + frame.normal.x * offset * fixture.side,
-        frame.point.y,
-        frame.point.z + frame.normal.z * offset * fixture.side,
+        x, getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index)), z,
       ] as [number, number, number],
       yaw: frame.heading,
     }
