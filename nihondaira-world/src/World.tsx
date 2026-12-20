@@ -2922,6 +2922,17 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
+    // 幹と樹冠に同じ成長比率を使い、樹形の高さと横幅に個体差を付ける。
+    const shapeSample = (seed: number) => {
+      const value = Math.sin(position[0] * 0.073 + position[2] * 0.091 + seed * 19.17) * 43758.5453
+      return value - Math.floor(value)
+    }
+    const treeScale = new Vector3(
+      scale * (0.90 + shapeSample(1) * 0.10),
+      scale * (0.82 + shapeSample(2) * 0.41),
+      scale * (0.80 + shapeSample(3) * 0.20),
+    )
+    const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
     const broadleaf = species === 'broadleaf'
     const canopyColor = new Color().setHSL(
       broadleaf ? 0.27 + foliageHue * 0.055 : 0.30 + foliageHue * 0.04,
@@ -2930,21 +2941,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     )
     return {
       canopyColor,
-      trunk: new Matrix4().compose(
-        worldPosition,
-        rotation,
-        new Vector3(scale, scale, scale),
-      ),
-      coniferCanopy: broadleaf ? null : new Matrix4().compose(
-        worldPosition,
-        rotation,
-        new Vector3(scale, scale, scale),
-      ),
-      broadleafCanopy: broadleaf ? new Matrix4().compose(
-        worldPosition,
-        rotation,
-        new Vector3(scale, scale, scale),
-      ) : null,
+      trunk: treeMatrix,
+      coniferCanopy: broadleaf ? null : treeMatrix,
+      broadleafCanopy: broadleaf ? treeMatrix : null,
     }
   }), [forestPlacements])
   const treeInstances = useMemo(() => ({
