@@ -28,6 +28,7 @@ node "${repo_root}/scripts/verify-weathered-guardrail.mjs"
 node "${repo_root}/scripts/verify-rail-delineators.mjs"
 node "${repo_root}/scripts/verify-theatron-junction.mjs"
 node "${repo_root}/scripts/verify-performing-arts-sign.mjs"
+node "${repo_root}/scripts/verify-spatial-rendering.mjs"
 npx --yes @xrift/cli@0.27.0 check
 
 node --input-type=module -e '
@@ -181,8 +182,8 @@ const vegetationChecks = [
   ["procedural forest geometry", worldSource.includes("createConiferCanopyGeometry") && worldSource.includes("createBroadleafCanopyGeometry") && worldSource.includes("createTreeWoodGeometry")],
   ["separate conifer needle texture", foliageTextureSource.includes("export const createNeedleTexture") && worldSource.includes("map: needleTexture") && worldSource.includes("needleMaterial")],
   ["leaf-shaped broadleaf texture", foliageTextureSource.includes("export const createFoliageTexture") && foliageTextureSource.includes("0.9 + sample(index + 203) * 1.8") && foliageTextureSource.includes("fillWrappedEllipse")],
-  ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, colors[index])") && worldSource.includes("canopyColor")],
-  ["tree and shrub instances", worldSource.includes("<instancedMesh ref={trunkRef}") && worldSource.includes("<instancedMesh ref={broadleafTrunkRef}") && worldSource.includes("<instancedMesh ref={coniferCanopyRef}") && worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") && worldSource.includes("<instancedMesh ref={shrubRef}")],
+  ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, color)") && worldSource.includes("matrix: coniferCanopy, color: canopyColor") && worldSource.includes("matrix: broadleafCanopy, color: canopyColor")],
+  ["tree and shrub instances", ["coniferTrunks", "broadleafTrunks", "coniferCanopies", "broadleafCanopies"].every((name) => worldSource.includes(`<SpatialInstances instances={treeInstances.${name}}`)) && worldSource.includes("<SpatialInstances instances={shrubInstances}")],
   ["vegetation spacing", forestSpacing === 8 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
   ["tree species variation", worldSource.includes("species: variation(")],
   ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
@@ -198,7 +199,7 @@ if (groundCoverStations < 800 || groundCoverCandidates !== 5244
   || !worldSource.includes("for (const clusterIndex of [0, 1, 2])")
   || !worldSource.includes("ground.distanceToRoad > roadEdgeClearanceMeters")
   || !worldSource.includes("isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)")
-  || !worldSource.includes("<instancedMesh ref={groundCoverRef} args={[groundCoverGeometry, groundCoverMaterial, forestPlacements.groundCover.length]} />")) {
+  || !worldSource.includes("<SpatialInstances instances={groundCoverInstances} geometry={groundCoverGeometry} material={groundCoverMaterial} castShadow={false}")) {
   throw new Error(`全線草地候補の間隔または配置数が想定外です: ${groundCoverStations}地点・${groundCoverCandidates}株`);
 }
 const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
@@ -245,17 +246,17 @@ const failedObservedFixtureChecks = observedFixtureChecks.filter(([, passed]) =>
 if (failedObservedFixtureChecks.length > 0) {
   throw new Error(`Street Viewアセットの検証に失敗しました: ${failedObservedFixtureChecks.join(", ")}`)
 }
-if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("const getGuardrailSampleIndices") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)") || !worldSource.includes("hasGuardrailCollisionAt(distanceMeters, side)") || !roadFixturesSource.includes("GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1") || !roadFixturesSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2") || !worldSource.includes("getRouteMiterNormal(points, pointIndex)") || !roadGeometrySource.includes("export const getRouteMiterNormal") || !worldSource.includes("<mesh geometry={railGeometry.standard}") || !worldSource.includes("<mesh geometry={railGeometry.weathered}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) >= 0.08") || !worldSource.includes("position={[segment.midpoint.x, segment.midpoint.y, segment.midpoint.z]}")) {
+if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGuardrailGeometry") || !worldSource.includes("const getGuardrailSampleIndices") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)") || !worldSource.includes("getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)") || !worldSource.includes("hasGuardrailCollisionAt(distanceMeters, side)") || !roadFixturesSource.includes("GUARDRAIL_BEAM_SAMPLE_SPACING_METERS = 1") || !roadFixturesSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS = 2") || !worldSource.includes("getRouteMiterNormal(points, pointIndex)") || !roadGeometrySource.includes("export const getRouteMiterNormal") || !worldSource.includes("railCells.map(({ key, geometry }) => <mesh") || !worldSource.includes("<mesh geometry={railGeometry.weathered}") || !worldSource.includes("<CuboidCollider") || !worldSource.includes("<RigidBody type=\"fixed\" colliders={false}>") || !worldSource.includes("getTurnAngle(points, index) >= 0.08") || !worldSource.includes("position={[segment.midpoint.x, segment.midpoint.y, segment.midpoint.z]}")) {
   throw new Error("ミター接続の連続ガードレール、曲線追従コライダー、または歩行防止コライダーがありません");
 }
 const textureSource = fs.readFileSync("src/textures.ts", "utf8");
 if (!textureSource.includes("export const createTerrainTexture")
   || !worldSource.includes("uvs.push(vertices[index] / 48, vertices[index + 2] / 48)")
   || !worldSource.includes(`geometry.setAttribute(${String.fromCharCode(39)}uv${String.fromCharCode(39)}, new Float32BufferAttribute(uvs, 2))`)
-  || !worldSource.includes("<meshStandardMaterial map={terrainTexture} roughness={1} />")) {
+  || !worldSource.includes("new MeshStandardMaterial({ map: terrainTexture, roughness: 1 })")) {
   throw new Error("地形のタイルテクスチャ接続がありません");
 }
-if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("<mesh geometry={edgeGeometry}") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
+if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("edgeCells.map(({ key, geometry }) => <mesh") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
   throw new Error("観察区間に応じた道路標示の色・破線表示がありません");
 }
 if (!worldSource.includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")

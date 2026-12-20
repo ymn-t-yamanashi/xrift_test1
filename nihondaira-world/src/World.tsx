@@ -1,8 +1,8 @@
-import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import { CuboidCollider, RigidBody, TrimeshCollider } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
-import type { InstancedMesh } from 'three'
+import type { InstancedMesh, Material } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
@@ -14,6 +14,8 @@ import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWa
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
+import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
+import { partitionIndexedGeometry } from './spatialGeometry'
 import { createRoadsideThicket, createThicketGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
@@ -380,14 +382,16 @@ const createTerrainGeometry = (
 
 const RoadMarkings = ({ points, paint }: { points: readonly RoadPoint[]; paint: CanvasTexture }) => {
   const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points), [points])
+  const edgeCells = useMemo(() => partitionIndexedGeometry(edgeGeometry), [edgeGeometry])
   const edgeMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.8, side: DoubleSide }), [paint])
   useEffect(() => () => {
+    edgeCells.forEach(({ geometry }) => geometry.dispose())
     edgeGeometry.dispose()
     edgeMaterial.dispose()
-  }, [edgeGeometry, edgeMaterial])
+  }, [edgeCells, edgeGeometry, edgeMaterial])
   return (
     <group>
-      <mesh geometry={edgeGeometry} material={edgeMaterial} receiveShadow />
+      {edgeCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={edgeMaterial} receiveShadow dispose={null} />)}
     </group>
   )
 }
@@ -449,16 +453,18 @@ const CenterLineMarkings = ({ points, paint }: { points: readonly RoadPoint[]; p
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
+  const railCells = useMemo(() => partitionIndexedGeometry(railGeometry.standard), [railGeometry])
   const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.35, roughness: 0.58, side: DoubleSide }), [])
   const weatheredTexture = useMemo(createWeatheredGuardrailTexture, [])
   const weatheredMaterial = useMemo(() => new MeshStandardMaterial({ map: weatheredTexture, metalness: 0.18, roughness: 0.82, side: DoubleSide }), [weatheredTexture])
   useEffect(() => () => {
+    railCells.forEach(({ geometry }) => geometry.dispose())
     railGeometry.standard.dispose()
     railGeometry.weathered.dispose()
     railMaterial.dispose()
     weatheredMaterial.dispose()
     weatheredTexture.dispose()
-  }, [railGeometry, railMaterial, weatheredMaterial, weatheredTexture])
+  }, [railCells, railGeometry, railMaterial, weatheredMaterial, weatheredTexture])
   const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
   const posts = useMemo(() => {
     const stations = new Map<string, { distanceMeters: number; side: number }>()
@@ -519,7 +525,8 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         height={GUARDRAIL_GEOMETRY.postHeightMeters}
         color={COLORS.guardrailShadow}
       />
-      <mesh geometry={railGeometry.standard} material={railMaterial} castShadow receiveShadow />
+      {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}
+        castShadow receiveShadow dispose={null} />)}
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
         {collisionSegments.map(({ segment }, index) => (
@@ -2045,6 +2052,8 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     () => createRoadGeometry(points),
     [points],
   )
+  const roadCells = useMemo(() => partitionIndexedGeometry(roadGeometry), [roadGeometry])
+  const roadCollider = useMemo(() => [roadGeometry.getAttribute('position').array, roadGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [roadGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
@@ -2060,6 +2069,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const orangeCenterLineMaterial = useMemo(() => new MeshStandardMaterial({ map: orangePaint, roughness: 0.84 }), [orangePaint])
 
   useEffect(() => () => {
+    roadCells.forEach(({ geometry }) => geometry.dispose())
     roadGeometry.dispose()
     roadTexture.dispose()
     roadRoughnessTexture.dispose()
@@ -2067,12 +2077,14 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     orangeCenterLineMaterial.dispose()
     whitePaint.dispose()
     orangePaint.dispose()
-  }, [roadGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
+  }, [roadCells, roadGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
 
   return (
     <>
-      <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
-        <mesh geometry={roadGeometry} material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow />
+      <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
+        <TrimeshCollider args={roadCollider} />
+        {roadCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry}
+          material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
       <RoadMarkings points={points} paint={whitePaint} />
       <CenterLineMarkings points={points} paint={whitePaint} />
@@ -2570,23 +2582,31 @@ const Terrain = () => {
     ),
     [terrainBounds],
   )
+  const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain), [geometries])
   const terrainTexture = useMemo(createTerrainTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
+  const terrainMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, roughness: 1 }), [terrainTexture])
+  const drainageMaterial = useMemo(() => new MeshStandardMaterial({ map: drainageTexture, roughness: 0.96 }), [drainageTexture])
+  const colliders = useMemo(() => [geometries.terrain, geometries.drainage].flatMap((geometry) => {
+    const position = geometry.getAttribute('position')
+    const index = geometry.getIndex()
+    return position && index && index.count > 0 ? [[position.array, index.array] as [ArrayLike<number>, ArrayLike<number>]] : []
+  }), [geometries])
   useEffect(() => () => {
+    terrainCells.forEach(({ geometry }) => geometry.dispose())
     geometries.terrain.dispose()
     geometries.drainage.dispose()
+    terrainMaterial.dispose()
+    drainageMaterial.dispose()
     terrainTexture.dispose()
     drainageTexture.dispose()
-  }, [geometries, terrainTexture, drainageTexture])
+  }, [terrainCells, geometries, terrainMaterial, drainageMaterial, terrainTexture, drainageTexture])
 
   return (
-    <RigidBody type="fixed" colliders="trimesh" restitution={0} friction={1}>
-      <mesh geometry={geometries.terrain} receiveShadow>
-        <meshStandardMaterial map={terrainTexture} roughness={1} />
-      </mesh>
-      <mesh geometry={geometries.drainage} receiveShadow>
-        <meshStandardMaterial map={drainageTexture} roughness={0.96} />
-      </mesh>
+    <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
+      {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
+      {terrainCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
+      <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
     </RigidBody>
   )
 }
@@ -2711,6 +2731,33 @@ const createGroundCoverGeometry = () => {
   return geometry
 }
 
+const SpatialInstanceCell = ({ entries, geometry, material, castShadow }: {
+  entries: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; castShadow: boolean
+}) => {
+  const meshRef = useRef<InstancedMesh>(null)
+  useLayoutEffect(() => {
+    const mesh = meshRef.current
+    if (!mesh) return
+    entries.forEach(({ matrix, color }, index) => {
+      mesh.setMatrixAt(index, matrix)
+      if (color) mesh.setColorAt(index, color)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [entries])
+  return <instancedMesh ref={meshRef} args={[geometry, material, entries.length]}
+    castShadow={castShadow} receiveShadow={castShadow} dispose={null} />
+}
+
+const SpatialInstances = ({ instances, geometry, material, castShadow = true }: {
+  instances: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; castShadow?: boolean
+}) => {
+  const cells = useMemo(() => groupSpatialInstances(instances), [instances])
+  return <>{cells.map(({ key, entries }) => <SpatialInstanceCell key={key} entries={entries}
+    geometry={geometry} material={material} castShadow={castShadow} />)}</>
+}
+
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
@@ -2827,13 +2874,6 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }),
     [],
   )
-  const trunkRef = useRef<InstancedMesh>(null)
-  const broadleafTrunkRef = useRef<InstancedMesh>(null)
-  const coniferCanopyRef = useRef<InstancedMesh>(null)
-  const broadleafCanopyRef = useRef<InstancedMesh>(null)
-  const shrubRef = useRef<InstancedMesh>(null)
-  const groundCoverRef = useRef<InstancedMesh>(null)
-
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
@@ -2862,41 +2902,18 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       ) : null,
     }
   }), [forestPlacements])
-  const coniferCount = treeMatrices.filter(({ coniferCanopy }) => coniferCanopy !== null).length
-  const broadleafCount = treeMatrices.length - coniferCount
-  const shrubMatrices = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) =>
-    new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
-  ), [forestPlacements])
-  const groundCoverMatrices = useMemo(() => forestPlacements.groundCover.map(({ position, scale, yaw }) =>
-    new Matrix4().compose(new Vector3(...position), new Quaternion().setFromEuler(new Euler(0, yaw, 0)), new Vector3(...scale)),
-  ), [forestPlacements])
-
-  useLayoutEffect(() => {
-    const setInstances = (mesh: InstancedMesh | null, matrices: readonly Matrix4[], colors?: readonly Color[]) => {
-      if (!mesh) return
-      matrices.forEach((matrix, index) => {
-        mesh.setMatrixAt(index, matrix)
-        if (colors) mesh.setColorAt(index, colors[index])
-      })
-      mesh.instanceMatrix.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-      mesh.computeBoundingSphere()
-    }
-    setInstances(trunkRef.current, treeMatrices.flatMap(({ trunk, coniferCanopy }) => coniferCanopy ? [trunk] : []))
-    setInstances(broadleafTrunkRef.current, treeMatrices.flatMap(({ trunk, broadleafCanopy }) => broadleafCanopy ? [trunk] : []))
-    setInstances(
-      coniferCanopyRef.current,
-      treeMatrices.flatMap(({ coniferCanopy }) => coniferCanopy ? [coniferCanopy] : []),
-      treeMatrices.flatMap(({ coniferCanopy, canopyColor }) => coniferCanopy ? [canopyColor] : []),
-    )
-    setInstances(
-      broadleafCanopyRef.current,
-      treeMatrices.flatMap(({ broadleafCanopy }) => broadleafCanopy ? [broadleafCanopy] : []),
-      treeMatrices.flatMap(({ broadleafCanopy, canopyColor }) => broadleafCanopy ? [canopyColor] : []),
-    )
-    setInstances(shrubRef.current, shrubMatrices)
-    setInstances(groundCoverRef.current, groundCoverMatrices)
-  }, [treeMatrices, shrubMatrices, groundCoverMatrices])
+  const treeInstances = useMemo(() => ({
+    coniferTrunks: treeMatrices.flatMap(({ trunk, coniferCanopy }) => coniferCanopy ? [{ matrix: trunk }] : []),
+    broadleafTrunks: treeMatrices.flatMap(({ trunk, broadleafCanopy }) => broadleafCanopy ? [{ matrix: trunk }] : []),
+    coniferCanopies: treeMatrices.flatMap(({ coniferCanopy, canopyColor }) => coniferCanopy ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
+    broadleafCanopies: treeMatrices.flatMap(({ broadleafCanopy, canopyColor }) => broadleafCanopy ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
+  }), [treeMatrices])
+  const shrubInstances = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) => ({
+    matrix: new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
+  })), [forestPlacements])
+  const groundCoverInstances = useMemo(() => forestPlacements.groundCover.map(({ position, scale, yaw }) => ({
+    matrix: new Matrix4().compose(new Vector3(...position), new Quaternion().setFromEuler(new Euler(0, yaw, 0)), new Vector3(...scale)),
+  })), [forestPlacements])
 
   useEffect(() => () => {
     barkTexture.dispose()
@@ -2917,12 +2934,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
 
   return (
     <>
-      <instancedMesh ref={trunkRef} args={[trunkGeometry, barkMaterial, coniferCount]} castShadow receiveShadow />
-      <instancedMesh ref={broadleafTrunkRef} args={[broadleafWoodGeometry, barkMaterial, broadleafCount]} castShadow receiveShadow />
-      <instancedMesh ref={coniferCanopyRef} args={[canopyGeometry, needleMaterial, coniferCount]} castShadow receiveShadow />
-      <instancedMesh ref={broadleafCanopyRef} args={[broadleafGeometry, broadleafMaterial, broadleafCount]} castShadow receiveShadow />
-      <instancedMesh ref={shrubRef} args={[shrubGeometry, shrubMaterial, forestPlacements.shrubs.length]} castShadow receiveShadow />
-      <instancedMesh ref={groundCoverRef} args={[groundCoverGeometry, groundCoverMaterial, forestPlacements.groundCover.length]} />
+      <SpatialInstances instances={treeInstances.coniferTrunks} geometry={trunkGeometry} material={barkMaterial} />
+      <SpatialInstances instances={treeInstances.broadleafTrunks} geometry={broadleafWoodGeometry} material={barkMaterial} />
+      <SpatialInstances instances={treeInstances.coniferCanopies} geometry={canopyGeometry} material={needleMaterial} />
+      <SpatialInstances instances={treeInstances.broadleafCanopies} geometry={broadleafGeometry} material={broadleafMaterial} />
+      <SpatialInstances instances={shrubInstances} geometry={shrubGeometry} material={shrubMaterial} />
+      <SpatialInstances instances={groundCoverInstances} geometry={groundCoverGeometry} material={groundCoverMaterial} castShadow={false} />
     </>
   )
 }

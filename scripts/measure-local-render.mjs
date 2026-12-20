@@ -1,0 +1,110 @@
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdtemp, rm, access } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const world = join(root, 'nihondaira-world')
+const chrome = process.env.CHROME_PATH || (process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome')
+await access(chrome).catch(() => { throw new Error('Chromeが見つかりません。CHROME_PATHを指定してください。') })
+
+const listen = (server) => new Promise((resolveListen, reject) => {
+  server.once('error', reject)
+  server.listen(0, '127.0.0.1', () => resolveListen(server.address().port))
+})
+const close = (server) => new Promise((resolveClose) => server.close(resolveClose))
+const portFinder = createServer()
+const port = await listen(portFinder)
+await close(portFinder)
+
+const token = randomBytes(16).toString('hex')
+let acceptReport
+let rejectReport
+const reportPromise = new Promise((resolveReport, reject) => { acceptReport = resolveReport; rejectReport = reject })
+const receiver = createServer((request, response) => {
+  response.setHeader('Access-Control-Allow-Origin', `http://127.0.0.1:${port}`)
+  if (request.method !== 'POST' || request.url !== `/report/${token}`
+    || request.headers.origin !== `http://127.0.0.1:${port}`) {
+    response.writeHead(404).end()
+    return
+  }
+  let body = ''
+  request.on('data', (chunk) => {
+    body += chunk
+    if (body.length > 100000) request.destroy()
+  })
+  request.on('end', () => {
+    try {
+      const report = JSON.parse(body)
+      if (!Array.isArray(report.results) || report.results.length !== 3
+        || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
+        || report.collisionChecks?.length !== 3 || report.collisionChecks.some(({ roadError, terrainError }) =>
+          roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)) {
+        throw new Error('描画計測結果が不正です')
+      }
+      response.writeHead(200).end('ok')
+      acceptReport(report)
+    } catch (error) {
+      response.writeHead(400).end()
+      rejectReport(error)
+    }
+  })
+})
+const reportPort = await listen(receiver)
+const profile = await mkdtemp(join(tmpdir(), 'nihondaira-render-bench-'))
+let vite, browser, timer
+let logs = ''
+const capture = (processHandle) => {
+  for (const stream of [processHandle.stdout, processHandle.stderr]) stream?.on('data', (chunk) => {
+    logs = (logs + chunk.toString()).slice(-8000)
+  })
+  processHandle.on('error', (error) => rejectReport(error))
+}
+const stop = async (processHandle) => {
+  if (!processHandle || processHandle.exitCode !== null || processHandle.signalCode !== null) return
+  const exited = new Promise((resolveExit) => processHandle.once('exit', resolveExit))
+  processHandle.kill('SIGTERM')
+  await Promise.race([exited, delay(4000)])
+  if (processHandle.exitCode === null && processHandle.signalCode === null) {
+    processHandle.kill('SIGKILL')
+    await exited
+  }
+}
+try {
+  vite = spawn(process.execPath, [join(world, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1',
+    '--port', String(port), '--strictPort'], { cwd: world, stdio: ['ignore', 'pipe', 'pipe'] })
+  capture(vite)
+  let ready = false
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    if (vite.exitCode !== null) throw new Error('Viteが終了しました')
+    try { ready = (await fetch(`http://127.0.0.1:${port}/bench/`)).ok } catch {}
+    if (ready) break
+    await delay(250)
+  }
+  if (!ready) throw new Error('Viteの起動を確認できません')
+  const endpoint = `http://127.0.0.1:${reportPort}/report/${token}`
+  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}`
+  browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--window-size=1280,800', `--user-data-dir=${profile}`, url], { stdio: ['ignore', 'pipe', 'pipe'] })
+  capture(browser)
+  browser.on('exit', (code) => rejectReport(new Error(`Chromeが計測前に終了しました (${code})`)))
+  timer = setTimeout(() => rejectReport(new Error('描画計測が時間内に完了しませんでした')), 240000)
+  const report = await reportPromise
+  console.log(JSON.stringify(report, null, 2))
+} catch (error) {
+  console.error(error.message, '\n', logs)
+  process.exitCode = 1
+} finally {
+  clearTimeout(timer)
+  await stop(browser)
+  await stop(vite)
+  await close(receiver)
+  await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+}

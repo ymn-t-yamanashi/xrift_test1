@@ -1,0 +1,141 @@
+import React, { useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import { useFrame } from '@react-three/fiber'
+import { useRapier } from '@react-three/rapier'
+import { Vector3, type Mesh, type BufferGeometry, type Material, type Group } from 'three'
+import { XRiftProvider } from '@xrift/world-components'
+import { DevEnvironment } from '@xrift/world-components/dev'
+import { World } from '../src/World'
+import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
+import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
+import { getTerrainHeight } from '../src/terrainHeight'
+import config from '../xrift.json'
+
+const stations = [2288, 3400, 4560]
+const diagnostic = new URLSearchParams(location.search).get('diagnose') === '1'
+const warmupFrames = diagnostic ? 2 : 8
+const sampleFrames = diagnostic ? 3 : 24
+const views = stations.map((distance) => {
+  const point = getRoadRenderPointAtDistance(distance)
+  const ahead = getRoadRenderPointAtDistance(distance + 18)
+  return {
+    position: new Vector3(point.x, point.y + 1.65, point.z),
+    target: new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
+  }
+})
+
+type Sample = { interval: number; submit: number; calls: number; triangles: number; geometries: number; textures: number }
+
+const summarize = (samples: Sample[]) => {
+  const values = (key: keyof Sample) => samples.map((sample) => sample[key]).sort((a, b) => a - b)
+  const mean = (key: keyof Sample) => samples.reduce((sum, sample) => sum + sample[key], 0) / samples.length
+  const percentile = (key: keyof Sample, fraction: number) => values(key)[Math.ceil(samples.length * fraction) - 1]
+  return {
+    frames: samples.length,
+    frameMeanMs: mean('interval'),
+    frameP95Ms: percentile('interval', 0.95),
+    fpsFromMean: 1000 / mean('interval'),
+    renderSubmitMeanMs: mean('submit'),
+    drawCalls: mean('calls'),
+    triangles: mean('triangles'),
+    geometries: mean('geometries'),
+    textures: mean('textures'),
+  }
+}
+
+function RenderProbe() {
+  const { world, rapier } = useRapier()
+  const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
+    samples: [] as Sample[], collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>, breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
+  useFrame(({ gl, scene, camera, size }) => {
+    const current = state.current
+    if (current.done) return
+    const view = views[current.station]
+    if (current.frame === warmupFrames) {
+      const distance = stations[current.station]
+      const point = getRoadRenderPointAtDistance(distance)
+      const terrainX = point.x - Math.cos(point.heading) * 9
+      const terrainZ = point.z + Math.sin(point.heading) * 9
+      const expectedTerrain = getTerrainHeight(terrainX, terrainZ, ROAD_RENDER_POINTS, createRouteSegmentIndex(ROAD_RENDER_POINTS)).height
+      const rayHeight = point.y + 12
+      const hitAt = (x: number, z: number) => world.castRay(new rapier.Ray({ x, y: rayHeight, z }, { x: 0, y: -1, z: 0 }), 30, true)
+      const roadHit = hitAt(point.x, point.z)
+      const terrainHit = hitAt(terrainX, terrainZ)
+      current.collisions.push({ distance,
+        roadError: roadHit ? Math.abs(rayHeight - roadHit.timeOfImpact - point.y - 0.02) : null,
+        terrainError: terrainHit ? Math.abs(rayHeight - terrainHit.timeOfImpact - expectedTerrain) : null })
+    }
+    camera.position.copy(view.position)
+    camera.lookAt(view.target)
+    camera.updateMatrixWorld()
+    const now = performance.now()
+    if (current.previous && current.frame > warmupFrames) {
+      current.samples.push({ ...current.previous, interval: now - current.lastTime })
+    }
+    const breakdown = new Map<string, { triangles: number; draws: number }>()
+    const restore: Array<() => void> = []
+    if (diagnostic && current.samples.length === sampleFrames - 1) {
+      scene.traverse((object) => {
+        const mesh = object as Mesh & { isInstancedMesh?: boolean; count?: number }
+        if (!mesh.isMesh) return
+        const original = mesh.onBeforeRender
+        mesh.onBeforeRender = function (renderer, renderedScene, renderedCamera, geometry: BufferGeometry, material: Material, group: Group) {
+          original.call(this, renderer, renderedScene, renderedCamera, geometry, material, group)
+          const count = group?.count ?? geometry.index?.count ?? geometry.getAttribute('position')?.count ?? 0
+          const instances = mesh.isInstancedMesh ? mesh.count ?? 0 : 1
+          const key = `${geometry.type} vertices=${geometry.getAttribute('position')?.count} instances=${instances} ${material.type}`
+          const entry = breakdown.get(key) ?? { triangles: 0, draws: 0 }
+          entry.triangles += count / 3 * instances
+          entry.draws += 1
+          breakdown.set(key, entry)
+        }
+        restore.push(() => { mesh.onBeforeRender = original })
+      })
+    }
+    const start = performance.now()
+    gl.render(scene, camera)
+    const submit = performance.now() - start
+    for (const undo of restore) undo()
+    if (breakdown.size) current.breakdowns.push({ distance: stations[current.station],
+      meshes: [...breakdown].sort((a, b) => b[1].triangles - a[1].triangles).slice(0, 15) })
+
+    const info = gl.info
+    current.previous = { submit, calls: info.render.calls, triangles: info.render.triangles,
+      geometries: info.memory.geometries, textures: info.memory.textures }
+    current.lastTime = now
+    current.frame += 1
+    if (current.samples.length < sampleFrames) return
+
+    current.results.push({ distance: stations[current.station], metrics: summarize(current.samples) })
+    current.station += 1
+    current.frame = 0
+    current.lastTime = 0
+    current.previous = null
+    current.samples = []
+    if (current.station < stations.length) return
+    current.done = true
+    const context = gl.getContext()
+    const report = {
+      viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
+      webgl: context.getParameter(context.VERSION),
+      renderer: context.getParameter(context.RENDERER),
+      warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions, ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
+    }
+    const endpoint = new URLSearchParams(location.search).get('report')
+    if (endpoint && /^http:\/\/127\.0\.0\.1:\d+\/report\/[a-f0-9]+$/.test(endpoint)) {
+      void fetch(endpoint, { method: 'POST', body: JSON.stringify(report) })
+    }
+    console.log('Local render benchmark', report)
+  }, 1)
+  return null
+}
+
+createRoot(document.getElementById('root')!).render(
+  <XRiftProvider baseUrl="/">
+    <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
+      outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
+      <World />
+      <RenderProbe />
+    </DevEnvironment>
+  </XRiftProvider>,
+)
