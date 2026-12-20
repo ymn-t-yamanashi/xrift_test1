@@ -23,3 +23,5 @@ cd .. && scripts/verify-local.sh
 XRift開発環境は、`npm run dev:vr -- --host 127.0.0.1` でHTTPS起動します。地理データの出所・利用条件・未解決事項は [ルート・データ台帳](docs/nihondaira-route-data-ledger.md) に記録しています。
 
 XRiftの端末サポートと、このPJで未検証の項目は [XRift対応端末・開発条件の確認](docs/xrift-platform-verification.md) に記録しています。
+
+国土交通省の公開道路線形・隧道属性との照合結果は[道路データ照合](docs/mlit-road-reference.md)を参照してください。
