@@ -1719,6 +1719,27 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       }
     }
 
+    // 旧歩道橋付近の低い壁にも、道路側へ疎らな苔を置く。
+    for (const wall of OBSERVED_LOW_RETAINING_WALLS) {
+      if (!('replacesGuardrail' in wall) || !wall.replacesGuardrail) continue
+      for (let i = 0; i < 72; i += 1) {
+        const distanceMeters = wall.fromDistanceMeters + (i + sample(i, 30)) / 72 * (wall.toDistanceMeters - wall.fromDistanceMeters)
+        const frame = getRouteFrame(points, distanceMeters)
+        const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + wall.centerOffsetFromRoadEdgeMeters - 0.228
+        const rotation = new Quaternion().setFromEuler(new Euler(0, frame.heading + wall.side * Math.PI / 2, 0))
+          .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (sample(i, 31) - 0.5) * Math.PI))
+        mossInstances.push({
+          position: [
+            frame.point.x + frame.normal.x * offset * wall.side,
+            frame.point.y - 0.10 + sample(i, 32) * (wall.courseCount * wall.courseHeightMeters - 0.16),
+            frame.point.z + frame.normal.z * offset * wall.side,
+          ],
+          rotation, scale: [0.16 + sample(i, 33) * 0.22, 0.035 + sample(i, 34) * 0.07, 1],
+          color: new Color().setHSL(0.24, 0.36, 0.26 + sample(i, 35) * 0.08),
+        })
+      }
+    }
+
     const mossPatchCount = 128
     for (let index = 0; index < mossPatchCount; index += 1) {
       const distanceMeters = fromDistanceMeters + (index + sample(index, 1)) / mossPatchCount * (toDistanceMeters - fromDistanceMeters)

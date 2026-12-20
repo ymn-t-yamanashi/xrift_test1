@@ -10,6 +10,7 @@ const bundle = await build({
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { getTerrainHeight } from './terrainHeight'
+      export { getShoulderSurfaceHeight } from './terrainShoulder'
       export { createStoneBlockGeometry } from './stoneBlockGeometry'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
@@ -80,4 +81,11 @@ assert.equal(stone.getAttribute('position').count, stone.getAttribute('uv').coun
 assert.ok([...stone.getAttribute('normal').array].every(Number.isFinite))
 assert.ok([...stone.getAttribute('uv').array].every((v) => v >= 0 && v <= 1))
 stone.dispose()
+const shoulderPoint = { ...data.getRoadRenderPointAtDistance(4214), distanceMeters: 4214 }
+const shoulderEdge = data.getRoadSurfaceWidthAtDistance(4214) / 2
+const shoulderOuter = shoulderPoint.y + 0.45
+assert.equal(data.getShoulderSurfaceHeight(shoulderPoint, 1, shoulderEdge + 3, shoulderOuter), shoulderOuter)
+assert.ok(data.getShoulderSurfaceHeight(shoulderPoint, 1, shoulderEdge + 1.4, shoulderOuter)
+  > data.getShoulderSurfaceHeight(shoulderPoint, 1, shoulderEdge + 0.6, shoulderOuter) + 0.3,
+  '旧歩道橋付近の背面斜面が路肩に接続していません')
 console.log(`山側地形検証成功: ${data.ESTIMATED_HILLSIDES.length}区間 / 石積み${blocks.length}ブロック・衝突${colliders.length}個 / 路面・反対側・端部`)

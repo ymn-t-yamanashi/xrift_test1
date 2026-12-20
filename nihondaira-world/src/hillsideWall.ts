@@ -2,11 +2,11 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from './roadGeometry'
 import type { RoadPoint } from './route'
-import { ESTIMATED_HILLSIDES, getHillsideStrength } from './terrainHillside'
+import { STONE_WALL_HILLSIDE, getHillsideStrength } from './terrainHillside'
 
 export const HILLSIDE_WALL = {
-  fromMeters: ESTIMATED_HILLSIDES[1].fromMeters,
-  toMeters: ESTIMATED_HILLSIDES[1].toMeters,
+  fromMeters: STONE_WALL_HILLSIDE.fromMeters,
+  toMeters: STONE_WALL_HILLSIDE.toMeters,
   side: 1,
   offsetFromRoadEdgeMeters: 0.95,
   thicknessMeters: 0.44,

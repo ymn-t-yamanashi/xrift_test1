@@ -1,6 +1,8 @@
 import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Vector3 } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
+import { HISTORIC_PEDESTRIAN_BRIDGE } from './route'
+import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -10,6 +12,7 @@ import type { RoadPoint } from './route'
 export const THICKET_SECTIONS = [
   { fromMeters: 1180, toMeters: 1220 },
   { fromMeters: 3675, toMeters: 3730 },
+  { fromMeters: 4185, toMeters: 4245 },
 ] as const
 
 export const createThicketGeometry = () => {
@@ -111,12 +114,12 @@ export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
         const projection = getNearestRouteProjection(x, z, points, index)
         const otherEdge = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
         // 樹冠が近接する別の道路へ侵入する配置も除く。
-        if (random() < coverage && projection.nearestDistance > otherEdge + 0.92 * scale
+        if (random() < coverage && Math.abs(distanceMeters - HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters) > 2.5
+          && projection.nearestDistance > otherEdge + 0.92 * scale
           && Math.hypot(x - signX, z - signZ) > sign.widthMeters / 2 + 0.92 * scale) {
           const outerX = point.x + nx * (edge + 3), outerZ = point.z + nz * (edge + 3)
           const outerY = getTerrainHeight(outerX, outerZ, points, index).height + 0.01
-          const fraction = (extra + 0.15) / 3.15
-          const y = point.y - 0.01 + (outerY - (point.y - 0.01)) * fraction - 0.06
+          const y = getShoulderSurfaceHeight({ ...point, distanceMeters }, side, edge + extra, outerY) - 0.06
           plants.push({ position: [x, y, z], distanceMeters, side, scale,
             heightScale: 0.72 + random() * 0.6, yaw: random() * Math.PI * 2, tint: tints[Math.floor(random() * tints.length)] })
         }

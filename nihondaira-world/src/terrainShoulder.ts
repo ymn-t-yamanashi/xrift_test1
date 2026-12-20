@@ -30,6 +30,30 @@ export const getDrainageProfile = (distance: number, innerHeight: number, outerH
   ]
 }
 
+// 路肩メッシュと同じ断面を補間し、植生の根を地表へ合わせる。
+export const getShoulderSurfaceHeight = (point: RoadPoint, side: number, offset: number, outerHeight: number) => {
+  const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
+  const innerOffset = edge - 0.15, outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
+  const innerHeight = point.y - 0.01
+  const base = (at: number, outerBase: number) => innerHeight
+    + (outerBase - innerHeight) * (at - innerOffset) / (outerOffset - innerOffset)
+  if (!hasHillsideBankAt(point.distanceMeters, side)) return base(offset, outerHeight)
+  const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)
+  const outerBase = outerHeight - outerRise
+  const profile = [
+    [innerOffset, innerHeight],
+    ...[edge + 0.6, edge + 1.4].map((at) => [
+      at, base(at, outerBase) + getEstimatedHillsideRise(point.distanceMeters, at * side, edge),
+    ]),
+    [outerOffset, outerHeight],
+  ]
+  for (let i = 1; i < profile.length; i += 1) {
+    const [a, ay] = profile[i - 1], [b, by] = profile[i]
+    if (offset <= b) return ay + (by - ay) * (offset - a) / (b - a)
+  }
+  return outerHeight
+}
+
 export const appendTerrainShoulder = (
   points: readonly RoadPoint[],
   side: number,

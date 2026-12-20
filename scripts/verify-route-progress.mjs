@@ -198,7 +198,8 @@ assert.equal(OBSERVED_DRAINAGE_CHANNEL.depthMeters, 0.12, '画像からの概算
 assert.deepEqual(OBSERVED_LOW_RETAINING_WALLS.map(({ fromDistanceMeters, toDistanceMeters, side, courseCount, courseHeightMeters, blockSpacingMeters, blockLengthMeters, centerOffsetFromRoadEdgeMeters }) => ({ fromDistanceMeters, toDistanceMeters, side, courseCount, courseHeightMeters, blockSpacingMeters, blockLengthMeters, centerOffsetFromRoadEdgeMeters })), [
   { fromDistanceMeters: 3770, toDistanceMeters: 3784, side: -1, courseCount: 2, courseHeightMeters: 0.22, blockSpacingMeters: 1.5, blockLengthMeters: 1.35, centerOffsetFromRoadEdgeMeters: 0.55 },
   { fromDistanceMeters: 4044, toDistanceMeters: 4056, side: -1, courseCount: 2, courseHeightMeters: 0.2, blockSpacingMeters: 1.5, blockLengthMeters: 1.35, centerOffsetFromRoadEdgeMeters: 0.8 },
-], '3.78kmと4.05km付近の低い擁壁近似')
+  { fromDistanceMeters: 4190, toDistanceMeters: 4240, side: 1, courseCount: 3, courseHeightMeters: 0.24, blockSpacingMeters: 1.5, blockLengthMeters: 1.48, centerOffsetFromRoadEdgeMeters: 0.36 },
+], '3.78km・4.05km・4.21km付近の低い擁壁近似')
 const retainingWallRouteIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 let lowRetainingWallBlockCount = 0
 let lowRetainingWallColliderCount = 0
@@ -222,8 +223,8 @@ for (const wall of OBSERVED_LOW_RETAINING_WALLS) {
   }
   lowRetainingWallColliderCount += Math.max(0, Math.ceil((wall.toDistanceMeters - (wall.fromDistanceMeters + wall.blockSpacingMeters / 2)) / wall.blockSpacingMeters))
 }
-assert.equal(lowRetainingWallBlockCount, 36, '擁壁ブロックの配置数')
-assert.equal(lowRetainingWallColliderCount, 17, '擁壁衝突形状の配置数')
+assert.equal(lowRetainingWallBlockCount, 137, '擁壁ブロックの配置数')
+assert.equal(lowRetainingWallColliderCount, 50, '擁壁衝突形状の配置数')
 assert.ok(minimumLowRetainingWallRoadClearanceMeters > 0.1, `擁壁が道路表面に近すぎます: ${minimumLowRetainingWallRoadClearanceMeters.toFixed(3)}m`)
 assert.equal(OBSERVED_GUARDRAIL_GAP.fromDistanceMeters, 2940, '3km付近の片側防護柵が見えない区間の開始')
 assert.equal(OBSERVED_GUARDRAIL_GAP.toDistanceMeters, 3060, '3km付近の片側防護柵が見えない区間の終了')
@@ -317,6 +318,9 @@ assert.equal(hasGuardrailAt(2939, -1), true, '観察範囲手前のガードレ�
 assert.equal(hasGuardrailAt(2940, -1), false, '観察範囲開始のガードレール')
 assert.equal(hasGuardrailAt(3200, -1), false, '擁壁区間のガードレール')
 assert.equal(hasGuardrailAt(3200, 1), true, '擁壁のない側のガードレール')
+assert.equal(hasGuardrailAt(4214, 1), false, '旧歩道橋付近の擁壁側に柵が重なっています')
+assert.equal(hasGuardrailAt(4214, -1), false, '反対側の実柵欠落区間')
+assert.equal(hasVirtualGuardrailAt(4214, 1), true, '擁壁背面の仮想柵を維持')
 assert.equal(hasGuardrailAt(3061, -1), true, '観察範囲後のガードレール')
 for (const side of [-1, 1]) {
   assert.equal(hasGuardrailAt(4200, side), false, `4.2km地点で実物が見えない側の金属柵を表示しない ${side}`)

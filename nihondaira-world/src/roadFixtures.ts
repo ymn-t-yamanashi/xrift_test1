@@ -78,6 +78,18 @@ export const OBSERVED_LOW_RETAINING_WALLS = [
     blockLengthMeters: 1.35,
     centerOffsetFromRoadEdgeMeters: 0.8,
   },
+  // 旧歩道橋付近の2026年5月の景観。壁の端・高さは目視推定。
+  {
+    fromDistanceMeters: 4190,
+    toDistanceMeters: 4240,
+    side: 1,
+    courseCount: 3,
+    courseHeightMeters: 0.24,
+    blockSpacingMeters: 1.5,
+    blockLengthMeters: 1.48,
+    centerOffsetFromRoadEdgeMeters: 0.36,
+    replacesGuardrail: true,
+  },
 ] as const
 
 // 2026年5月のStreet Viewで擁壁沿いに見える開渠状の排水溝。
@@ -491,6 +503,8 @@ export const hasObservedRetainingWall = (distanceMeters: number, side: number) =
 
 export const hasGuardrailAt = (distanceMeters: number, side: number) =>
   !hasObservedRetainingWall(distanceMeters, side)
+  && !OBSERVED_LOW_RETAINING_WALLS.some((wall) => 'replacesGuardrail' in wall && wall.replacesGuardrail
+    && side === wall.side && distanceMeters >= wall.fromDistanceMeters && distanceMeters <= wall.toDistanceMeters)
   && !OBSERVED_GUARDRAIL_GAPS.some((gap) => gap.sides.some((gapSide) => gapSide === side)
     && distanceMeters >= gap.fromDistanceMeters
     && distanceMeters <= gap.toDistanceMeters)
@@ -505,6 +519,12 @@ export const getGuardrailTerminalPostDistances = (routeLengthMeters: number, sid
   if (side === OBSERVED_CURVE_FIXTURE.side) {
     candidateDistances.add(OBSERVED_CURVE_FIXTURE.fromDistanceMeters)
     candidateDistances.add(OBSERVED_CURVE_FIXTURE.toDistanceMeters)
+  }
+  for (const wall of OBSERVED_LOW_RETAINING_WALLS) {
+    if ('replacesGuardrail' in wall && wall.replacesGuardrail && wall.side === side) {
+      candidateDistances.add(wall.fromDistanceMeters)
+      candidateDistances.add(wall.toDistanceMeters)
+    }
   }
 
   return [...candidateDistances]

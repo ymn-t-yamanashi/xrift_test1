@@ -3,9 +3,12 @@ import type { RoadPoint } from './route'
 import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
 // 実景で擁壁が見える側にだけ設ける斜面。幅・高さ・端部は測量値ではない。
+export const STONE_WALL_HILLSIDE = { fromMeters: 6040, toMeters: 6380, side: 1, endBlendMeters: 35, riseMeters: 12, bankRiseMeters: 1.8 } as const
+
 export const ESTIMATED_HILLSIDES = [
   { fromMeters: 3160, toMeters: 3250, side: -1, endBlendMeters: 15, riseMeters: 9, bankRiseMeters: 0 },
-  { fromMeters: 6040, toMeters: 6380, side: 1, endBlendMeters: 35, riseMeters: 12, bankRiseMeters: 1.8 },
+  STONE_WALL_HILLSIDE,
+  { fromMeters: 4180, toMeters: 4250, side: 1, endBlendMeters: 10, riseMeters: 3, bankRiseMeters: 0.55 },
 ] as const
 
 const smoothStep = (value: number) => {

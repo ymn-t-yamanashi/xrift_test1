@@ -9,6 +9,7 @@ const bundle = await build({
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { OBSERVED_THEATRE_MUSEUM_SIGN } from './roadFixtures'
+      export { HISTORIC_PEDESTRIAN_BRIDGE } from './route'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
@@ -43,6 +44,7 @@ for (const section of data.THICKET_SECTIONS) for (const side of [-1, 1]) {
     && p.distanceMeters <= section.toMeters).length > 15, '区間の植生が不足しています')
 }
 for (const plant of plants) {
+  assert.ok(Math.abs(plant.distanceMeters - data.HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters) > 2.5, '橋の階段に低木が重なっています')
   const [x, y, z] = plant.position
   assert.ok([x, y, z, plant.scale, plant.heightScale, plant.yaw].every(Number.isFinite))
   const projected = data.getNearestRouteProjection(x, z, points, index)
