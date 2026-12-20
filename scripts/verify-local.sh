@@ -280,8 +280,8 @@ if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS")
   || paintThickness > 0.001) {
   throw new Error("道路中央線が路面から浮かない舗装面オフセットになっていません");
 }
-const roadBaseFillStyle = "context.fillStyle = " + String.fromCharCode(39) + "#777572" + String.fromCharCode(39);
-if (!textureSource.includes(roadBaseFillStyle) || !textureSource.includes("rgba(${shade}, ${shade}, ${shade}, ${alpha})")) {
+if (!textureSource.includes("image.data.set(createRoadSurfacePixels())")
+  || !textureSource.includes("createTexture(ROAD_SURFACE_TEXTURE_SIZE, ROAD_SURFACE_TEXTURE_SIZE")) {
   throw new Error("中立的な灰色の舗装テクスチャがありません");
 }
 if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />") || !routeSource.includes("HISTORIC_PEDESTRIAN_BRIDGE")) {
@@ -340,6 +340,7 @@ node "${repo_root}/scripts/verify-distant-ridges.mjs"
 node "${repo_root}/scripts/verify-road-leaf-litter.mjs"
 node "${repo_root}/scripts/verify-roadside-thicket.mjs"
 node "${repo_root}/scripts/verify-road-paint.mjs"
+node "${repo_root}/scripts/verify-road-surface.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!

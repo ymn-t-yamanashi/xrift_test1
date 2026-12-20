@@ -1,0 +1,51 @@
+export const ROAD_SURFACE_TEXTURE_SIZE = 512
+
+const hash = (x: number, y: number, seed: number) => {
+  let value = Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x27d4eb2d) ^ seed
+  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b)
+  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b)
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967295
+}
+const wrap = (value: number, period: number) => ((value % period) + period) % period
+const smooth = (t: number) => t * t * (3 - 2 * t)
+const mix = (a: number, b: number, t: number) => a + (b - a) * t
+
+// 周期境界を共有する滑らかな色むら。
+const field = (u: number, v: number, nx: number, ny: number, seed: number) => {
+  const x = u * nx, y = v * ny, ix = Math.floor(x), iy = Math.floor(y)
+  const fx = smooth(x - ix), fy = smooth(y - iy)
+  const at = (dx: number, dy: number) => hash(wrap(ix + dx, nx), wrap(iy + dy, ny), seed)
+  return mix(mix(at(0, 0), at(1, 0), fx), mix(at(0, 1), at(1, 1), fx), fy)
+}
+
+export const getRoadSurfaceTone = (u: number, v: number) => {
+  const warp = field(u, v, 5, 7, 13) - 0.5
+  const broad = field(u + warp * 0.045, v + warp * 0.035, 4, 6, 71) - 0.5
+  const medium = field(u + warp * 0.025, v, 13, 19, 193) - 0.5
+  const fine = field(u, v, 42, 61, 317) - 0.5
+  const lateral = wrap(u, 1)
+  const trackStrength = 0.6 + field(0, v, 1, 5, 503) * 0.8
+  let track = 0
+  for (const center of [0.16, 0.36, 0.64, 0.84]) {
+    const distance = Math.abs(lateral - center)
+    const weight = Math.max(0, 1 - distance / 0.055)
+    track += smooth(weight) * trackStrength
+  }
+  return broad * 10 + medium * 7 + fine * 4 - track * 1.8
+}
+
+export const createRoadSurfacePixels = () => {
+  const size = ROAD_SURFACE_TEXTURE_SIZE
+  const pixels = new Uint8ClampedArray(size * size * 4)
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const tone = getRoadSurfaceTone((x + 0.5) / size, (y + 0.5) / size)
+    const grain = hash(x, y, 811) - 0.5
+    const aggregate = grain * 15 + (grain > 0.43 ? 3 : grain < -0.45 ? -3 : 0)
+    const i = (y * size + x) * 4
+    pixels[i] = 119 + tone + aggregate
+    pixels[i + 1] = 117 + tone + aggregate
+    pixels[i + 2] = 114 + tone + aggregate
+    pixels[i + 3] = 255
+  }
+  return pixels
+}

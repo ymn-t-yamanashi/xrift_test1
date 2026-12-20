@@ -1,5 +1,6 @@
 import { CanvasTexture, ClampToEdgeWrapping, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
 import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
+import { createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -55,59 +56,19 @@ export const createRoadPaintTexture = (hex: string) => {
   return texture
 }
 
-export const createRoadTexture = () => createTexture(512, 512, (context, width, height) => {
-  context.fillStyle = '#777572'
-  context.fillRect(0, 0, width, height)
-
-  const aggregateGrainCount = 9600
-  for (let index = 0; index < aggregateGrainCount; index += 1) {
-    const shade = 82 + Math.floor(sample(index + 4) * 58)
-    const alpha = 0.07 + sample(index + 11) * 0.17
-    const size = 0.45 + sample(index + 19) * 1.2
-    context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
-    const x = sample(index + 27) * width
-    const y = sample(index + 35) * height
-    const radiusX = size / 2
-    const radiusY = size * (0.25 + sample(index + 43) * 0.35)
-    fillWrappedEllipse(context, width, height, x, y, radiusX, radiusY, sample(index + 47) * Math.PI)
-  }
-
-  for (let index = 0; index < 96; index += 1) {
-    const shade = 60 + Math.floor(sample(index + 201) * 68)
-    const alpha = 0.04 + sample(index + 209) * 0.08
-    context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
-    fillWrappedEllipse(
-      context,
-      width,
-      height,
-      sample(index + 217) * width,
-      sample(index + 225) * height,
-      16 + sample(index + 233) * 32,
-      24 + sample(index + 241) * 44,
-      (sample(index + 249) - 0.5) * 0.28,
-    )
-  }
-
-  for (const center of [0.36, 0.64]) {
-    const trackX = center * width
-    const track = context.createLinearGradient(trackX - 5, 0, trackX + 5, 0)
-    track.addColorStop(0, 'rgba(27, 29, 29, 0)')
-    track.addColorStop(0.35, 'rgba(27, 29, 29, 0.018)')
-    track.addColorStop(0.5, 'rgba(27, 29, 29, 0.042)')
-    track.addColorStop(0.65, 'rgba(27, 29, 29, 0.018)')
-    track.addColorStop(1, 'rgba(27, 29, 29, 0)')
-    context.fillStyle = track
-    context.fillRect(trackX - 5, 0, 10, height)
-  }
+export const createRoadTexture = () => createTexture(ROAD_SURFACE_TEXTURE_SIZE, ROAD_SURFACE_TEXTURE_SIZE, (context, width, height) => {
+  const image = context.createImageData(width, height)
+  image.data.set(createRoadSurfacePixels())
+  context.putImageData(image, 0, 0)
 
   context.lineCap = 'round'
-  for (let index = 0; index < 72; index += 1) {
+  for (let index = 0; index < 24; index += 1) {
     const x = sample(index + 51) * width
     const y = sample(index + 59) * height
     const length = 12 + sample(index + 67) * 36
     const drift = (sample(index + 75) - 0.5) * 14
-    context.strokeStyle = `rgba(26, 27, 27, ${0.02 + sample(index + 83) * 0.035})`
-    context.lineWidth = 0.7 + sample(index + 91) * 0.9
+    context.strokeStyle = `rgba(26, 27, 27, ${0.035 + sample(index + 83) * 0.045})`
+    context.lineWidth = 0.55 + sample(index + 91) * 0.55
     for (const offsetX of [-width, 0, width]) {
       for (const offsetY of [-height, 0, height]) {
         context.beginPath()
