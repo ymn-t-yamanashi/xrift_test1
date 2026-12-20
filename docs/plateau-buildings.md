@@ -1,0 +1,16 @@
+# 静岡市の公開建物モデル
+
+国土交通省の [Project PLATEAU](https://www.mlit.go.jp/plateau/) で公開されている[静岡市（2023年度）](https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023)のCityGMLを加工した。著作権は静岡市に帰属する。[PLATEAU利用条件](https://www.mlit.go.jp/plateau/site-policy/)では個別表記のないデータに公共データ利用規約1.0を適用し、CC BY 4.0での利用も認めている。[公式FAQ](https://www.mlit.go.jp/plateau/faq/)はデータ利用の手続き不要と案内している。出典と加工の表示をワールド内に設けた。
+
+道路中心線から110m以内の建物を抽出した。LOD0の建物外形または屋根外形を水平面に変換し、LOD1立体の標高範囲からモデルの高さを求めた。属性の `measuredHeight` と立体の高さが異なる例があるため、描画する立体と同じ形状の高さを使用する。LOD1には概略の高さも含まれ、現地の実測高を保証しない。屋根外形には軒の張り出しを含む場合がある。
+
+90件を抽出し、道路・塔・駐車場との干渉を除いた89件を表示する。重なるOSM外形を除き、PLATEAUで補えない11件を[OSM](osm-buildings.md)から使用する。窓、入口、色、屋上縁、基礎の目地と地形への接続は推定で生成する。建物の絶対標高は採用せず、既存地形に接地させる。OSM補完建物の高さは従来の推定値を使う。
+
+```sh
+python3 scripts/extract-plateau-buildings.py
+# 取得済みの対象CityGMLを使う場合
+python3 scripts/extract-plateau-buildings.py --gml-directory /path/to/gml
+node scripts/verify-mapped-buildings.mjs
+```
+
+取得時は約114GBのZIPから対象図郭だけをHTTP Rangeで読み、システムの一時ディレクトリに保存する。通常の実行と検証では外部データを取得しない。ローカルの確認視点は `/bench/?preview-building=1`。
