@@ -4,9 +4,10 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({
   stdin: {
     contents: `
-      export { Matrix4, Color, BufferGeometry, Float32BufferAttribute } from 'three'
+      export { Matrix4, Color, BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'
       export * from './spatialInstances'
       export * from './spatialGeometry'
+      export * from './sunShadow'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export { createGuardrailGeometry } from './guardrailGeometry'
     `,
@@ -58,6 +59,16 @@ for (const { geometry } of grouped) {
 assert.deepEqual(byMaterial.get(0), [0, 1, 2])
 assert.deepEqual(byMaterial.get(1), [3, 4, 5])
 source.dispose()
+
+const camera = new data.Vector3(1200, 80, -3400)
+const anchor = data.getSunShadowAnchor(camera, new data.Vector3())
+assert.ok(anchor.distanceTo(camera) < 0.1)
+const offset = new data.Vector3(...data.SUN_OFFSET).normalize()
+const right = new data.Vector3(0, 1, 0).cross(offset).normalize()
+const aligned = data.getSunShadowAnchor(anchor.clone().addScaledVector(right, 0.01), new data.Vector3())
+assert.ok(aligned.distanceTo(anchor) < 1e-8)
+const moved = data.getSunShadowAnchor(camera.clone().addScaledVector(right, 1000), new data.Vector3())
+assert.ok(moved.distanceTo(anchor) > 999)
 
 const rails = data.createGuardrailGeometry(data.ROAD_RENDER_POINTS)
 const railParts = data.partitionIndexedGeometry(rails.standard)

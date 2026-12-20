@@ -2,18 +2,19 @@ import React, { useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useFrame } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
-import { Vector3, type Mesh, type BufferGeometry, type Material, type Group } from 'three'
-import { XRiftProvider } from '@xrift/world-components'
+import { Vector3, type Mesh, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
+import { XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import { World } from '../src/World'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
 import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
+import { SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 
 const stations = [2288, 3400, 4560]
 const diagnostic = new URLSearchParams(location.search).get('diagnose') === '1'
-const warmupFrames = diagnostic ? 2 : 8
+const warmupFrames = diagnostic ? 6 : 8
 const sampleFrames = diagnostic ? 3 : 24
 const views = stations.map((distance) => {
   const point = getRoadRenderPointAtDistance(distance)
@@ -45,12 +46,18 @@ const summarize = (samples: Sample[]) => {
 
 function RenderProbe() {
   const { world, rapier } = useRapier()
+  const { teleport } = useTeleport()
   const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
-    samples: [] as Sample[], collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>, breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
+    samples: [] as Sample[], collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
+    shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
+    breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
     const view = views[current.station]
+    if (current.frame === 0) {
+      teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
+    }
     if (current.frame === warmupFrames) {
       const distance = stations[current.station]
       const point = getRoadRenderPointAtDistance(distance)
@@ -58,16 +65,27 @@ function RenderProbe() {
       const terrainZ = point.z + Math.sin(point.heading) * 9
       const expectedTerrain = getTerrainHeight(terrainX, terrainZ, ROAD_RENDER_POINTS, createRouteSegmentIndex(ROAD_RENDER_POINTS)).height
       const rayHeight = point.y + 12
-      const hitAt = (x: number, z: number) => world.castRay(new rapier.Ray({ x, y: rayHeight, z }, { x: 0, y: -1, z: 0 }), 30, true)
+      const hitAt = (x: number, z: number) => world.castRay(
+        new rapier.Ray({ x, y: rayHeight, z }, { x: 0, y: -1, z: 0 }), 30, true,
+        undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false,
+      )
       const roadHit = hitAt(point.x, point.z)
       const terrainHit = hitAt(terrainX, terrainZ)
       current.collisions.push({ distance,
         roadError: roadHit ? Math.abs(rayHeight - roadHit.timeOfImpact - point.y - 0.02) : null,
         terrainError: terrainHit ? Math.abs(rayHeight - terrainHit.timeOfImpact - expectedTerrain) : null })
     }
-    camera.position.copy(view.position)
     camera.lookAt(view.target)
     camera.updateMatrixWorld()
+    if (current.frame === warmupFrames) {
+      const sun = scene.getObjectByName('WorldSun') as DirectionalLight | undefined
+      if (!sun?.isDirectionalLight) throw new Error('太陽光がありません')
+      const target = sun.target.getWorldPosition(new Vector3())
+      const direction = sun.getWorldPosition(new Vector3()).sub(target).normalize()
+      current.shadows.push({ distance: stations[current.station], anchorError: target.distanceTo(camera.position),
+        directionAgreement: direction.dot(new Vector3(...SUN_OFFSET).normalize()),
+        enabled: gl.shadowMap.enabled && sun.castShadow, mapReady: sun.shadow.map !== null })
+    }
     const now = performance.now()
     if (current.previous && current.frame > warmupFrames) {
       current.samples.push({ ...current.previous, interval: now - current.lastTime })
@@ -119,7 +137,8 @@ function RenderProbe() {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
-      warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions, ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
+      warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions, shadowChecks: current.shadows,
+      ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
     }
     const endpoint = new URLSearchParams(location.search).get('report')
     if (endpoint && /^http:\/\/127\.0\.0\.1:\d+\/report\/[a-f0-9]+$/.test(endpoint)) {

@@ -41,11 +41,14 @@ const receiver = createServer((request, response) => {
   request.on('end', () => {
     try {
       const report = JSON.parse(body)
+      if (report.error) throw new Error(report.error)
       if (!Array.isArray(report.results) || report.results.length !== 3
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
         || report.collisionChecks?.length !== 3 || report.collisionChecks.some(({ roadError, terrainError }) =>
-          roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)) {
-        throw new Error('描画計測結果が不正です')
+          roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)
+        || report.shadowChecks?.length !== 3 || report.shadowChecks.some(({ anchorError, directionAgreement, enabled, mapReady }) =>
+          anchorError > 0.1 || directionAgreement < 0.99999 || (enabled && !mapReady))) {
+        throw new Error('描画計測結果が不正です: ' + JSON.stringify({ results: report.results?.map(({ metrics }) => metrics?.drawCalls), collisions: report.collisionChecks, shadows: report.shadowChecks }))
       }
       response.writeHead(200).end('ok')
       acceptReport(report)

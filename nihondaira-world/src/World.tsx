@@ -6,6 +6,7 @@ import type { InstancedMesh, Material } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
+import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -2961,18 +2962,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <AmbientSound />
         <ambientLight intensity={0.35} />
         <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
-        <directionalLight
-          position={[30, 45, 20]}
-          intensity={1.7}
-          castShadow
-          shadow-mapSize-width={1024}
-          shadow-mapSize-height={1024}
-          shadow-camera-far={140}
-          shadow-camera-left={-60}
-          shadow-camera-right={80}
-          shadow-camera-top={70}
-          shadow-camera-bottom={-70}
-        />
+        <SunLight worldRootRef={worldRootRef} />
 
         <Terrain />
         <DistantLandscape />
