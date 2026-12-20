@@ -18,7 +18,7 @@ import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWa
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
-import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
+import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
@@ -35,7 +35,7 @@ import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
-import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices } from './guardrailGeometry'
+import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
@@ -100,6 +100,7 @@ const InstancedBoxes = ({
   metalness = 0,
   map,
   createGeometry,
+  maxDistance,
 }: {
   instances: readonly BoxInstance[]
   dimensions: [number, number, number]
@@ -108,6 +109,7 @@ const InstancedBoxes = ({
   metalness?: number
   map?: CanvasTexture
   createGeometry?: () => BufferGeometry
+  maxDistance?: number
 }) => {
   const meshRef = useRef<InstancedMesh>(null)
   const geometry = useMemo(() => createGeometry ? createGeometry() : new BoxGeometry(...dimensions),
@@ -119,6 +121,8 @@ const InstancedBoxes = ({
     const scale = new Vector3(...(instance.scale ?? [1, 1, 1]))
     return new Matrix4().compose(position, rotation, scale)
   }), [instances])
+  const spatialInstances = useMemo(() => maxDistance === undefined ? []
+    : matrices.map((matrix, index) => ({ matrix, color: instances[index].color })), [matrices, instances, maxDistance])
 
   useLayoutEffect(() => {
     const mesh = meshRef.current
@@ -138,6 +142,8 @@ const InstancedBoxes = ({
   }, [geometry, material])
 
   if (instances.length === 0) return null
+  if (maxDistance !== undefined) return <SpatialInstances instances={spatialInstances} geometry={geometry}
+    material={material} maxDistance={maxDistance} />
   return <instancedMesh ref={meshRef} args={[geometry, material, instances.length]} castShadow receiveShadow />
 }
 
@@ -465,6 +471,11 @@ const CenterLineMarkings = ({ points, paint }: { points: readonly RoadPoint[]; p
   return <mesh geometry={whiteDashedGeometry} material={whiteMaterial} receiveShadow />
 }
 
+const createGuardrailBoltGeometry = () => new CylinderGeometry(
+  GUARDRAIL_GEOMETRY.boltRadiusMeters, GUARDRAIL_GEOMETRY.boltRadiusMeters,
+  GUARDRAIL_GEOMETRY.boltDepthMeters, 6,
+).rotateZ(Math.PI / 2)
+
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
   const railCells = useMemo(() => partitionIndexedGeometry(railGeometry.standard), [railGeometry])
@@ -480,7 +491,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     weatheredTexture.dispose()
   }, [railCells, railGeometry, railMaterial, weatheredMaterial, weatheredTexture])
   const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
-  const posts = useMemo(() => {
+  const assemblies = useMemo(() => {
     const stations = new Map<string, { distanceMeters: number; side: number }>()
     for (const distanceMeters of getGuardrailPostDistances(ROUTE_LENGTH_METERS)) {
       for (const side of [-1, 1]) {
@@ -495,13 +506,12 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     return [...stations.values()].flatMap(({ distanceMeters, side }) => {
       const pointIndex = pointIndexByDistance.get(distanceMeters)
       if (pointIndex === undefined) return []
-      const point = points[pointIndex]
-      const center = getGuardrailCenter(points, pointIndex, side)
-      return [{
-        position: [center.x, point.y + GUARDRAIL_GEOMETRY.postHeightMeters / 2, center.z] as [number, number, number],
-      }]
+      return [getGuardrailPostAssembly(points, pointIndex, side)]
     })
   }, [points, pointIndexByDistance])
+  const posts = useMemo(() => assemblies.map(({ post }) => post), [assemblies])
+  const spacers = useMemo(() => assemblies.map(({ spacer }) => spacer), [assemblies])
+  const bolts = useMemo(() => assemblies.map(({ bolt }) => bolt), [assemblies])
   const collisionSegments = useMemo(() => {
     return [-1, 1].flatMap((side) => {
       const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)
@@ -536,9 +546,16 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
       <InstancedCylinders
         instances={posts}
         radius={GUARDRAIL_GEOMETRY.postDiameterMeters / 2}
-        height={GUARDRAIL_GEOMETRY.postHeightMeters}
+        height={GUARDRAIL_GEOMETRY.postHeightMeters + GUARDRAIL_GEOMETRY.postEmbedMeters}
         color={COLORS.guardrailShadow}
       />
+      <InstancedBoxes instances={spacers}
+        dimensions={[GUARDRAIL_GEOMETRY.spacerDepthMeters, GUARDRAIL_GEOMETRY.spacerHeightMeters, GUARDRAIL_GEOMETRY.spacerWidthMeters]}
+        color={COLORS.guardrailShadow} metalness={0.42} roughness={0.58} maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
+      <InstancedBoxes instances={bolts}
+        dimensions={[GUARDRAIL_GEOMETRY.boltDepthMeters, GUARDRAIL_GEOMETRY.boltRadiusMeters * 2, GUARDRAIL_GEOMETRY.boltRadiusMeters * 2]}
+        createGeometry={createGuardrailBoltGeometry} color={COLORS.guardrail} metalness={0.55} roughness={0.5}
+        maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
       {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}
         castShadow receiveShadow dispose={null} />)}
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
@@ -2765,12 +2782,23 @@ const SpatialInstanceCell = ({ entries, geometry, material, castShadow }: {
     castShadow={castShadow} receiveShadow={castShadow} dispose={null} />
 }
 
-const SpatialInstances = ({ instances, geometry, material, castShadow = true }: {
-  instances: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; castShadow?: boolean
+const DistanceLimitedInstanceCell = ({ entries, geometry, material, distance, castShadow }: {
+  entries: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; distance: number; castShadow: boolean
 }) => {
-  const cells = useMemo(() => groupSpatialInstances(instances), [instances])
-  return <>{cells.map(({ key, entries }) => <SpatialInstanceCell key={key} entries={entries}
-    geometry={geometry} material={material} castShadow={castShadow} />)}</>
+  const lod = useMemo(() => createDistanceLimitedInstanceCell(entries, geometry, material, distance, castShadow),
+    [entries, geometry, material, distance, castShadow])
+  useEffect(() => () => disposeDistanceLimitedInstanceCell(lod), [lod])
+  return <primitive object={lod} />
+}
+
+const SpatialInstances = ({ instances, geometry, material, castShadow = true, maxDistance }: {
+  instances: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; castShadow?: boolean; maxDistance?: number
+}) => {
+  const cells = useMemo(() => groupSpatialInstances(instances, maxDistance === undefined ? undefined : 64), [instances, maxDistance])
+  return <>{cells.map(({ key, entries }) => maxDistance === undefined
+    ? <SpatialInstanceCell key={key} entries={entries} geometry={geometry} material={material} castShadow={castShadow} />
+    : <DistanceLimitedInstanceCell key={key} entries={entries} geometry={geometry} material={material}
+        distance={maxDistance} castShadow={castShadow} />)}</>
 }
 
 const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial }: {

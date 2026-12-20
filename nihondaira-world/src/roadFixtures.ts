@@ -19,6 +19,14 @@ export const GUARDRAIL_GEOMETRY = {
   beamCenterHeightMeters: 0.525,
   postDiameterMeters: 0.1143,
   postHeightMeters: 0.7,
+  postSetbackMeters: 0.18,
+  postEmbedMeters: 0.35,
+  spacerDepthMeters: 0.135,
+  spacerHeightMeters: 0.12,
+  spacerWidthMeters: 0.16,
+  boltRadiusMeters: 0.027,
+  boltDepthMeters: 0.018,
+  mountVisibleDistanceMeters: 55,
 } as const
 
 // 1.2km付近のStreet Viewで見える茶色の防護柵と淡い地衣類状の斑点。区間端は目視推定。

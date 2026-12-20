@@ -46,6 +46,25 @@ export const getGuardrailCenter = (
   }
 }
 
+// 支柱は梁の背面に置き、間の金具と路面側のボルトを同じ断面に合わせる。
+export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointIndex: number, side: number) => {
+  const point = points[pointIndex]
+  const center = getGuardrailCenter(points, pointIndex, side)
+  const miter = getRouteMiterNormal(points, pointIndex)
+  const length = Math.hypot(miter.x, miter.z) || 1
+  const nx = miter.x / length * side, nz = miter.z / length * side
+  const yaw = Math.atan2(-nz, nx)
+  const at = (offset: number, y: number): { position: [number, number, number]; yaw: number } => ({
+    position: [center.x + nx * offset, y, center.z + nz * offset], yaw,
+  })
+  const { postHeightMeters, postEmbedMeters, postSetbackMeters, spacerDepthMeters, boltDepthMeters } = GUARDRAIL_GEOMETRY
+  return {
+    post: at(postSetbackMeters, point.y + (postHeightMeters - postEmbedMeters) / 2),
+    spacer: at(spacerDepthMeters / 2, center.y),
+    bolt: at(-boltDepthMeters / 2, center.y),
+  }
+}
+
 export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []

@@ -1,4 +1,4 @@
-import type { Color, Matrix4 } from 'three'
+import { InstancedMesh, LOD, Matrix4, Object3D, Vector3, type BufferGeometry, type Color, type Material } from 'three'
 
 export const INSTANCE_CELL_SIZE_METERS = 320
 
@@ -19,4 +19,37 @@ export const groupSpatialInstances = (instances: readonly SpatialInstance[], cel
     else cells.set(key, [instance])
   }
   return [...cells].map(([key, entries]) => ({ key, entries }))
+}
+
+// 小さな金具などを区画単位で距離除外する。行列は区画中心からの相対位置にする。
+export const createDistanceLimitedInstanceCell = (
+  entries: readonly SpatialInstance[], geometry: BufferGeometry, material: Material, distance: number, castShadow: boolean,
+) => {
+  if (!entries.length || !Number.isFinite(distance) || distance <= 0) throw new RangeError('配置と表示距離が必要です')
+  const center = new Vector3()
+  for (const { matrix } of entries) center.add(new Vector3().setFromMatrixPosition(matrix))
+  center.divideScalar(entries.length)
+  const mesh = new InstancedMesh(geometry, material, entries.length)
+  let radius = 0
+  entries.forEach(({ matrix, color }, index) => {
+    radius = Math.max(radius, new Vector3().setFromMatrixPosition(matrix).distanceTo(center))
+    const local = new Matrix4().copy(matrix)
+    local.elements[12] -= center.x; local.elements[13] -= center.y; local.elements[14] -= center.z
+    mesh.setMatrixAt(index, local)
+    if (color) mesh.setColorAt(index, color)
+  })
+  mesh.instanceMatrix.needsUpdate = true
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  mesh.castShadow = castShadow
+  mesh.receiveShadow = true
+  mesh.computeBoundingSphere()
+  const lod = new LOD()
+  lod.position.copy(center)
+  lod.addLevel(mesh, 0)
+  lod.addLevel(new Object3D(), distance + radius, 0.12)
+  return lod
+}
+
+export const disposeDistanceLimitedInstanceCell = (lod: LOD) => {
+  for (const { object } of lod.levels) if (object instanceof InstancedMesh) object.dispose()
 }
