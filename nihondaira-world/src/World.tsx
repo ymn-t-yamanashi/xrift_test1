@@ -15,6 +15,7 @@ import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POS
 import { getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { getRoadWeatheringTint } from './roadSurface'
+import { getRoadMeshSampleIndices, hasOrangeCenterLineAt, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
@@ -34,7 +35,7 @@ import { createRoadsideThicket, createThicketGeometry, createThicketInstances } 
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
@@ -207,25 +208,20 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
 const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
 const PAVEMENT_MARKING_THICKNESS_METERS = 0.001
 const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14
-const WHITE_CENTERLINE_SECTIONS = [OBSERVED_WHITE_DASHED_CENTERLINE, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
-
-const hasOrangeCenterLineAt = (distanceMeters: number) => {
-  return !WHITE_CENTERLINE_SECTIONS.some((section) => distanceMeters >= section.fromDistanceMeters && distanceMeters < section.toDistanceMeters)
-}
-
 const appendRoadQuadIndices = (indices: number[], leftCurrent: number, leftNext: number, rightCurrent: number, rightNext: number) => {
   indices.push(leftCurrent, leftNext, rightCurrent, rightCurrent, leftNext, rightNext)
 }
 
-const createRoadGeometry = (points: readonly RoadPoint[]) => {
+const createRoadGeometry = (points: readonly RoadPoint[], samples = points.map((_, index) => index)) => {
   const vertices: number[] = []
   const uvs: number[] = []
   const colors: number[] = []
   const asphaltIndices: number[] = []
   const orangeCenterLineIndices: number[] = []
 
-  points.forEach((point, index) => {
-    const normal = getRouteMiterNormal(points, index)
+  samples.forEach((pointIndex) => {
+    const point = points[pointIndex]
+    const normal = getRouteMiterNormal(points, pointIndex)
     const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const lineHalfWidth = ORANGE_CENTER_LINE_WIDTH_METERS / 2
     const centerLineEdgeU = 0.5 - lineHalfWidth / (2 * halfWidth)
@@ -243,10 +239,10 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
     uvs.push(0, textureV, centerLineEdgeU, textureV, 1 - centerLineEdgeU, textureV, 1, textureV)
   })
 
-  for (let index = 0; index < points.length - 1; index += 1) {
+  for (let index = 0; index < samples.length - 1; index += 1) {
     const current = index * 4
     const next = current + 4
-    const midpointDistance = (points[index].distanceMeters + points[index + 1].distanceMeters) / 2
+    const midpointDistance = (points[samples[index]].distanceMeters + points[samples[index + 1]].distanceMeters) / 2
     if (!hasOrangeCenterLineAt(midpointDistance)) {
       appendRoadQuadIndices(asphaltIndices, current, next, current + 3, next + 3)
       continue
@@ -268,7 +264,7 @@ const createRoadGeometry = (points: readonly RoadPoint[]) => {
 }
 
 
-const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
+const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly number[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
@@ -276,8 +272,9 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
 
   for (const side of [-1, 1]) {
     const sideStart = vertices.length / 3
-    points.forEach((point, index) => {
-      const miter = getRouteMiterNormal(points, index)
+    samples.forEach((pointIndex) => {
+      const point = points[pointIndex]
+      const miter = getRouteMiterNormal(points, pointIndex)
       const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.18
       const centerX = point.x + miter.x * offset * side
       const centerZ = point.z + miter.z * offset * side
@@ -291,7 +288,7 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
       uvs.push(0, along, 1, along)
     })
 
-    for (let index = 0; index < points.length - 1; index += 1) {
+    for (let index = 0; index < samples.length - 1; index += 1) {
       const current = sideStart + index * 2
       const next = current + 2
       indices.push(current, next, current + 1, current + 1, next, next + 1)
@@ -410,8 +407,8 @@ const createTerrainGeometry = (
   return { terrain: geometry, drainage: drainageGeometry }
 }
 
-const RoadMarkings = ({ points, paint }: { points: readonly RoadPoint[]; paint: CanvasTexture }) => {
-  const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points), [points])
+const RoadMarkings = ({ points, samples, paint }: { points: readonly RoadPoint[]; samples: readonly number[]; paint: CanvasTexture }) => {
+  const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points, samples), [points, samples])
   const edgeCells = useMemo(() => partitionIndexedGeometry(edgeGeometry), [edgeGeometry])
   const edgeMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.8, side: DoubleSide }), [paint])
   useEffect(() => () => {
@@ -426,7 +423,7 @@ const RoadMarkings = ({ points, paint }: { points: readonly RoadPoint[]; paint: 
   )
 }
 
-const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
+const createWhiteCenterLineGeometry = (points: readonly RoadPoint[], samples: readonly number[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
@@ -435,9 +432,9 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
   const lineWidth = whiteCenterline.widthMeters
   const verticalOffset = ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS
 
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const start = points[index]
-    const end = points[index + 1]
+  for (let index = 0; index < samples.length - 1; index += 1) {
+    const start = points[samples[index]]
+    const end = points[samples[index + 1]]
     const midpointDistance = (start.distanceMeters + end.distanceMeters) / 2
     const whiteSection = WHITE_CENTERLINE_SECTIONS.find((section) => midpointDistance >= section.fromDistanceMeters
       && midpointDistance < section.toDistanceMeters)
@@ -446,8 +443,8 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
       % (whiteSection.dashLengthMeters + whiteSection.gapLengthMeters)
     if (progressInPattern >= whiteSection.dashLengthMeters) continue
 
-    const startNormal = getRouteMiterNormal(points, index)
-    const endNormal = getRouteMiterNormal(points, index + 1)
+    const startNormal = getRouteMiterNormal(points, samples[index])
+    const endNormal = getRouteMiterNormal(points, samples[index + 1])
     const startHalfWidth = lineWidth / 2
     const endHalfWidth = lineWidth / 2
     const firstVertex = vertices.length / 3
@@ -470,8 +467,8 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
   return geometry
 }
 
-const CenterLineMarkings = ({ points, paint }: { points: readonly RoadPoint[]; paint: CanvasTexture }) => {
-  const whiteDashedGeometry = useMemo(() => createWhiteCenterLineGeometry(points), [points])
+const CenterLineMarkings = ({ points, samples, paint }: { points: readonly RoadPoint[]; samples: readonly number[]; paint: CanvasTexture }) => {
+  const whiteDashedGeometry = useMemo(() => createWhiteCenterLineGeometry(points, samples), [points, samples])
   const whiteMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.88, side: DoubleSide }), [paint])
   useEffect(() => () => {
     whiteDashedGeometry.dispose()
@@ -2076,7 +2073,9 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     () => createRoadGeometry(points),
     [points],
   )
-  const roadCells = useMemo(() => partitionIndexedGeometry(roadGeometry), [roadGeometry])
+  const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
+  const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
+  const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
   const roadCollider = useMemo(() => [roadGeometry.getAttribute('position').array, roadGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [roadGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
@@ -2095,13 +2094,14 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   useEffect(() => () => {
     roadCells.forEach(({ geometry }) => geometry.dispose())
     roadGeometry.dispose()
+    renderGeometry.dispose()
     roadTexture.dispose()
     roadRoughnessTexture.dispose()
     roadMaterial.dispose()
     orangeCenterLineMaterial.dispose()
     whitePaint.dispose()
     orangePaint.dispose()
-  }, [roadCells, roadGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
+  }, [roadCells, roadGeometry, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
 
   return (
     <>
@@ -2110,8 +2110,8 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
         {roadCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
-      <RoadMarkings points={points} paint={whitePaint} />
-      <CenterLineMarkings points={points} paint={whitePaint} />
+      <RoadMarkings points={points} samples={samples} paint={whitePaint} />
+      <CenterLineMarkings points={points} samples={samples} paint={whitePaint} />
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
       <ObservedPavementChevrons points={points} />

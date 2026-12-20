@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './roadMeshSampling'
+      export { ROAD_RENDER_POINTS, getRouteMiterNormal } from './roadGeometry'
+      export { getRoadSurfaceWidthAtDistance } from './constants'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const points = d.ROAD_RENDER_POINTS, samples = d.getRoadMeshSampleIndices(points)
+assert.equal(samples[0], 0)
+assert.equal(samples.at(-1), points.length - 1)
+assert.ok(samples.length < points.length / 3, '描画断面の削減が不足しています')
+const edge = (index, side) => {
+  const p = points[index], n = d.getRouteMiterNormal(points, index)
+  const half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
+  return [p.x + n.x * half * side, p.y, p.z + n.z * half * side]
+}
+let maxError = 0, maxSpan = 0
+for (let j = 0; j < samples.length - 1; j += 1) {
+  const a = samples[j], b = samples[j + 1]
+  assert.ok(b > a)
+  const span = points[b].distanceMeters - points[a].distanceMeters
+  maxSpan = Math.max(maxSpan, span)
+  assert.ok(span <= d.ROAD_MESH_MAX_SPAN_METERS + 1e-8)
+  const style = d.getRoadSegmentStyle((points[a].distanceMeters + points[b].distanceMeters) / 2)
+  for (let i = a; i < b; i += 1) {
+    const originalStyle = d.getRoadSegmentStyle((points[i].distanceMeters + points[i + 1].distanceMeters) / 2)
+    assert.equal(originalStyle, style, '塗装の境界を飛ばしています')
+    const t = (points[i].distanceMeters - points[a].distanceMeters) / span
+    for (const side of [-1, 1]) {
+      const start = edge(a, side), end = edge(b, side), actual = edge(i, side)
+      const error = Math.hypot(...actual.map((v, axis) => v - (start[axis] * (1 - t) + end[axis] * t)))
+      maxError = Math.max(maxError, error)
+      assert.ok(error <= d.ROAD_MESH_MAX_ERROR_METERS + 1e-8, '道路端の描画誤差が上限を超えています')
+    }
+  }
+}
+console.log(`道路描画断面検証成功: ${points.length}→${samples.length} / 最大間隔 ${maxSpan.toFixed(3)}m / 道路端誤差 ${(maxError * 1000).toFixed(3)}mm / 塗装境界保持`)

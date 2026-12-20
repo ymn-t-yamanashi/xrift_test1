@@ -1,0 +1,58 @@
+import { getRoadSurfaceWidthAtDistance } from './constants'
+import { getRouteMiterNormal } from './roadGeometry'
+import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
+import type { RoadPoint } from './route'
+
+export const WHITE_CENTERLINE_SECTIONS = [OBSERVED_WHITE_DASHED_CENTERLINE, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
+export const ROAD_MESH_MAX_SPAN_METERS = 1
+export const ROAD_MESH_MAX_ERROR_METERS = 0.0008
+export const hasOrangeCenterLineAt = (distance: number) =>
+  !WHITE_CENTERLINE_SECTIONS.some((section) => distance >= section.fromDistanceMeters && distance < section.toDistanceMeters)
+
+// 元の0.1m区間の塗装境界を保持するため、各区間の種類と破線番号を識別する。
+export const getRoadSegmentStyle = (distance: number) => {
+  const section = WHITE_CENTERLINE_SECTIONS.find((s) => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
+  if (!section) return 'orange'
+  const progress = distance - section.fromDistanceMeters
+  const period = section.dashLengthMeters + section.gapLengthMeters
+  return `${section.fromDistanceMeters}:${Math.floor(progress / period)}:${progress % period < section.dashLengthMeters}`
+}
+
+// 道路の両端を元の全点と照合し、塗装の切替点を残して描画用の断面を選ぶ。
+export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
+  if (points.length < 2) return points.map((_, index) => index)
+  const edges = new Float64Array(points.length * 5)
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i], n = getRouteMiterNormal(points, i)
+    const half = getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
+    edges.set([p.x + n.x * half, p.y, p.z + n.z * half, p.x - n.x * half, p.z - n.z * half], i * 5)
+  }
+  const selected = [0]
+  const append = (start: number, end: number) => {
+    let worst = 0, split = -1
+    const span = points[end].distanceMeters - points[start].distanceMeters
+    for (let i = start + 1; i < end; i += 1) {
+      const t = (points[i].distanceMeters - points[start].distanceMeters) / span
+      for (let axis = 0; axis < 5; axis += 1) {
+        const error = Math.abs(edges[i * 5 + axis] - (edges[start * 5 + axis] * (1 - t) + edges[end * 5 + axis] * t))
+        if (error > worst) { worst = error; split = i }
+      }
+    }
+    // 各軸の誤差を抑え、3次元の端点誤差も上限以内に収める。
+    if (split >= 0 && worst > ROAD_MESH_MAX_ERROR_METERS / Math.sqrt(3)) {
+      append(start, split)
+      append(split, end)
+    } else selected.push(end)
+  }
+  let start = 0, previousStyle = getRoadSegmentStyle((points[0].distanceMeters + points[1].distanceMeters) / 2)
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const style = getRoadSegmentStyle((points[i].distanceMeters + points[i + 1].distanceMeters) / 2)
+    if (style !== previousStyle || points[i + 1].distanceMeters - points[start].distanceMeters > ROAD_MESH_MAX_SPAN_METERS) {
+      append(start, i)
+      start = i
+    }
+    previousStyle = style
+  }
+  append(start, points.length - 1)
+  return selected
+}
