@@ -10,6 +10,7 @@ import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from
 import { getHorizontalMovementSpeedMetersPerSecond, getRouteProgress, MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND } from '../routeProgress'
 import { getRoadRenderPointAtDistance, getRoadRenderSlice } from '../roadGeometry'
 import { dismissCourseArrival, getCourseArrivalState, INITIAL_COURSE_ARRIVAL } from '../courseArrival'
+import { COURSE_BUS_STOPS } from '../busStopData'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
@@ -219,6 +220,15 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
           <circle cx={start.x} cy={start.y} r="3.5" fill="#267a55" stroke="#fff" strokeWidth="1.5" />
           <circle cx={end.x} cy={end.y} r="3.5" fill="#326ca8" stroke="#fff" strokeWidth="1.5" />
           <line x1={tunnelStart.x} y1={tunnelStart.y} x2={tunnelEnd.x} y2={tunnelEnd.y} stroke="#c17b28" strokeWidth="5" strokeLinecap="round" />
+          {COURSE_BUS_STOPS.map((stop) => {
+            const marker = getRouteMapPosition(stop.x, stop.z)
+            return (
+              <rect key={stop.id} x={marker.x - 3.5} y={marker.y - 3.5} width="7" height="7"
+                fill="#087f8c" stroke="#fff" strokeWidth="1.5" transform={`rotate(45 ${marker.x} ${marker.y})`}>
+                <title>{stop.name}（バス停留所の参考位置）</title>
+              </rect>
+            )
+          })}
           {HISTORIC_TOLL_SITES.map((site) => {
             const marker = getRouteMapPosition(site.x, site.z)
             return (
@@ -252,6 +262,9 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             <strong><span ref={movementSpeedRef}>0.0 m/s</span></strong>
           </div>
           <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂側旧料金所跡です。</small>
+          {COURSE_BUS_STOPS.map((stop) => (
+            <small key={stop.id} style={{ color: '#08717c', fontSize: '10px' }}>◆ {stop.name}（バス停参考位置）</small>
+          ))}
         </div>
         {showArrival && (
           <div
@@ -364,6 +377,10 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             <a href="https://www.mlit.go.jp/road/census/r3/" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 全国道路・街路交通情勢調査（2021年）</a>
             （代表幅員・速度を加工）
+          </span>
+          <span>
+            <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P11-v3_0.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 国土数値情報 バス停留所（2022年）</a>（位置を加工）
           </span>
           <span>
             <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-2021.html" target="_blank" rel="noopener noreferrer"

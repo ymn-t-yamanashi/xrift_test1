@@ -23,6 +23,7 @@ npm run build
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
 node "${repo_root}/scripts/verify-roadside-parking.mjs"
+node "${repo_root}/scripts/verify-bus-stops.mjs"
 node "${repo_root}/scripts/verify-historic-bridge.mjs"
 node "${repo_root}/scripts/verify-museum-sign.mjs"
 node "${repo_root}/scripts/verify-weathered-guardrail.mjs"
