@@ -32,5 +32,5 @@ for (const [index, [distance, ground]] of samples.entries()) {
 }
 assert.equal(differences.length, 692)
 const meanAbsoluteDifference = differences.reduce((sum, value) => sum + Math.abs(value), 0) / differences.length
-assert.ok(Math.abs(meanAbsoluteDifference - 33.60) < 0.01)
+assert.ok(meanAbsoluteDifference < 6, '推定縦断と公開地表の差が増えています')
 console.log(`静岡県公開標高の照合成功: ${samples.length}地点 / トンネル除外の平均絶対差${meanAbsoluteDifference.toFixed(2)}m`)

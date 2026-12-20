@@ -8,6 +8,7 @@ const bundle = await build({
     contents: `
       export * from './terrainHeight'
       export * from './shizuokaTerrain'
+      export { getTerrainReferenceHeight } from './terrainReferenceHeight'
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export * from './routeSpatialIndex'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
@@ -18,6 +19,27 @@ const bundle = await build({
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
+// 旧縦断を復元し、地表補正と縦断変更を除いた地形が従来の基準と一致するか確認する。
+const legacyHeight = (distance) => {
+  const grades = [[0, 0.02], [2500, 0.05], [5000, 0.03], [7000, 0]]
+  const waves = [[470, 1020, 4.8], [1490, 2190, -6.3], [2840, 3380, 5.2],
+    [3810, 4520, -6], [4880, 5490, 5.4], [5960, 6410, -3.8]]
+  let height = 0
+  for (let i = 0; i < grades.length - 1; i++) {
+    const [start, a] = grades[i], [end, b] = grades[i + 1]
+    const offset = Math.max(0, Math.min(end - start, distance - start))
+    height += a * offset + (b - a) * offset ** 2 / (2 * (end - start))
+    if (distance <= end) break
+  }
+  for (const [start, end, amplitude] of waves) {
+    if (distance <= start || distance >= end) continue
+    const t = (distance - start) / (end - start)
+    height += amplitude * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) ** 2
+  }
+  return height
+}
+const legacyPoints = points.map((p) => ({ ...p, y: legacyHeight(p.distanceMeters) }))
+const legacyIndex = d.createRouteSegmentIndex(legacyPoints)
 assert.ok(baseline.samples.length >= 90)
 let maxError = 0
 for (const { station, offset, height } of baseline.samples) {
@@ -28,10 +50,13 @@ for (const { station, offset, height } of baseline.samples) {
   const halfWidth = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
   const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
   if (Math.abs(offset) <= 10) assert.equal(relief, 0, '道路付近の起伏を変更しています')
-  const error = Math.abs(actual - relief - height)
+  const oldProjection = d.getNearestRouteProjection(x, z, legacyPoints, legacyIndex)
+  const newReference = d.getTerrainReferenceHeight(x, z, points, projection.nearestHeight, projection.nearestDistance, halfWidth)
+  const oldReference = d.getTerrainReferenceHeight(x, z, legacyPoints, oldProjection.nearestHeight, oldProjection.nearestDistance, halfWidth)
+  const error = Math.abs(actual - relief - (newReference - oldReference) - height)
   maxError = Math.max(maxError, error)
   assert.ok(error <= 0.01, `公開標高の加算前の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)
 }
 const rise = points[points.length - 1].y - points[0].y
 assert.ok(Math.abs(rise - 217.49843) < 0.001, '道路全体の高低差が変わっています')
-console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点（公開標高加算前） / 最大差${maxError.toFixed(4)}m / 道路高低差${rise.toFixed(2)}m`)
+console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点（縦断・公開標高の変更分を除く） / 最大差${maxError.toFixed(4)}m / 道路高低差${rise.toFixed(2)}m`)

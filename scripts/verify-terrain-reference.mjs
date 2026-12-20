@@ -13,7 +13,9 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
-const points = data.ROAD_RENDER_POINTS, index = data.createRouteSegmentIndex(points)
+// 折返しの基準補間を、意図的に大きな高さ差を設けた路線で検証する。
+const points = data.ROAD_RENDER_POINTS.map((p) => ({ ...p, y: p.y + (p.distanceMeters > 4000 ? 80 : 0) }))
+const index = data.createRouteSegmentIndex(points)
 const center = data.getRoadRenderPointAtDistance(3400)
 const sample = (x, z) => {
   const projection = data.getNearestRouteProjection(x, z, points, index)

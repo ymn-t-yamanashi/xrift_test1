@@ -1,38 +1,33 @@
-// 承認未確認の標高データを使わず、仮の縦断勾配を積分して相対高さを求める。
-// 勾配は現地測量値ではない。単位は距離・高さともにm。
-export const ESTIMATED_GRADE_PROFILE = [
-  { distanceMeters: 0, grade: 0.02 },
-  { distanceMeters: 2500, grade: 0.05 },
-  { distanceMeters: 5000, grade: 0.03 },
-  { distanceMeters: 7000, grade: 0 },
-] as const
+import { SHIZUOKA_ROAD_PROFILE } from './shizuokaRoadProfile'
 
-// 実景紹介では登り途中にも起伏がある。駅程と振幅は測量値を使わない仮定。
-export const ESTIMATED_UNDULATIONS = [
-  { from: 470, to: 1020, amplitude: 4.8 },
-  { from: 1490, to: 2190, amplitude: -6.3 },
-  { from: 2840, to: 3380, amplitude: 5.2 },
-  { from: 3810, to: 4520, amplitude: -6.0 },
-  { from: 4880, to: 5490, amplitude: 5.4 },
-  { from: 5960, to: 6410, amplitude: -3.8 },
-] as const
+// 公開地表から推定した縦断を単調性を保つ三次補間でつなぐ。
+// 隧道区間は補間値。起終点の従来高低差を保つ補正を含む。
+const profile = SHIZUOKA_ROAD_PROFILE
+const tangents = (() => {
+  const spans = profile.slice(1).map((p, i) => p[0] - profile[i][0])
+  const grades = spans.map((span, i) => (profile[i + 1][1] - profile[i][1]) / span)
+  const result = [grades[0]]
+  for (let i = 1; i < profile.length - 1; i += 1) {
+    const a = grades[i - 1], b = grades[i]
+    if (a * b <= 0) result.push(0)
+    else {
+      const w1 = 2 * spans[i] + spans[i - 1], w2 = spans[i] + 2 * spans[i - 1]
+      result.push((w1 + w2) / (w1 / a + w2 / b))
+    }
+  }
+  return [...result, grades[grades.length - 1]]
+})()
 
 export const getEstimatedRouteHeight = (distanceMeters: number) => {
-  const distance = Math.max(0, Math.min(distanceMeters, ESTIMATED_GRADE_PROFILE[ESTIMATED_GRADE_PROFILE.length - 1].distanceMeters))
-  let height = 0
-  for (let index = 0; index < ESTIMATED_GRADE_PROFILE.length - 1; index += 1) {
-    const start = ESTIMATED_GRADE_PROFILE[index]
-    const end = ESTIMATED_GRADE_PROFILE[index + 1]
-    const span = end.distanceMeters - start.distanceMeters
-    const offset = Math.max(0, Math.min(span, distance - start.distanceMeters))
-    height += start.grade * offset + (end.grade - start.grade) * offset ** 2 / (2 * span)
-    if (distance <= end.distanceMeters) break
+  const distance = Math.max(profile[0][0], Math.min(profile[profile.length - 1][0], distanceMeters))
+  let low = 0, high = profile.length - 1
+  while (high - low > 1) {
+    const mid = (low + high) >> 1
+    if (profile[mid][0] <= distance) low = mid
+    else high = mid
   }
-  for (const { from, to, amplitude } of ESTIMATED_UNDULATIONS) {
-    if (distance <= from || distance >= to) continue
-    const t = (distance - from) / (to - from)
-    // 区間の端で高さと勾配が元の縦断に滑らかにつながる。
-    height += amplitude * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) ** 2
-  }
-  return height
+  const a = profile[low], b = profile[high], span = b[0] - a[0], t = (distance - a[0]) / span
+  const t2 = t * t, t3 = t2 * t
+  return (2 * t3 - 3 * t2 + 1) * a[1] + (t3 - 2 * t2 + t) * span * tangents[low]
+    + (-2 * t3 + 3 * t2) * b[1] + (t3 - t2) * span * tangents[high]
 }

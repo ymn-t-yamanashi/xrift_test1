@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""公開地表縦断を平滑化して道路の推定縦断を生成する。標高は路面測量値ではない。"""
+
+import argparse
+import bisect
+import csv
+import math
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "docs/data/shizuoka-ground-profile.csv"
+PROFILE = ROOT / "nihondaira-world/src/shizuokaRoadProfile.ts"
+ROUTE = ROOT / "nihondaira-world/src/route.ts"
+TOTAL_RISE = 217.49843
+# 隧道の地表面は路面と一致しないため、前後の地点を結ぶ。
+TUNNEL_BUFFER = (5650, 5780)
+
+
+def smoothstep(t):
+    t = max(0, min(1, t))
+    return t * t * (3 - 2 * t)
+
+
+def fit_profile():
+    with SOURCE.open() as f:
+        rows = [(float(r["distance_m"]), float(r["ground_elevation_m"])) for r in csv.DictReader(f)]
+    distances = [d for d, _ in rows]
+    ground = [h for _, h in rows]
+    start, end = distances.index(TUNNEL_BUFFER[0]), distances.index(TUNNEL_BUFFER[1])
+    for i in range(start + 1, end):
+        t = (distances[i] - distances[start]) / (distances[end] - distances[start])
+        ground[i] = ground[start] * (1 - t) + ground[end] * t
+
+    # 15m標準偏差のガウス重みで小さな凹凸を平均する。
+    smoothed = []
+    for distance in distances:
+        weights = [(math.exp(-0.5 * ((d - distance) / 15) ** 2), h)
+                   for d, h in zip(distances, ground) if abs(d - distance) <= 45]
+        smoothed.append(sum(w * h for w, h in weights) / sum(w for w, _ in weights))
+    first_error = ground[0] - smoothed[0]
+    last_error = ground[-1] - smoothed[-1]
+    for i, d in enumerate(distances):
+        smoothed[i] += first_error * (1 - smoothstep(d / 45))
+        smoothed[i] += last_error * (1 - smoothstep((distances[-1] - d) / 45))
+    # 旧モデルの起終点高低差を保持するため、全線に線形補正を配分する。
+    correction = TOTAL_RISE - (ground[-1] - ground[0])
+    return [(d, round(h - ground[0] + correction * d / distances[-1], 6))
+            for d, h in zip(distances, smoothed)]
+
+
+def slopes(profile):
+    spans = [b[0] - a[0] for a, b in zip(profile, profile[1:])]
+    grades = [(b[1] - a[1]) / span for a, b, span in zip(profile, profile[1:], spans)]
+    result = [grades[0]]
+    for i in range(1, len(profile) - 1):
+        a, b = grades[i - 1], grades[i]
+        if a * b <= 0:
+            result.append(0)
+        else:
+            w1, w2 = 2 * spans[i] + spans[i - 1], spans[i] + 2 * spans[i - 1]
+            result.append((w1 + w2) / (w1 / a + w2 / b))
+    return result + [grades[-1]]
+
+
+def interpolate(profile, tangents, distance):
+    distance = max(profile[0][0], min(profile[-1][0], distance))
+    i = min(len(profile) - 2, bisect.bisect_right([p[0] for p in profile], distance) - 1)
+    a, b = profile[i], profile[i + 1]
+    span = b[0] - a[0]
+    t = (distance - a[0]) / span
+    return ((2 * t**3 - 3 * t**2 + 1) * a[1] + (t**3 - 2 * t**2 + t) * span * tangents[i]
+            + (-2 * t**3 + 3 * t**2) * b[1] + (t**3 - t**2) * span * tangents[i + 1])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update", action="store_true", help="縦断と道路座標の高さを更新する")
+    args = parser.parse_args()
+    profile = fit_profile()
+    tangents = slopes(profile)
+    output = ("// 静岡県 VIRTUAL SHIZUOKA の地表を平滑化した推定縦断。CC BY 4.0。\n"
+              "// 隧道は補間し、従来の起終点高低差を保持する補正を加えた。\n"
+              "// scripts/fit-shizuoka-road-profile.py で再生成する。\n"
+              "export const SHIZUOKA_ROAD_PROFILE = [\n"
+              + "".join(f"  [{d:.3f}, {h:.6f}],\n" for d, h in profile)
+              + "] as const\n")
+    if args.update:
+        PROFILE.write_text(output)
+        source = ROUTE.read_text()
+        for name in ("ROUTE_POINTS", "ROAD_CENTERLINE_POINTS"):
+            begin = source.index(f"export const {name}:")
+            end = source.index("] as const", begin)
+            part = source[begin:end]
+            if name == "ROUTE_POINTS":
+                pattern = r"(distanceMeters: ([\d.]+),[^\n]*?\by: )(-?[\d.]+)"
+            else:
+                pattern = r"(distanceMeters: ([\d.]+), x: -?[\d.]+, y: )(-?[\d.]+)"
+            part, count = re.subn(pattern, lambda m: m[1] + f"{interpolate(profile, tangents, float(m[2])):.6f}", part)
+            if count < 60:
+                raise ValueError(f"{name} の座標が不足しています")
+            source = source[:begin] + part + source[end:]
+        ROUTE.write_text(source)
+    else:
+        print(f"{len(profile)}点 / 高低差 {profile[-1][1] - profile[0][1]:.3f}m / "
+              f"勾配 {min(tangents) * 100:.2f}〜{max(tangents) * 100:.2f}%")
+        if not PROFILE.exists() or PROFILE.read_text() != output:
+            raise SystemExit("縦断データが再生成結果と一致しません")
+
+
+if __name__ == "__main__":
+    main()

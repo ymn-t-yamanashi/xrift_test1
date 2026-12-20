@@ -300,7 +300,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
             </a>
           </span>
           <span>
-            地表
+            地表・縦断
             {' · '}
             <a href="https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県 VIRTUAL SHIZUOKA</a>
