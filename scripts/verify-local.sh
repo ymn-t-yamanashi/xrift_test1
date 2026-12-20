@@ -290,7 +290,7 @@ if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS}
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");
 }
-if (!terrainHeightSource.includes("roadHalfWidth = getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2") || !terrainHeightSource.includes("nearestDistance - roadHalfWidth") || !terrainHeightSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
+if (!terrainHeightSource.includes("roadHalfWidth = getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2") || !terrainHeightSource.includes("nearestDistance - roadHalfWidth") || !terrainHeightSource.includes("getTerrainReferenceHeight(x, z, points, routeSegmentIndex, nearestHeight, nearestDistance, roadHalfWidth) - 0.08 - falloff + rolling")) {
   throw new Error("道路脇地形と路面の段差調整がありません");
 }
 if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnelLiningGeometry") || !worldSource.includes("const HistoricTollMarkers")) {
@@ -330,6 +330,7 @@ console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.l
 node "${repo_root}/scripts/verify-route-progress.mjs"
 node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-tint.mjs"
+node "${repo_root}/scripts/verify-terrain-reference.mjs"
 node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
 node "${repo_root}/scripts/verify-estimated-elevation.mjs"
