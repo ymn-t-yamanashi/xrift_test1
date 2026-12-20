@@ -300,13 +300,6 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
             </a>
           </span>
           <span>縦断勾配は推定値</span>
-          <details style={{ pointerEvents: 'auto' }}>
-            <summary>地形データ出典</summary>
-            <span>produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</span>
-            {' '}
-            <a href="https://registry.opendata.aws/copernicus-dem/" target="_blank" rel="noopener noreferrer">Copernicus DEM</a>
-            <span>The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</span>
-          </details>
         </footer>
       </aside>
       </Html>

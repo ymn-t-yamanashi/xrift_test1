@@ -438,10 +438,6 @@ Issue #30のStreet View確認に基づき、モデル距離1,200〜1,208mの片�
 
 [静岡県の景観紹介](https://www.pref.shizuoka.jp/machizukuri/keikan/keikanshou/1044489/1044086/1042224.html)に記載された高さ95.5mと銀灰色の塔、円形のアンテナ段を参照した。[設計紹介](https://www.taisei-design.jp/de/works/2005/nihondaira.html)の中央柱とルーバーの記述も参考にした。位置は[OpenStreetMapの塔ノード](https://www.openstreetmap.org/node/4279268485)（34.9743249, 138.4655199）を現行座標系へ変換した暫定値。塔の高さ以外の各段の寸法、基礎・建屋・周囲の造成形状と標高は推定。道路の高低差を維持し、基礎の外縁を地表へ接続した。写真・既製モデルは使用せず、形状を独自生成した。6,650m付近のローカル画面で塔の輪郭を確認した。現地測量とXRift実機での見え方は未確認。
 
-### 公開標高による周辺地形
+### 起伏の復元
 
-[Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) の公開GeoTIFF `Copernicus_DSM_COG_10_N34_00_E138_00_DEM` を使用した。[利用条件](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf)は再配布・加工を無償で認め、個別の承認申請は不要。出典と免責をワールドのミニマップに表示する。
-
-標高は樹木・建物を含む約30m解像度の地表面モデル。20m格子へ双線形補間し、起点での標高84.42mを相対基準とした。道路の既存推定縦断は維持し、25m間隔の道路高さとDEMの差を周囲へ滑らかに分布させた。補正前の差は約−60.6〜80.1mで、道路付近の地形は推定を含む。道路端から5〜50mで従来の路肩地形と補正地形を補間する。格子は実測路面や5m精度の地形を示さない。
-
-再生成は `scripts/generate-terrain-dem.py` にGeoTIFFを渡して行う。PythonのNumPy・Rasterioが必要。元ファイルのSHA-256は生成データの先頭に記録する。公開標高の照合点、格子補間、道路縦断の保持、周辺への反映をローカルで検証する。
+公開標高を道路外へ混合した変更で、従来の周辺地形の起伏と見え方が変わったため、地形生成をコミット `454b0af` の状態へ戻した。道路縦断と斜面は従来の推定形状を維持する。基準版の11地点・左右各100mまでの計99点を記録し、地形高さと全線の高低差を検証する。現地の実測標高との一致は未確認。
