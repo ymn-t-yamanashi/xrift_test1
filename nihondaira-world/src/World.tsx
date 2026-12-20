@@ -6,6 +6,7 @@ import type { InstancedMesh, Material } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
+import { FujiLandscape } from './components/FujiLandscape'
 import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
@@ -3011,6 +3012,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
 
         <Terrain />
         <DistantLandscape />
+        <FujiLandscape worldRootRef={worldRootRef} />
         <Road points={ROAD_RENDER_POINTS} />
         <SummitParking points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
