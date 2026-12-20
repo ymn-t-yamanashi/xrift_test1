@@ -24,6 +24,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
   const markerRef = useRef<SVGCircleElement>(null)
   const kilometerPostRef = useRef<HTMLSpanElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
+  const roadHeightRef = useRef<HTMLElement>(null)
   const movementSpeedRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const cameraWorldDirection = useRef<Vector3 | null>(null)
@@ -140,6 +141,9 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
     const distanceLabel = distanceRef.current
     const modelDistance = `${Math.round(routeProgress.distanceMeters).toLocaleString('ja-JP')}m`
     if (distanceLabel && distanceLabel.textContent !== modelDistance) distanceLabel.textContent = modelDistance
+    const height = routeProgress.roadHeightFromStartMeters
+    const heightText = `${height > 0 ? '+' : ''}${height.toFixed(1)}m`
+    if (roadHeightRef.current && roadHeightRef.current.textContent !== heightText) roadHeightRef.current.textContent = heightText
   })
 
   return (
@@ -259,6 +263,10 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
             <span>モデル距離</span>
             <strong><span ref={distanceRef}>0m</span></strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }} title="最寄りの道路中心高と全線起点の差。飛行高度は含みません。">
+            <span>道路高（起点比）</span>
+            <strong ref={roadHeightRef}>0.0m</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
             <span>速度</span>
@@ -405,7 +413,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             建物 · <a href="https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡市 Project PLATEAU（2023年度）</a>（建物外形・高さ、道路区域を加工）
           </span>
-          <span>縦断勾配は推定値</span>
+          <span>道路高・縦断勾配は推定値</span>
         </footer>
       </aside>
       </Html>

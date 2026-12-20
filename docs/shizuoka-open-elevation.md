@@ -88,6 +88,21 @@ python3 scripts/fit-shizuoka-road-profile.py --update
 
 [静岡県のMMS点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)も調査した。[AWS公開カタログ](https://registry.opendata.aws/virtual_shizuoka/)の2021年MMS地表ファイル一覧と暫定中心線の図郭を照合した範囲では、中心線を含む図郭の一致はなかった。位置のずれや別年度の測量を含めた網羅的な不存在は確認していない。
 
+### LPグリッド原典との全線照合
+
+[静岡県 VIRTUAL SHIZUOKA 中・西部点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)のLPグリッドをCC BY 4.0で利用した。公開図郭索引から2021年の22図郭を選び、暫定中心線の10m間隔699地点に最も近い0.5m格子を抽出した。原典と中心線の水平距離は最大0.341mだった。加工結果は[照合CSV](data/shizuoka-lp-grid-profile.csv)に記録する。格子値は地表を表し、道路管理者による路面測量値ではない。
+
+従来の2025年標高タイル由来の値との差は中央値+0.22m、範囲+0.11〜+0.42mだった。差の原因は確定していない。隧道区間を除く200mごとの高さ変化と現行モデルの差は最大0.687mだった。現行モデルは旧来の全線高低差を保つ線形補正を含む。全線の絶対標高や橋・隧道の路面高をこの照合で保証するものではない。縦断と地形は維持した。
+
+再抽出には Python の `mapbox-vector-tile`、`pyproj`、`shapely` を使用する。公開ファイルの取得は `--fetch` 指定時のみ行う。
+
+```sh
+python3 scripts/audit-shizuoka-grid-profile.py --fetch --cache /path/to/cache
+node scripts/verify-shizuoka-grid-profile.mjs
+```
+
+ミニマップの「道路高（起点比）」は最寄りのモデル道路中心高と全線起点との差を表示する。飛行中のプレイヤー高度は含まない。
+
 ## 北側遠景の公開地表
 
 北側の仮の稜線を、同じ静岡県標高タイルから抽出した20m格子の地表へ置き換えた。19,552点を0.1m単位で保存する。既存地形との境界は元の5m地形格子と同じ位置・高さで接続し、手前160mで公開地表の相対高さへ移行する。道路の縦断・既存の道路脇地形は維持する。外縁は描画の端を下げるための処理を含む。

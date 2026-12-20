@@ -18,11 +18,13 @@ export const getRouteDistance = (
 }
 
 export const getRouteProgress = (x: number, z: number) => {
-  const distanceMeters = getRouteDistance(x, z)
+  const projection = getNearestRouteProjection(x, z, ROAD_RENDER_POINTS, ROUTE_SEGMENT_INDEX)
+  const distanceMeters = projection.nearestDistanceMeters
 
   return {
     distanceMeters,
     kilometerPostMeters: Math.round(distanceMeters / 100) * 100,
+    roadHeightFromStartMeters: projection.nearestHeight - ROAD_RENDER_POINTS[0].y,
     nickname: '通称未確認',
   }
 }
