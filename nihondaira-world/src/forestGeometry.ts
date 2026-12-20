@@ -1,6 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, SphereGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BROADLEAF_LEAF_UV } from './broadleafSurface'
+import { BARK_TEXTURE_HEIGHT_METERS } from './barkSurface'
 
 const variation = (seed: number) => {
   const value = Math.sin(seed * 12.9898 + 4.23) * 43758.5453
@@ -31,26 +32,26 @@ const shadeCanopy = (geometry: BufferGeometry) => {
 
 export const createTreeWoodGeometry = (includeBranches = true) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
-  const addWood = (from: number[], to: number[], base: number, tip: number, rootFlare = false) => {
+  const seams: Array<[number, number]> = []
+  const addWood = (from: number[], to: number[], base: number, tip: number) => {
     const start = new Vector3(...from), end = new Vector3(...to)
     const direction = end.clone().sub(start).normalize()
     const across = new Vector3(1, 0, 0).cross(direction).normalize()
     const other = direction.clone().cross(across).normalize()
     const first = vertices.length / 3, sides = 5
-    const rings = rootFlare ? [0, 0.43, 1] : [0, 1]
+    const rings = [0, 1]
     for (const t of rings) {
       const center = start.clone().lerp(end, t)
       for (let side = 0; side <= sides; side += 1) {
-        const rootVariation = variation(side % sides + 41)
-        const radius = rootFlare && t === 0 ? base * (1.55 + rootVariation * 0.55)
-          : rootFlare && t < 1 ? base * (0.95 + rootVariation * 0.25)
-            : base + (tip - base) * t
+        const radius = base + (tip - base) * t
         const angle = side / sides * Math.PI * 2
         const point = center.clone().addScaledVector(across, Math.cos(angle) * radius)
           .addScaledVector(other, Math.sin(angle) * radius)
         vertices.push(point.x, point.y, point.z)
-        uvs.push(side / sides, t)
+        uvs.push(side / sides, (from[1] + start.distanceTo(end) * t) / BARK_TEXTURE_HEIGHT_METERS)
       }
+      const ringStart = vertices.length / 3 - sides - 1
+      seams.push([ringStart, ringStart + sides])
     }
     for (let ring = 0; ring < rings.length - 1; ring += 1) {
       for (let side = 0; side < sides; side += 1) {
@@ -59,11 +60,27 @@ export const createTreeWoodGeometry = (includeBranches = true) => {
       }
     }
   }
-  // 根元を地中へ広げ、幹へ滑らかにつなぐ。
-  addWood([0, -0.22, 0], [0.025, 0.42, -0.01], 0.20, 0.14, true)
-  addWood([0.025, 0.42, -0.01], [0.03, 1.65, 0.025], 0.14, 0.09)
-  addWood([0.03, 1.65, 0.025], [-0.04, 2.7, 0.02], 0.09, 0.045)
-  addWood([-0.04, 2.7, 0.02], [0.04, 3.05, 0], 0.045, 0.012)
+  // 根張りから梢まで同じ環を共有し、幹の途中に継ぎ目を作らない。
+  const trunkRings = [
+    [0, -0.22, 0, 0.20], [0.018, 0.24, -0.007, 0.14], [0.03, 1.65, 0.025, 0.09],
+    [-0.04, 2.7, 0.02, 0.045], [0.04, 3.05, 0, 0.012],
+  ]
+  const sides = 6
+  for (const [ring, [cx, y, cz, base]] of trunkRings.entries()) {
+    const first = vertices.length / 3
+    for (let side = 0; side <= sides; side++) {
+      const k = side % sides, angle = k / sides * Math.PI * 2
+      const radius = base * (ring === 0 ? 1.45 + variation(k + 41) * 0.85 : 0.96 + variation(k + 41) * 0.12)
+      vertices.push(cx + Math.cos(angle) * radius, y, cz + Math.sin(angle) * radius)
+      uvs.push(side / sides, y / BARK_TEXTURE_HEIGHT_METERS)
+    }
+    seams.push([first, first + sides])
+    if (ring === 0) continue
+    for (let side = 0; side < sides; side++) {
+      const b = first + side, a = b - sides - 1
+      indices.push(a, b, a + 1, b, b + 1, a + 1)
+    }
+  }
   for (let i = 0; includeBranches && i < 6; i += 1) {
     const angle = i * 2.39996
     const y = 1.3 + i * 0.19
@@ -78,6 +95,12 @@ export const createTreeWoodGeometry = (includeBranches = true) => {
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal'), normal = new Vector3(), otherNormal = new Vector3()
+  for (const [a, b] of seams) {
+    normal.fromBufferAttribute(normals, a).add(otherNormal.fromBufferAttribute(normals, b)).normalize()
+    normals.setXYZ(a, normal.x, normal.y, normal.z)
+    normals.setXYZ(b, normal.x, normal.y, normal.z)
+  }
   return geometry
 }
 

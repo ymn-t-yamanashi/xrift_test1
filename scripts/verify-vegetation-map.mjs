@@ -62,6 +62,13 @@ const texture = d.createTeaLeafTexture()
 assert.equal(texture.image.data.length, 256 * 256 * 4)
 assert.ok(new Set(texture.image.data).size > 20 && texture.generateMipmaps)
 texture.dispose()
+const tea = d.createTeaHedgeGeometry(), teaColors = tea.getAttribute('color')
+for (let i = 0; i < teaColors.count; i++) {
+  assert.ok(teaColors.getY(i) > teaColors.getX(i) && teaColors.getX(i) > teaColors.getZ(i),
+    '茶畝の色は緑を基調にする')
+}
+assert.ok(teaColors.getY(3) > teaColors.getY(0), '剪定面は畝の下部より明るくする')
+tea.dispose()
 const orchard = d.createOrchardTreeGeometry(), farOrchard = d.createOrchardTreeGeometry(true)
 for (const geometry of [orchard, farOrchard]) {
   for (const name of ['position', 'normal', 'uv', 'color']) {

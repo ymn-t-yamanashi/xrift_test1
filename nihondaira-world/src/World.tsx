@@ -3093,6 +3093,11 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     map: teaTexture, vertexColors: true, roughness: 0.92, side: DoubleSide,
     emissive: '#253015', emissiveIntensity: 0.18,
   }), [teaTexture])
+  const teaHedgeMaterial = useMemo(() => new MeshStandardMaterial({
+    map: teaTexture, bumpMap: teaTexture, bumpScale: 0.006,
+    vertexColors: true, roughness: 0.72, side: DoubleSide,
+    emissive: '#25351a', emissiveIntensity: 0.16,
+  }), [teaTexture])
   const teaGeometry = useMemo(createTeaHedgeGeometry, [])
   const bambooGeometry = useMemo(createBambooGeometry, [])
   const mappedShrubGeometry = useMemo(createMappedShrubGeometry, [])
@@ -3120,7 +3125,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const distantFernGeometry = useMemo(() => createFernGeometry(true), [])
   const forestGrassGeometry = useMemo(() => createForestGrassGeometry(), [])
   const distantForestGrassGeometry = useMemo(() => createForestGrassGeometry(true), [])
-  const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
+  const barkMaterial = useMemo(() => new MeshStandardMaterial({
+    map: barkTexture, bumpMap: barkTexture, bumpScale: 0.018, roughness: 1,
+  }), [barkTexture])
   const broadleafMaterial = useMemo(() => new MeshStandardMaterial({
     map: broadleafSurface, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.42,
   }), [broadleafSurface])
@@ -3260,6 +3267,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     fernGeometry.dispose()
     distantFernGeometry.dispose()
     teaMaterial.dispose()
+    teaHedgeMaterial.dispose()
     teaTexture.dispose()
     teaGeometry.dispose()
     bambooGeometry.dispose()
@@ -3276,12 +3284,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
       <ForestContactShadows trees={forestPlacements.contactTrees} points={points} />
-      <SpatialInstances instances={cultivatedInstances.tea} geometry={teaGeometry} material={teaMaterial}
+      <SpatialInstances instances={cultivatedInstances.tea} geometry={teaGeometry} material={teaHedgeMaterial}
         maxDistance={240} cellSize={64} castShadow={false} />
       <SpatialInstances instances={cultivatedInstances.orchard} geometry={orchardSprigs} material={detailedBroadleafMaterial}
         maxDistance={18} cellSize={16} castShadow={false} />

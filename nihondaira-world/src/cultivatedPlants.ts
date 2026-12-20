@@ -85,7 +85,8 @@ export const createTeaHedgeGeometry = () => {
   const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = [], normals: number[] = []
   const profile = [[-0.62, 0.04], [-0.60, 0.42], [-0.38, 0.74], [0, 0.83],
     [0.38, 0.74], [0.60, 0.42], [0.62, 0.04]]
-  const base = new Color('#4b6428'), top = new Color('#758b3b')
+  // 静岡市公開の日本平写真に見られる濃い緑と剪定面の色を参考にする。
+  const base = new Color('#425d2f'), top = new Color('#628042')
   for (let row = 0; row < 3; row++) {
     const x = (row - 1) * 1.10
     for (let j = 0; j < profile.length; j++) {
@@ -118,19 +119,20 @@ export const createTeaHedgeGeometry = () => {
 export const createTeaLeafTexture = () => {
   const size = 256, pixels = new Uint8Array(size * size * 4)
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = (y * size + x) * 4, v = 218 + Math.floor(random(x, y, 21) * 16)
+    const i = (y * size + x) * 4, v = 155 + Math.floor(random(x, y, 21) * 23)
     pixels.set([v, v, v, 255], i)
   }
   for (let n = 0; n < 6200; n++) {
     const x = random(n, 1, 31) * size, y = random(n, 2, 37) * size
     const angle = random(n, 3, 41) * Math.PI, c = Math.cos(angle), s = Math.sin(angle)
     const length = 2.5 + random(n, 4, 43) * 2.5, width = 0.8 + random(n, 5, 47) * 1.1
-    const light = 212 + random(n, 6, 53) * 43
+    const light = 195 + random(n, 6, 53) * 60
     for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
       const u = (dx * c + dy * s) / length, v = (-dx * s + dy * c) / width
       if (u * u + v * v > 1) continue
       const px = (Math.floor(x) + dx + size) % size, py = (Math.floor(y) + dy + size) % size
-      const i = (py * size + px) * 4, value = Math.round(light * (v < 0 ? 0.89 : 1))
+      const i = (py * size + px) * 4
+      const value = Math.round(light * (Math.abs(v) < 0.16 ? 0.81 : v < 0 ? 0.86 : 1))
       pixels[i] = pixels[i + 1] = pixels[i + 2] = value
     }
   }

@@ -173,35 +173,7 @@ export const createTerrainTexture = () => createTexture(TERRAIN_TEXTURE_SIZE, TE
   context.putImageData(image, 0, 0)
 })
 
-export const createBarkTexture = () => createTexture(128, 256, (context, width, height) => {
-  context.fillStyle = '#4c3021'
-  context.fillRect(0, 0, width, height)
-
-  for (let index = 0; index < 24; index += 1) {
-    const x = (index / 24) * width + (sample(index + 83) - 0.5) * 5
-    context.strokeStyle = `rgba(${65 + Math.floor(sample(index + 91) * 42)}, ${37 + Math.floor(sample(index + 99) * 25)}, 24, ${0.35 + sample(index + 107) * 0.35})`
-    context.lineWidth = 1 + sample(index + 115) * 2
-    context.beginPath()
-    context.moveTo(x, 0)
-    context.bezierCurveTo(x - 5, height * 0.3, x + 5, height * 0.65, x, height)
-    context.stroke()
-  }
-
-  for (let index = 0; index < 8; index += 1) {
-    context.fillStyle = `rgba(32, 22, 16, ${0.18 + sample(index + 123) * 0.16})`
-    context.beginPath()
-    context.ellipse(
-      sample(index + 131) * width,
-      sample(index + 139) * height,
-      3 + sample(index + 147) * 5,
-      2 + sample(index + 155) * 4,
-      0,
-      0,
-      Math.PI * 2,
-    )
-    context.fill()
-  }
-})
+export { createBarkTexture } from './barkSurface'
 
 export const createFoliageTexture = () => createTexture(256, 256, (context, width, height) => {
   context.fillStyle = '#718466'
