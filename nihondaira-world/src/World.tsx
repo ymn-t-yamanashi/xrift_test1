@@ -9,7 +9,7 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALL, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
@@ -1876,7 +1876,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   )
   const wallData = useMemo(() => {
     const instances: BoxInstance[] = []
-    const collisionBoxes: Array<{ position: [number, number, number]; yaw: number }> = []
+    const collisionBoxes: Array<{ position: [number, number, number]; yaw: number; halfExtents: [number, number, number] }> = []
     const mossInstances: Array<{ position: [number, number, number]; rotation: Quaternion; scale: [number, number, number]; color: Color }> = []
     const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
@@ -1915,6 +1915,41 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
           frame.point.z + frame.normal.z * lateralOffset * side,
         ],
         yaw: frame.heading,
+        halfExtents: [0.22, wallHeight / 2, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters / 2],
+      })
+    }
+
+    const lowWall = OBSERVED_LOW_RETAINING_WALL
+    const lowWallHeight = lowWall.courseCount * lowWall.courseHeightMeters
+    for (let course = 0; course < lowWall.courseCount; course += 1) {
+      const staggerOffset = course % 2 === 0 ? 0 : lowWall.blockSpacingMeters / 2
+      for (let distanceMeters = lowWall.fromDistanceMeters + staggerOffset; distanceMeters <= lowWall.toDistanceMeters; distanceMeters += lowWall.blockSpacingMeters) {
+        const frame = getRouteFrame(points, distanceMeters)
+        const lateralOffset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + lowWall.centerOffsetFromRoadEdgeMeters
+        instances.push({
+          position: [
+            frame.point.x + frame.normal.x * lateralOffset * lowWall.side,
+            frame.point.y - 0.15 + (course + 0.5) * lowWall.courseHeightMeters,
+            frame.point.z + frame.normal.z * lateralOffset * lowWall.side,
+          ],
+          yaw: frame.heading,
+          scale: [1, lowWall.courseHeightMeters / OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, lowWall.blockLengthMeters / OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters],
+          color: new Color().setRGB(0.98 + sample(instances.length, 19) * 0.04, 0.98 + sample(instances.length, 20) * 0.04, 0.98 + sample(instances.length, 21) * 0.04),
+        })
+      }
+    }
+
+    for (let distanceMeters = lowWall.fromDistanceMeters + lowWall.blockSpacingMeters / 2; distanceMeters < lowWall.toDistanceMeters; distanceMeters += lowWall.blockSpacingMeters) {
+      const frame = getRouteFrame(points, distanceMeters)
+      const lateralOffset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + lowWall.centerOffsetFromRoadEdgeMeters
+      collisionBoxes.push({
+        position: [
+          frame.point.x + frame.normal.x * lateralOffset * lowWall.side,
+          frame.point.y - 0.15 + lowWallHeight / 2,
+          frame.point.z + frame.normal.z * lateralOffset * lowWall.side,
+        ],
+        yaw: frame.heading,
+        halfExtents: [0.22, lowWallHeight / 2, lowWall.blockLengthMeters / 2],
       })
     }
 
@@ -1978,7 +2013,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
         {wallData.collisionBoxes.map((box, index) => (
           <CuboidCollider
             key={`retaining-wall-collider-${index}`}
-            args={[0.22, OBSERVED_CURVE_FIXTURE.retainingWallCourseCount * OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters / 2, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters / 2]}
+            args={box.halfExtents}
             position={box.position}
             rotation={[0, box.yaw, 0]}
           />

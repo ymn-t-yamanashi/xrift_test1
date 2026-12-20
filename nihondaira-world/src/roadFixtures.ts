@@ -42,6 +42,19 @@ export const OBSERVED_CURVE_FIXTURE = {
   chevronBoardDistancesMeters: [3172, 3188, 3204, 3220, 3236],
 } as const
 
+// 2026年5月のStreet Viewで低いブロック状擁壁が見える3.78km付近の視覚近似。
+// 区間・高さ・ブロック寸法は実測値ではなく、路面外端からの離隔も暫定値。
+export const OBSERVED_LOW_RETAINING_WALL = {
+  fromDistanceMeters: 3770,
+  toDistanceMeters: 3784,
+  side: -1,
+  courseCount: 2,
+  courseHeightMeters: 0.22,
+  blockSpacingMeters: 1.5,
+  blockLengthMeters: 1.35,
+  centerOffsetFromRoadEdgeMeters: 0.55,
+} as const
+
 // 2026年5月のStreet Viewで擁壁沿いに見える開渠状の排水溝。
 // 区間と0.30m幅・0.12m深さは画像からの視覚近似で、現地測量値ではない。
 export const OBSERVED_DRAINAGE_CHANNEL = {
