@@ -9,6 +9,7 @@ import { World } from '../src/World'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
 import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
+import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
@@ -19,6 +20,7 @@ const orchard = new URLSearchParams(location.search).get('orchard') === '1'
 const stations = orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
+const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 const plantTarget = (distance: number, fallback: Vector3) => {
@@ -64,7 +66,11 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (preview === 'orchard-field') {
+    if (horizonPreview) {
+      const frame = getRoadRenderPointAtDistance(3400)
+      position.set(frame.x, frame.y + 180, frame.z)
+      target.set(750, 40, -1000)
+    } else if (preview === 'orchard-field') {
       const x = 870, z = 1404, y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
       position.set(x, y + 2.1, z)
       target.set(883, 131, 1414)
@@ -96,6 +102,7 @@ function RenderProbe() {
     samples: [] as Sample[],
     collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
+    horizonChecks: [] as Array<{ x: number; z: number; error: number | null }>,
     breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
@@ -113,6 +120,14 @@ function RenderProbe() {
       sun.position.copy(anchor).add(new Vector3(...SUN_OFFSET))
     }
     if (current.frame === warmupFrames) {
+      if (current.station === 0) {
+        current.horizonChecks = [[500, -1230], [1500, -830]].map(([x, z]) => {
+          const expected = getHorizonGroundHeight(x, z)! - HORIZON_HEIGHT_DATUM
+          const hit = world.castRay(new rapier.Ray({ x, y: 600, z }, { x: 0, y: -1, z: 0 }), 1000, true,
+            undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
+          return { x, z, error: hit ? Math.abs(600 - hit.timeOfImpact - expected) : null }
+        })
+      }
       const distance = stations[current.station]
       const point = getRoadRenderPointAtDistance(distance)
       const terrainX = point.x - Math.cos(point.heading) * 9
@@ -189,7 +204,7 @@ function RenderProbe() {
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
-      shadowChecks: current.shadows,
+      shadowChecks: current.shadows, horizonChecks: current.horizonChecks,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
     }
     const endpoint = new URLSearchParams(location.search).get('report')
@@ -206,7 +221,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

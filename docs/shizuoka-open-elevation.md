@@ -63,3 +63,19 @@ python3 scripts/fit-shizuoka-road-profile.py --update
 ```
 
 [静岡県のMMS点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)も調査した。[AWS公開カタログ](https://registry.opendata.aws/virtual_shizuoka/)の2021年MMS地表ファイル一覧と暫定中心線の図郭を照合した範囲では、中心線を含む図郭の一致はなかった。位置のずれや別年度の測量を含めた網羅的な不存在は確認していない。
+
+## 北側遠景の公開地表
+
+北側の仮の稜線を、同じ静岡県標高タイルから抽出した20m格子の地表へ置き換えた。19,552点を0.1m単位で保存する。既存地形との境界は元の5m地形格子と同じ位置・高さで接続し、手前160mで公開地表の相対高さへ移行する。道路の縦断・既存の道路脇地形は維持する。外縁は描画の端を下げるための処理を含む。
+
+絶対標高から道路起点の公開地表73.09mを引いてワールド高さへ変換する。道路高との接続補正と外縁処理を含むため、全域が実測地表と一致するわけではない。地形は衝突形状にも使用する。建物や植生の位置をこの格子から推定する処理はない。
+
+```sh
+python3 scripts/extract-shizuoka-horizon.py --output nihondaira-world/src/shizuokaHorizonData.ts
+node scripts/verify-shizuoka-horizon.mjs
+node scripts/measure-local-render.mjs --diagnose
+```
+
+元タイルとの4点照合、既存地形との549境界点の照合、ローカル描画時の遠景衝突判定を検証する。俯瞰表示はローカルの `/bench/?preview-horizon=1` で確認できる。
+
+固定視点2,288m・3,400m・4,560mの短時間診断では、追加前後の描画呼び出しは213→213、521→530、470→476回、三角形数の増加は0・22,998・20,168だった。遠景は960m区画にまとめた。SwiftShaderの3フレーム計測で、XR実機性能は未確認。
