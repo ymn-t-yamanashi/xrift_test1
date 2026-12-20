@@ -54,7 +54,7 @@ const tunnelFrom = Number(tunnelBlock.match(/fromMeters: ([\d.]+)/)?.[1]);
 const tunnelTo = Number(tunnelBlock.match(/toMeters: ([\d.]+)/)?.[1]);
 const tunnelCenter = Number(tunnelBlock.match(/centerMeters: ([\d.]+)/)?.[1]);
 const tunnelOfficialLength = Number(tunnelBlock.match(/officialLengthMeters: ([\d.]+)/)?.[1]);
-const anchors = [...anchorBlock.matchAll(/\{ distanceMeters: ([\d.]+), latitude: ([^,]+), longitude: ([^,]+), x: ([^,]+), y: ([^,]+), z: ([^,]+),/g)].map((match) => ({
+const anchors = [...anchorBlock.matchAll(/\{ distanceMeters: ([\d.]+), latitude: ([^,]+), longitude: ([^,]+), x: ([^,]+), y: ([^,]+), z: ([\d.-]+) \}/g)].map((match) => ({
   distance: Number(match[1]),
   latitude: Number(match[2]),
   longitude: Number(match[3]),
@@ -327,6 +327,7 @@ node "${repo_root}/scripts/verify-route-progress.mjs"
 node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
+node "${repo_root}/scripts/verify-estimated-elevation.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!

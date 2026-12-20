@@ -299,14 +299,7 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
               ODbL 1.0
             </a>
           </span>
-          <a
-            href="https://maps.gsi.go.jp/development/ichiran.html"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'inherit', pointerEvents: 'auto' }}
-          >
-            標高: 国土地理院 DEM5A（加工）
-          </a>
+          <span>縦断勾配は推定値</span>
         </footer>
       </aside>
       </Html>
