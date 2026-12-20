@@ -78,6 +78,58 @@ for (const [near, far] of pairs) {
   assert.equal(orchardLod.levels[1].object.castShadow, false)
   assert.equal(orchardLod.levels[1].distance, 40 + radius)
   data.disposeCanopyLodCell(orchardLod)
+  // 林内の追加樹冠は遠距離形状へ切り替え、表示距離の外では描画しない。
+  const woodlandLod = data.createCanopyLodCell(entries, near, far, material,
+    undefined, undefined, undefined, false, 65, 160, false)
+  woodlandLod.updateMatrixWorld(true)
+  assert.equal(woodlandLod.levels.length, 3)
+  assert.equal(woodlandLod.levels[0].object.receiveShadow, false)
+  assert.equal(woodlandLod.levels[1].object.castShadow, false)
+  for (const [distance, level] of [[0, 0], [100, 1], [200, 2], [0, 0]]) {
+    camera.position.copy(woodlandLod.position).add(new data.Vector3(distance, 0, 0))
+    camera.updateMatrixWorld(true)
+    woodlandLod.update(camera)
+    assert.equal(woodlandLod.getCurrentLevel(), level)
+  }
+  assert.throws(() => data.createCanopyLodCell(entries, near, far, material,
+    undefined, undefined, undefined, false, 65, 60), RangeError)
+  data.disposeCanopyLodCell(woodlandLod)
+  const spread = [0, 80, 160].map((x, i) => ({
+    matrix: new data.Matrix4().makeTranslation(x, 0, 0),
+    color: new data.Color().setRGB(0.3 + i * 0.1, 0.4, 0.5),
+  }))
+  const individual = data.createCanopyLodCell(spread, near, far, material,
+    undefined, undefined, undefined, false, 65, 200, false, true)
+  individual.updateMatrixWorld(true)
+  const [nearMesh, farMesh] = individual.levels[0].object.children
+  const selectIndividual = x => {
+    camera.position.set(x, 0, 0)
+    camera.updateMatrixWorld(true)
+    individual.update(camera)
+  }
+  selectIndividual(0)
+  assert.equal(nearMesh.count, 1)
+  assert.equal(farMesh.count, 2)
+  const seen = new Set()
+  for (const mesh of [nearMesh, farMesh]) for (let i = 0; i < mesh.count; i++) {
+    const matrix = new data.Matrix4(), color = new data.Color()
+    mesh.getMatrixAt(i, matrix)
+    matrix.premultiply(individual.matrixWorld)
+    mesh.getColorAt(i, color)
+    const match = spread.findIndex(entry => entry.matrix.elements.every((v, j) => Math.abs(v - matrix.elements[j]) < 1e-5)
+      && Math.abs(entry.color.r - color.r) < 1e-6)
+    assert.ok(match >= 0 && !seen.has(match))
+    seen.add(match)
+  }
+  assert.equal(seen.size, 3)
+  selectIndividual(80)
+  assert.equal(nearMesh.count, 1)
+  selectIndividual(1000)
+  assert.equal(individual.getCurrentLevel(), 2)
+  selectIndividual(160)
+  assert.equal(individual.getCurrentLevel(), 0)
+  assert.equal(nearMesh.count, 1)
+  data.disposeCanopyLodCell(individual)
   assert.throws(() => data.createCanopyLodCell([], near, far, material), RangeError)
   data.disposeCanopyLodCell(lod)
   near.dispose()

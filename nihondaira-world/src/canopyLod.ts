@@ -1,4 +1,4 @@
-import { Color, Group, InstancedMesh, LOD, Matrix4, Vector3, type BufferGeometry, type Material } from 'three'
+import { Color, Group, InstancedMesh, LOD, Matrix4, Object3D, Vector3, type BufferGeometry, type Material } from 'three'
 import type { SpatialInstance } from './spatialInstances'
 
 export const CANOPY_CELL_SIZE_METERS = 160
@@ -12,8 +12,11 @@ export const createCanopyLodCell = (
   entries: readonly SpatialInstance[], nearGeometry: BufferGeometry, farGeometry: BufferGeometry, material: Material,
   detailedGeometry?: BufferGeometry, detailedMaterial?: Material, farMaterial?: Material,
   castShadow = true, nearDistance = CANOPY_LOD_DISTANCE_METERS,
+  maxDistance?: number, receiveShadow = true, individualDistance = false,
 ) => {
   if (entries.length === 0) throw new RangeError('樹冠区画には配置が必要です')
+  if (maxDistance !== undefined && (!Number.isFinite(maxDistance) || maxDistance <= nearDistance))
+    throw new RangeError('樹冠の表示距離は近距離切替より大きい有限値が必要です')
   const center = new Vector3()
   for (const { matrix } of entries) center.add(new Vector3().setFromMatrixPosition(matrix))
   center.divideScalar(entries.length)
@@ -53,12 +56,68 @@ export const createCanopyLodCell = (
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.castShadow = castShadow
-    mesh.receiveShadow = true
+    mesh.receiveShadow = receiveShadow
     mesh.computeBoundingSphere()
   }
   far.visible = false
   const lod = new LOD()
   lod.position.copy(center)
+  // 区画の一部だけが近い場合、木ごとに近距離と遠距離の形状を選ぶ。
+  if (individualDistance && !detailed) {
+    const localFar = new InstancedMesh(farGeometry, farMaterial ?? material, entries.length)
+    localFar.castShadow = castShadow
+    localFar.receiveShadow = receiveShadow
+    localFar.count = 0
+    localFar.visible = false
+    const local = new Group()
+    local.add(near, localFar)
+    const flags = new Uint8Array(entries.length)
+    const cameraPosition = new Vector3(), inverse = new Matrix4(), white = new Color(0xffffff)
+    const hasColors = entries.some(e => e.color)
+    const positions = entries.map(({ matrix }) => new Vector3().setFromMatrixPosition(matrix).sub(center))
+    const matrices = entries.map(({ matrix }) => {
+      const localMatrix = matrix.clone()
+      localMatrix.elements[12] -= center.x
+      localMatrix.elements[13] -= center.y
+      localMatrix.elements[14] -= center.z
+      return localMatrix
+    })
+    const updateLevels = lod.update.bind(lod)
+    lod.update = (camera) => {
+      updateLevels(camera)
+      if (lod.getCurrentLevel() !== 0) return
+      inverse.copy(lod.matrixWorld).invert()
+      cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
+      let changed = false
+      for (let i = 0; i < entries.length; i++) {
+        const threshold = nearDistance / (flags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
+        const flag = Number(cameraPosition.distanceToSquared(positions[i]) >= threshold * threshold)
+        if (flag !== flags[i]) { flags[i] = flag; changed = true }
+      }
+      if (!changed) return
+      let nearCount = 0, farCount = 0
+      for (let i = 0; i < entries.length; i++) {
+        const mesh = flags[i] ? localFar : near
+        const index = flags[i] ? farCount++ : nearCount++
+        mesh.setMatrixAt(index, matrices[i])
+        if (hasColors && !mesh.instanceColor) mesh.setColorAt(index, white)
+        if (mesh.instanceColor) mesh.setColorAt(index, entries[i].color ?? white)
+      }
+      near.count = nearCount
+      localFar.count = farCount
+      // 全配置を含む境界を保持し、並べ替えで画面端の木が消えないようにする。
+      localFar.boundingSphere = far.boundingSphere?.clone() ?? null
+      for (const mesh of [near, localFar]) {
+        mesh.visible = mesh.count > 0
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
+    }
+    lod.addLevel(local, 0)
+    lod.addLevel(far, nearDistance + radius, CANOPY_LOD_HYSTERESIS)
+    if (maxDistance !== undefined) lod.addLevel(new Object3D(), maxDistance + radius, CANOPY_LOD_HYSTERESIS)
+    return lod
+  }
   if (detailed && localNear) {
     const closeGroup = new Group()
     closeGroup.add(detailed, localNear)
@@ -104,6 +163,7 @@ export const createCanopyLodCell = (
     lod.addLevel(near, 0)
   }
   lod.addLevel(far, nearDistance + radius, CANOPY_LOD_HYSTERESIS)
+  if (maxDistance !== undefined) lod.addLevel(new Object3D(), maxDistance + radius, CANOPY_LOD_HYSTERESIS)
   return lod
 }
 

@@ -32,6 +32,8 @@ import { getLandUseTint } from './landUseTint'
 import { createDrainageGeometry } from './terrainShoulder'
 import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
+import { createRetainingWallGeometry } from './retainingWallGeometry'
+import { createWallMossTexture } from './wallMossSurface'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
@@ -1790,6 +1792,7 @@ const ObservedJunctionPedestrianDetails = ({ points }: { points: readonly RoadPo
 const createMossPatchGeometry = () => {
   const geometry = new BufferGeometry()
   const positions: number[] = [0, 0, 0]
+  const uvs: number[] = [0.5, 0.5]
   const colors: number[] = []
   const indices: number[] = []
   const segments = 8
@@ -1805,6 +1808,7 @@ const createMossPatchGeometry = () => {
       const angle = (segment / segments) * Math.PI * 2
       const irregularity = 1 + Math.sin(segment * 2.71 + ring * 3.1) * 0.16
       positions.push(Math.cos(angle) * radius * irregularity, Math.sin(angle) * radius * irregularity, 0)
+      uvs.push(0.5 + Math.cos(angle) * radius * irregularity * 0.5, 0.5 + Math.sin(angle) * radius * irregularity * 0.5)
       colors.push(...color, alpha)
     }
   }
@@ -1821,6 +1825,7 @@ const createMossPatchGeometry = () => {
   }
 
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 4))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
@@ -1834,9 +1839,14 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const vineGeometry = useMemo(createWallVineGeometry, [])
   const vineMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 1 }), [])
   const wallTexture = useMemo(createRetainingWallTexture, [])
+  const mossTexture = useMemo(createWallMossTexture, [])
+  const mainWall = useMemo(() => createRetainingWallGeometry(points), [points])
+  const wallMaterial = useMemo(() => new MeshStandardMaterial({
+    map: wallTexture, vertexColors: true, roughness: 0.96, side: DoubleSide,
+  }), [wallTexture])
   const mossMaterial = useMemo(
-    () => new MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
-    [],
+    () => new MeshStandardMaterial({ map: mossTexture, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
+    [mossTexture],
   )
   const wallData = useMemo(() => {
     const instances: BoxInstance[] = []
@@ -1849,26 +1859,6 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     const sample = (index: number, salt: number) => {
       const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
       return value - Math.floor(value)
-    }
-
-    for (let course = 0; course < retainingWallCourseCount; course += 1) {
-      const staggerOffset = course % 2 === 0 ? 0 : retainingWallBlockSpacingMeters / 2
-      for (let distanceMeters = fromDistanceMeters + staggerOffset; distanceMeters <= toDistanceMeters; distanceMeters += retainingWallBlockSpacingMeters) {
-        const frame = getRouteFrame(points, distanceMeters)
-        instances.push({
-          position: [
-            frame.point.x + frame.normal.x * lateralOffset * side,
-            frame.point.y - 0.15 + (course + 0.5) * retainingWallCourseHeightMeters,
-            frame.point.z + frame.normal.z * lateralOffset * side,
-          ],
-          yaw: frame.heading,
-          color: new Color().setRGB(
-            0.96 + sample(instances.length, 9) * 0.08,
-            0.96 + sample(instances.length, 10) * 0.08,
-            0.96 + sample(instances.length, 11) * 0.08,
-          ),
-        })
-      }
     }
 
     for (let distanceMeters = fromDistanceMeters + retainingWallBlockSpacingMeters / 2; distanceMeters < toDistanceMeters; distanceMeters += retainingWallBlockSpacingMeters) {
@@ -1970,13 +1960,13 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       const wallBottom = frame.point.y - 0.15
       const position: [number, number, number] = [
         frame.point.x + frame.normal.x * faceOffset * side,
-        wallBottom + patchHalfHeight + sample(index, 3) * (wallHeight - patchHalfHeight * 2),
+        wallBottom + patchHalfHeight + sample(index, 3) ** 2 * (wallHeight - patchHalfHeight * 2),
         frame.point.z + frame.normal.z * faceOffset * side,
       ]
       mossInstances.push({
         position,
         rotation: wallFacing,
-        scale: [0.3 + sample(index, 4) * 0.3, patchHalfHeight, 1],
+        scale: [0.14 + sample(index, 4) * 0.20, patchHalfHeight * 0.72, 1],
         color: new Color().setHSL(0.23 + sample(index, 6) * 0.05, 0.28 + sample(index, 7) * 0.16, 0.27 + sample(index, 8) * 0.09),
       })
     }
@@ -2009,11 +1999,19 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     vineGeometry.dispose()
     vineMaterial.dispose()
     wallTexture.dispose()
+    mossTexture.dispose()
     mossMaterial.dispose()
-  }, [mossGeometry, mossMaterial, vineGeometry, vineMaterial, wallTexture])
+    mainWall.blocks.dispose()
+    mainWall.backing.dispose()
+    wallMaterial.dispose()
+  }, [mossGeometry, mossMaterial, mossTexture, vineGeometry, vineMaterial, wallTexture, mainWall, wallMaterial])
 
   return (
     <group>
+      <mesh geometry={mainWall.backing} receiveShadow>
+        <meshStandardMaterial color="#625e56" roughness={1} side={DoubleSide} />
+      </mesh>
+      <mesh geometry={mainWall.blocks} material={wallMaterial} receiveShadow />
       <InstancedBoxes
         instances={wallData.instances}
         dimensions={[0.44, OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters]}
@@ -2874,22 +2872,22 @@ const SpatialInstances = ({ instances, geometry, material, castShadow = true, ma
         distance={maxDistance} castShadow={castShadow} />)}</>
 }
 
-const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance }: {
-  entries: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number
+const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, maxDistance, receiveShadow, individualDistance }: {
+  entries: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean
 }) => {
-  const lod = useMemo(() => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance),
-    [entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance])
+  const lod = useMemo(() => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance),
+    [entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance])
   useEffect(() => () => disposeCanopyLodCell(lod), [lod])
   return <primitive object={lod} />
 }
 
-const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, cellSize }: {
-  instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; cellSize?: number
+const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, cellSize, maxDistance, receiveShadow, individualDistance }: {
+  instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; cellSize?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean
 }) => {
   const cells = useMemo(() => groupSpatialInstances(instances, cellSize ?? (detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS)), [instances, detailedGeometry, cellSize])
   return <>{cells.map(({ key, entries }) => <CanopyLodCell key={key} entries={entries}
     nearGeometry={nearGeometry} farGeometry={farGeometry} material={material} detailedGeometry={detailedGeometry} detailedMaterial={detailedMaterial} farMaterial={farMaterial}
-    castShadow={castShadow} nearDistance={nearDistance} />)}</>
+    castShadow={castShadow} nearDistance={nearDistance} maxDistance={maxDistance} receiveShadow={receiveShadow} individualDistance={individualDistance} />)}</>
 }
 
 const UnderstoryLodCell = ({ entries, near, far, material, nearDistance, endDistance }: {
@@ -3300,10 +3298,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         maxDistance={180} cellSize={64} castShadow={false} />
       <SpatialInstances instances={cultivatedInstances.bamboo} geometry={bambooGeometry} material={groundCoverMaterial}
         maxDistance={300} cellSize={64} castShadow={false} />
-      <SpatialInstances instances={nearInfillInstances.broadleaf} geometry={woodlandBroadleafGeometry} material={broadleafMaterial}
-        maxDistance={160} cellSize={64} castShadow={false} />
-      <SpatialInstances instances={nearInfillInstances.conifer} geometry={woodlandCanopyGeometry} material={needleMaterial}
-        maxDistance={160} cellSize={64} castShadow={false} />
+      <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={woodlandBroadleafGeometry}
+        farGeometry={distantBroadleafGeometry} material={broadleafMaterial} castShadow={false} receiveShadow={false}
+        nearDistance={65} maxDistance={160} cellSize={32} individualDistance />
+      <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={woodlandCanopyGeometry}
+        farGeometry={distantCanopyGeometry} material={needleMaterial} castShadow={false} receiveShadow={false}
+        nearDistance={65} maxDistance={160} cellSize={32} individualDistance />
       <SpatialInstances instances={nearInfillInstances.broadleaf} geometry={broadleafWoodGeometry} material={barkMaterial}
         maxDistance={160} cellSize={64} castShadow={false} />
       <SpatialInstances instances={nearInfillInstances.conifer} geometry={trunkGeometry} material={barkMaterial}
@@ -3314,9 +3314,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
       <SpatialInstances instances={treeInstances.coniferTrunks} geometry={trunkGeometry} material={barkMaterial} />
       <SpatialInstances instances={treeInstances.broadleafTrunks} geometry={broadleafWoodGeometry} material={barkMaterial} />
-      <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial} farMaterial={needleMaterial} />
+      <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial} farMaterial={needleMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />
-      <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} />
+      <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />
       <SpatialInstances instances={shrubInstances} geometry={shrubGeometry} material={shrubMaterial} />
       <UnderstoryInstances instances={roadsideGrassInstances} near={roadsideGrassGeometry} far={distantRoadsideGrassGeometry}
