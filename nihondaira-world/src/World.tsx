@@ -1,4 +1,4 @@
-import { CuboidCollider, RigidBody, TrimeshCollider } from '@react-three/rapier'
+import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
@@ -11,6 +11,7 @@ import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
+import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
@@ -2168,6 +2169,36 @@ const createSummitParkingMarkings = () => {
   return geometry
 }
 
+const DigitalTower = ({ points }: { points: readonly RoadPoint[] }) => {
+  const site = useMemo(() => {
+    const index = createRouteSegmentIndex(points)
+    const ground = (x: number, z: number) => getTerrainHeight(x, z, points, index).height
+    const baseHeight = getDigitalTowerBaseHeight(ground)
+    return { baseHeight, groundGeometry: createDigitalTowerGround(baseHeight, ground) }
+  }, [points])
+  const towerGeometry = useMemo(createDigitalTowerGeometry, [])
+  const towerMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.18 }), [])
+  const groundMaterial = useMemo(() => new MeshStandardMaterial({ color: '#8b8d80', roughness: 1 }), [])
+  useEffect(() => () => {
+    site.groundGeometry.dispose()
+    towerGeometry.dispose()
+    towerMaterial.dispose()
+    groundMaterial.dispose()
+  }, [site, towerGeometry, towerMaterial, groundMaterial])
+
+  return (
+    <group position={[DIGITAL_TOWER_POSITION.x, site.baseHeight, DIGITAL_TOWER_POSITION.z]}>
+      <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
+        <mesh geometry={site.groundGeometry} material={groundMaterial} receiveShadow />
+      </RigidBody>
+      <RigidBody type="fixed" colliders={false}>
+        <CylinderCollider args={[3.4, 12.5]} position={[0, 3.4, 0]} />
+      </RigidBody>
+      <mesh geometry={towerGeometry} material={towerMaterial} castShadow receiveShadow />
+    </group>
+  )
+}
+
 const SummitParking = ({ points }: { points: readonly RoadPoint[] }) => {
   const layout = useMemo(() => getSummitParkingLayout(points), [points])
   const asphaltTexture = useMemo(createRoadTexture, [])
@@ -2820,7 +2851,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const roadEdgeClearanceMeters = getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + 0.15
-          if (ground.distanceToRoad > roadEdgeClearanceMeters && !isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)) {
+          if (ground.distanceToRoad > roadEdgeClearanceMeters && !isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)
+            && !isInsideDigitalTowerSite(x, z, 1.5)) {
             groundCover.push({
               position: [x, ground.height + 0.015, z],
               scale: [
@@ -2842,6 +2874,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
           if (!isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
+            && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
             shrubs.push({
               position: [x, ground.height - 0.2, z],
@@ -2990,6 +3023,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <FujiLandscape worldRootRef={worldRootRef} />
         <Road points={ROAD_RENDER_POINTS} />
         <SummitParking points={ROAD_RENDER_POINTS} />
+        <DigitalTower points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
         <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
         {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}

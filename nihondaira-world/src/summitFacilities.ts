@@ -1,4 +1,5 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
+import { isInsideDigitalTowerSite } from './digitalTower'
 import { SUMMIT_PARKING_PROTOTYPE } from './roadFixtures'
 import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
@@ -64,4 +65,5 @@ export const shouldKeepForestTree = (
 
   return projection.nearestDistance >= roadClearanceMeters
     && !isInsideSummitParkingFootprint(x, z, parkingLayout, canopyRadiusMeters)
+    && !isInsideDigitalTowerSite(x, z, canopyRadiusMeters)
 }
