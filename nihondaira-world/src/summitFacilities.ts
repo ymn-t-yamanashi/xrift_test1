@@ -1,3 +1,4 @@
+import { isNearMappedRoadArea } from './mappedRoadArea'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { isInsideDigitalTowerSite } from './digitalTower'
 import { SUMMIT_PARKING_PROTOTYPE } from './roadFixtures'
@@ -64,7 +65,8 @@ export const shouldKeepForestTree = (
   const canopyRadiusMeters = treeScale * 1.2
   const roadClearanceMeters = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2 + canopyRadiusMeters
 
-  return projection.nearestDistance >= roadClearanceMeters
+  return !isNearMappedRoadArea(x, z, 0.35)
+    && projection.nearestDistance >= roadClearanceMeters
     && !isInsideSummitParkingFootprint(x, z, parkingLayout, canopyRadiusMeters)
     && !isNearRoadsideParking(x, z, canopyRadiusMeters)
     && !isInsideDigitalTowerSite(x, z, canopyRadiusMeters)

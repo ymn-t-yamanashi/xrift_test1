@@ -346,7 +346,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
           </span>
           <span>
             建物 · <a href="https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023" target="_blank" rel="noopener noreferrer"
-              style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡市 Project PLATEAU（2023年度）</a>（外形・高さを加工）
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡市 Project PLATEAU（2023年度）</a>（建物外形・高さ、道路区域を加工）
           </span>
           <span>縦断勾配は推定値</span>
         </footer>

@@ -34,6 +34,7 @@ import { getVegetationKind } from './vegetationMap'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
+import { isNearMappedRoadArea } from './mappedRoadArea'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
@@ -2845,7 +2846,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
-          if (!isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
+          if (!isNearMappedRoadArea(x, z, 0.3) && !isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
             && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
@@ -2884,6 +2885,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const getUnderstoryGround = (x: number, z: number, scale: number) => {
       const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
       if (ground.distanceToRoad <= getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + scale * 0.75 + 0.2
+        || isNearMappedRoadArea(x, z, scale * 0.3)
         || isNearMappedBuilding(x, z, scale)
         || isNearRoadsideParking(x, z, scale)
         || isInsideSummitParkingFootprint(x, z, parkingLayout, scale)
