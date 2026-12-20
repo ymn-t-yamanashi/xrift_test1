@@ -8,10 +8,12 @@ import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { createRouteSegmentIndex } from './routeSpatialIndex'
+import { getTerrainHeight } from './terrainHeight'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
+import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
 
@@ -103,6 +105,7 @@ const ROUTE_BOUNDS = ROAD_RENDER_POINTS.reduce(
 interface BoxInstance {
   position: [number, number, number]
   yaw?: number
+  pitch?: number
   scale?: [number, number, number]
   color?: Color
 }
@@ -127,7 +130,7 @@ const InstancedBoxes = ({
   const material = useMemo(() => new MeshStandardMaterial({ color, map, roughness, metalness }), [color, map, roughness, metalness])
   const matrices = useMemo(() => instances.map((instance) => {
     const position = new Vector3(...instance.position)
-    const rotation = new Quaternion().setFromEuler(new Euler(0, instance.yaw ?? 0, 0))
+    const rotation = new Quaternion().setFromEuler(new Euler(instance.pitch ?? 0, instance.yaw ?? 0, 0))
     const scale = new Vector3(...(instance.scale ?? [1, 1, 1]))
     return new Matrix4().compose(position, rotation, scale)
   }), [instances])
@@ -512,24 +515,6 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   return geometry
 }
 
-const getTerrainHeight = (
-  x: number,
-  z: number,
-  points: readonly RoadPoint[],
-  routeSegmentIndex: ReturnType<typeof createRouteSegmentIndex>,
-) => {
-  const { nearestDistance, nearestHeight, nearestDistanceMeters } = getNearestRouteProjection(x, z, points, routeSegmentIndex)
-
-  const roadEdgeDistance = Math.max(0, nearestDistance - getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2)
-  const falloff = Math.min(roadEdgeDistance * 0.025, 14)
-  const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
-    * Math.min(roadEdgeDistance / 8, 1)
-  return {
-    height: nearestHeight - 0.08 - falloff + rolling,
-    distanceToRoad: nearestDistance,
-    distanceMeters: nearestDistanceMeters,
-  }
-}
 
 const createTerrainGeometry = (
   width: number,
@@ -2587,56 +2572,25 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => (
 
 const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) => {
   const frame = useMemo(() => getRouteFrame(points, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters), [points])
-  const stairs = useMemo(() => [-1, 1].flatMap((side) => Array.from({ length: 14 }, (_, index) => ({
-    side,
-    index,
-    z: side * (5.2 + index * 0.35),
-    y: 5.1 - index * 0.34,
-  }))), [])
+  const parts = useMemo(() => {
+    const routeSegmentIndex = createRouteSegmentIndex(points)
+    const rotation = frame.heading + Math.PI / 2
+    const groundAt = (localZ: number) => {
+      const x = frame.point.x + Math.sin(rotation) * localZ
+      const z = frame.point.z + Math.cos(rotation) * localZ
+      return getTerrainHeight(x, z, points, routeSegmentIndex).height - frame.point.y
+    }
+    return createHistoricBridgeParts({
+      stairs: [groundAt(-BRIDGE_STAIR_END), groundAt(BRIDGE_STAIR_END)],
+      piers: [groundAt(-5.2), groundAt(5.2)],
+    })
+  }, [frame, points])
 
   return (
     <group position={[frame.point.x, frame.point.y, frame.point.z]} rotation={[0, frame.heading + Math.PI / 2, 0]}>
-      <mesh position={[0, 5.4, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.9, 0.18, 11.2]} />
-        <meshStandardMaterial color="#57483f" metalness={0.38} roughness={0.82} />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <group key={`bridge-truss-${side}`}>
-          <mesh position={[side * 0.86, 5.95, 0]} castShadow>
-            <boxGeometry args={[0.09, 1.1, 10.8]} />
-            <meshStandardMaterial color="#705342" metalness={0.4} roughness={0.82} />
-          </mesh>
-          {Array.from({ length: 11 }, (_, index) => (
-            <mesh key={`bridge-truss-post-${side}-${index}`} position={[side * 0.86, 5.95, -5 + index]} castShadow>
-              <boxGeometry args={[0.08, 1.1, 0.08]} />
-              <meshStandardMaterial color="#705342" metalness={0.4} roughness={0.82} />
-            </mesh>
-          ))}
-        </group>
-      ))}
-      {[-1, 1].map((side) => (
-        <mesh key={`bridge-pier-${side}`} position={[0, 2.7, side * 5.2]} castShadow>
-          <boxGeometry args={[0.5, 5.4, 0.5]} />
-          <meshStandardMaterial color="#8a867d" roughness={0.95} />
-        </mesh>
-      ))}
-      {stairs.map(({ side, index, z, y }) => (
-        <mesh key={`bridge-step-${side}-${index}`} position={[0, y, z]} castShadow>
-          <boxGeometry args={[1.25, 0.14, 0.42]} />
-          <meshStandardMaterial color="#66564b" metalness={0.28} roughness={0.86} />
-        </mesh>
-      ))}
-      {[-1, 1].flatMap((side) => [-1, 1].map((edge) => (
-        <mesh
-          key={`bridge-stair-rail-${side}-${edge}`}
-          position={[edge * 0.72, 4.35, side * 7.55]}
-          rotation={[side * 0.62, 0, 0]}
-          castShadow
-        >
-          <boxGeometry args={[0.065, 0.065, 5.2]} />
-          <meshStandardMaterial color="#755847" metalness={0.38} roughness={0.8} />
-        </mesh>
-      )))}
+      <InstancedBoxes instances={parts.steel} dimensions={[1, 1, 1]} color="#705342" metalness={0.4} roughness={0.82} />
+      <InstancedBoxes instances={parts.deck} dimensions={[1, 1, 1]} color="#62564c" metalness={0.28} roughness={0.86} />
+      <InstancedBoxes instances={parts.concrete} dimensions={[1, 1, 1]} color="#8a867d" roughness={0.95} />
     </group>
   )
 }

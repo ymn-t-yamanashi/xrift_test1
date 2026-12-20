@@ -22,6 +22,7 @@ npm run typecheck
 npm run build
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
+node "${repo_root}/scripts/verify-historic-bridge.mjs"
 npx --yes @xrift/cli@0.27.0 check
 
 node --input-type=module -e '
@@ -31,6 +32,7 @@ const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
 const roadFixturesSource = fs.readFileSync("src/roadFixtures.ts", "utf8");
 const foliageTextureSource = fs.readFileSync("src/textures.ts", "utf8");
+const terrainHeightSource = fs.readFileSync("src/terrainHeight.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
 const routeLength = Number(routeSource.match(/export const ROUTE_LENGTH_METERS = ([\d.]+)/)?.[1]);
@@ -282,7 +284,7 @@ if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS}
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");
 }
-if (!worldSource.includes("nearestDistance - getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2") || !worldSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
+if (!terrainHeightSource.includes("nearestDistance - getRoadSurfaceWidthAtDistance(nearestDistanceMeters) / 2") || !terrainHeightSource.includes("nearestHeight - 0.08 - falloff + rolling")) {
   throw new Error("道路脇地形と路面の段差調整がありません");
 }
 if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnelLiningGeometry") || !worldSource.includes("const HistoricTollMarkers")) {
