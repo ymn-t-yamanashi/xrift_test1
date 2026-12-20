@@ -12,6 +12,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
+import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
@@ -2424,26 +2425,23 @@ const Terrain = () => {
   )
 }
 
-const DistantLandscape = () => (
-  <group>
-    <mesh position={[1200, -73.87, 3300]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[4000, 1600]} />
-      <meshStandardMaterial color={COLORS.sea} roughness={1} metalness={0.05} />
-    </mesh>
-    <mesh position={[100, 90, -1050]} scale={[1.8, 1.0, 1.0]}>
-      <coneGeometry args={[170, 180, 8]} />
-      <meshStandardMaterial color={COLORS.distantMountain} roughness={1} flatShading />
-    </mesh>
-    <mesh position={[600, 70, -1150]} scale={[2.8, 0.8, 1.0]}>
-      <coneGeometry args={[250, 140, 9]} />
-      <meshStandardMaterial color={COLORS.distantHaze} roughness={1} flatShading />
-    </mesh>
-    <mesh position={[1100, 100, -900]} scale={[1.6, 1.2, 1.0]}>
-      <coneGeometry args={[180, 220, 8]} />
-      <meshStandardMaterial color={COLORS.distantMountain} roughness={1} flatShading />
-    </mesh>
-  </group>
-)
+const DistantLandscape = () => {
+  const ridges = useMemo(() => DISTANT_RIDGES.map(createDistantRidgeGeometry), [])
+  useEffect(() => () => ridges.forEach((geometry) => geometry.dispose()), [ridges])
+  return (
+    <group>
+      <mesh position={[1200, -73.87, 3300]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[4000, 1600]} />
+        <meshStandardMaterial color={COLORS.sea} roughness={1} metalness={0.05} />
+      </mesh>
+      {ridges.map((geometry, index) => (
+        <mesh key={index} geometry={geometry}>
+          <meshStandardMaterial vertexColors roughness={1} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
 
 const createGroundCoverGeometry = () => {
   const geometry = new BufferGeometry()

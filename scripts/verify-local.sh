@@ -328,6 +328,7 @@ node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
 node "${repo_root}/scripts/verify-estimated-elevation.mjs"
 node "${repo_root}/scripts/verify-hillside.mjs"
 node "${repo_root}/scripts/verify-forest-geometry.mjs"
+node "${repo_root}/scripts/verify-distant-ridges.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!
