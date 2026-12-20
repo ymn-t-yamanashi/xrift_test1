@@ -379,3 +379,23 @@ export const createDrainageConcreteTexture = () => createTexture(128, 512, (cont
   context.fillStyle = 'rgba(218, 216, 205, 0.16)'
   context.fillRect(0, 2, width, 1)
 })
+
+export const createStoneWallTexture = () => createTexture(256, 256, (context, width, height) => {
+  context.fillStyle = '#a19d91'
+  context.fillRect(0, 0, width, height)
+  for (let index = 0; index < 9000; index += 1) {
+    const shade = 70 + Math.floor(sample(index + 1801) * 95)
+    const x = sample(index + 1811) * width
+    const y = sample(index + 1821) * height
+    const size = 0.5 + sample(index + 1831) * 2.8
+    context.fillStyle = `rgba(${shade + 3}, ${shade + 1}, ${shade - 4}, ${0.08 + sample(index + 1841) * 0.19})`
+    fillWrappedEllipse(context, width, height, x, y, size * 1.5, size * 0.65, -0.3)
+  }
+  const edge = context.createLinearGradient(0, 0, 0, height)
+  edge.addColorStop(0, 'rgba(36, 35, 31, 0.20)')
+  edge.addColorStop(0.1, 'rgba(36, 35, 31, 0)')
+  edge.addColorStop(0.88, 'rgba(36, 35, 31, 0)')
+  edge.addColorStop(1, 'rgba(36, 35, 31, 0.28)')
+  context.fillStyle = edge
+  context.fillRect(0, 0, width, height)
+})

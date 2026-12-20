@@ -103,7 +103,7 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
 
 export const ROAD_RENDER_POINTS = createRoadRenderPoints()
 
-export const getRoadRenderPointAtDistance = (distanceMeters: number, points = ROAD_RENDER_POINTS) => {
+export const getRoadRenderPointAtDistance = (distanceMeters: number, points: readonly RoadPoint[] = ROAD_RENDER_POINTS) => {
   let low = 0
   let high = points.length - 1
   while (low < high) {

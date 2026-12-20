@@ -9,6 +9,7 @@ export interface NearestRouteProjection {
   nearestDistance: number
   nearestHeight: number
   nearestDistanceMeters: number
+  signedLateralDistance: number
 }
 
 export interface RouteSegmentIndexNode {
@@ -122,9 +123,16 @@ export const getNearestRouteProjection = (
   }
 
   visit(routeSegmentIndex)
+  const start = points[nearestSegmentIndex]
+  const end = points[nearestSegmentIndex + 1]
+  const dx = end.x - start.x
+  const dz = end.z - start.z
+  const length = Math.hypot(dx, dz) || 1
+  const signedLateralDistance = (-(x - start.x) * dz + (z - start.z) * dx) / length
   return {
     nearestDistance: Math.sqrt(nearestDistanceSquared),
     nearestHeight,
     nearestDistanceMeters,
+    signedLateralDistance,
   }
 }

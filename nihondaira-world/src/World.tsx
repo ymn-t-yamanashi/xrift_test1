@@ -11,6 +11,8 @@ import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CO
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
+import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
+import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
@@ -18,7 +20,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
-import { createBarkTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBarkTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -78,6 +80,7 @@ const InstancedBoxes = ({
   roughness = 0.85,
   metalness = 0,
   map,
+  createGeometry,
 }: {
   instances: readonly BoxInstance[]
   dimensions: [number, number, number]
@@ -85,9 +88,11 @@ const InstancedBoxes = ({
   roughness?: number
   metalness?: number
   map?: CanvasTexture
+  createGeometry?: () => BufferGeometry
 }) => {
   const meshRef = useRef<InstancedMesh>(null)
-  const geometry = useMemo(() => new BoxGeometry(...dimensions), [dimensions[0], dimensions[1], dimensions[2]])
+  const geometry = useMemo(() => createGeometry ? createGeometry() : new BoxGeometry(...dimensions),
+    [createGeometry, dimensions[0], dimensions[1], dimensions[2]])
   const material = useMemo(() => new MeshStandardMaterial({ color, map, roughness, metalness }), [color, map, roughness, metalness])
   const matrices = useMemo(() => instances.map((instance) => {
     const position = new Vector3(...instance.position)
@@ -1878,6 +1883,30 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const HillsideStoneWall = ({ points }: { points: readonly RoadPoint[] }) => {
+  const parts = useMemo(() => createHillsideWallParts(points), [points])
+  const texture = useMemo(createStoneWallTexture, [])
+  const backing = useMemo(() => createHillsideWallBacking(points), [points])
+  const blocks = useMemo(() => parts.blocks.map((block): BoxInstance => ({
+    position: block.position, yaw: block.yaw, scale: block.scale,
+    color: new Color().setRGB(block.shade, block.shade, block.shade),
+  })), [parts])
+  useEffect(() => () => { texture.dispose(); backing.dispose() }, [texture, backing])
+  return (
+    <group>
+      <mesh geometry={backing} receiveShadow>
+        <meshStandardMaterial color="#655f53" roughness={1} side={DoubleSide} />
+      </mesh>
+      <InstancedBoxes instances={blocks} dimensions={[0.44, 0.4, 2]} color="#ffffff" roughness={0.98} map={texture} createGeometry={createStoneBlockGeometry} />
+      <RigidBody type="fixed" colliders={false}>
+        {parts.colliders.map((box, index) => (
+          <CuboidCollider key={index} args={box.halfExtents} position={box.position} rotation={[0, box.yaw, 0]} />
+        ))}
+      </RigidBody>
+    </group>
+  )
+}
+
 const UtilityWire = ({
   from,
   to,
@@ -1999,6 +2028,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <ObservedJunctionPedestrianDetails points={points} />
       <Guardrails points={points} />
       <RetainingWall points={points} />
+      <HillsideStoneWall points={points} />
       <RoadsideMarkers points={points} />
     </>
   )

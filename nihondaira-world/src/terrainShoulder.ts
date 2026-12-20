@@ -2,6 +2,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getRouteNormal } from './roadGeometry'
 import { OBSERVED_DRAINAGE_CHANNEL } from './roadFixtures'
+import { getEstimatedHillsideRise, hasHillsideBankAt } from './terrainHillside'
 import type { RoadPoint } from './route'
 
 export const DRAINAGE_END_TAPER_METERS = 1
@@ -74,6 +75,28 @@ export const appendTerrainShoulder = (
     return row
   }
 
+  const bankRows = new Map<number, number>()
+  const getBankRow = (index: number) => {
+    const cached = bankRows.get(index)
+    if (cached !== undefined) return cached
+    const point = points[index]
+    const normal = getRouteNormal(points, index)
+    const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
+    const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
+    const innerOffset = edge - 0.15
+    const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)
+    const innerHeight = point.y - 0.01
+    const outerBase = outerHeights[index] - outerRise
+    const row = vertices.length / 3
+    for (const offset of [edge + 0.6, edge + 1.4]) {
+      const base = innerHeight + (outerBase - innerHeight) * (offset - innerOffset) / (outerOffset - innerOffset)
+      const rise = getEstimatedHillsideRise(point.distanceMeters, offset * side, edge)
+      vertices.push(point.x + normal.x * offset * side, base + rise, point.z + normal.z * offset * side)
+    }
+    bankRows.set(index, row)
+    return row
+  }
+
   const appendStrip = (target: number[], inner: number, outer: number, nextInner: number, nextOuter: number) => {
     if (side > 0) target.push(inner, outer, nextInner, outer, nextOuter, nextInner)
     else target.push(inner, nextInner, outer, outer, nextInner, nextOuter)
@@ -85,6 +108,14 @@ export const appendTerrainShoulder = (
     const nextInner = inner + 2
     const nextOuter = inner + 3
     const midpoint = (points[index].distanceMeters + points[index + 1].distanceMeters) / 2
+    if (hasHillsideBankAt(midpoint, side)) {
+      const row = getBankRow(index)
+      const nextRow = getBankRow(index + 1)
+      appendStrip(terrainIndices, inner, row, nextInner, nextRow)
+      appendStrip(terrainIndices, row, row + 1, nextRow, nextRow + 1)
+      appendStrip(terrainIndices, row + 1, outer, nextRow + 1, nextOuter)
+      continue
+    }
     const channel = OBSERVED_DRAINAGE_CHANNEL
     if (side !== channel.side || midpoint < channel.fromDistanceMeters || midpoint >= channel.toDistanceMeters) {
       appendStrip(terrainIndices, inner, outer, nextInner, nextOuter)
