@@ -23,7 +23,9 @@ export const COURSE_START_COORDINATES = {
   longitude: 138.4480653,
 } as const
 export const COURSE_START_DISTANCE_METERS = 2283.018
-export const COURSE_END_DISTANCE_METERS = 4569.858
+// 旧料金所跡は途中の参考地点。徒歩コースは山頂駐車場入口の暫定終点まで続く。
+export const ROUTE_LENGTH_METERS = 6985.531
+export const COURSE_END_DISTANCE_METERS = ROUTE_LENGTH_METERS
 export const SPAWN_DISTANCE_METERS = COURSE_START_DISTANCE_METERS + 5
 
 export const ROUTE_POINTS: readonly RoutePoint[] = [
@@ -1145,8 +1147,6 @@ export const ROAD_CENTERLINE_POINTS: readonly RoadPoint[] = [
   { distanceMeters: 6980.000, x: 2400.40, y: 217.608622, z: 780.62 },
   { distanceMeters: 6985.531, x: 2398.89, y: 217.498430, z: 785.94 },
 ] as const
-
-export const ROUTE_LENGTH_METERS = 6985.531
 
 /** 旧2.3km版の起点を現ルートの距離へ写すための暫定オフセット。 */
 export const PREVIOUS_ROUTE_START_OFFSET_METERS = 2466.592

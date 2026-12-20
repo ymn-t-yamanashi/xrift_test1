@@ -13,7 +13,7 @@ import { getTerrainPlacementHeight } from '../src/terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from '../src/constants'
 import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
 import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
-import { TUNNEL } from '../src/route'
+import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
@@ -32,6 +32,7 @@ const tunnelPreview = new URLSearchParams(location.search).get('preview-tunnel')
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const hillsidePreview = new URLSearchParams(location.search).get('preview-hillside')
 const guardrailPreview = new URLSearchParams(location.search).get('preview-guardrail')
+const courseEndPreview = new URLSearchParams(location.search).get('preview-course-end') === '1'
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking') === '1'
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
@@ -76,6 +77,8 @@ const summarize = (samples: Sample[]) => {
 }
 
 function VegetationPreview() {
+  const { teleport } = useTeleport()
+  const movedToCourseEnd = useRef(false)
   useFrame(({ camera, gl, scene }) => {
     const distance = preview?.startsWith('orchard') ? 2294 : preview === 'bamboo' ? 6641.735 : 696
     const point = getRoadRenderPointAtDistance(distance)
@@ -104,6 +107,14 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 2.2, frame.z)
       const x = 2434, z = 551
       target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 0.3, z)
+    } else if (courseEndPreview) {
+      const end = getRoadRenderPointAtDistance(COURSE_END_DISTANCE_METERS)
+      if (!movedToCourseEnd.current) {
+        teleport({ position: [end.x, end.y + 0.9, end.z], yaw: end.heading * 180 / Math.PI + 180 })
+        movedToCourseEnd.current = true
+      }
+      position.set(end.x, end.y + 1.65, end.z)
+      target.set(end.x + Math.sin(end.heading) * 12, end.y + 1.65, end.z + Math.cos(end.heading) * 12)
     } else if (guardrailPreview) {
       const distance = guardrailPreview === 'high' ? 5920 : 6848
       const side = guardrailPreview === 'high' ? -1 : 1
@@ -311,7 +322,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

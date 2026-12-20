@@ -18,7 +18,7 @@ G = "{http://schemas.opengis.net/gml/3.2.1}"
 K = "{http://nlftp.mlit.go.jp/ksj/schemas/ksj-app}"
 X = "{http://www.w3.org/1999/xlink}"
 ORIGIN_LAT, ORIGIN_LON = 34.9812895, 138.4385976
-START, END = 2283.018, 4569.858
+START, END = 2283.018, 6985.531
 
 
 def project(x, z, route):

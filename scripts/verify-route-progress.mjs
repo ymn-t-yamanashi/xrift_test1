@@ -10,6 +10,7 @@ const minimapSource = fs.readFileSync(path.join(sourceDirectory, 'components', '
 const worldSource = fs.readFileSync(path.join(sourceDirectory, 'World.tsx'), 'utf8') + '\n' + fs.readFileSync(path.join(sourceDirectory, 'guardrailGeometry.ts'), 'utf8')
 const roadGeometrySource = fs.readFileSync(path.join(sourceDirectory, 'roadGeometry.ts'), 'utf8')
 const entry = `
+  export { HISTORIC_TOLL_SITES } from './route.ts'
   export { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteProgress } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
@@ -29,6 +30,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
+const { HISTORIC_TOLL_SITES } = await import(moduleUrl)
 const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
@@ -87,7 +89,9 @@ assert.equal(COURSE_START_COORDINATES.latitude, 34.9686995, 'Issue #28の開始�
 assert.equal(COURSE_START_COORDINATES.longitude, 138.4480653, 'Issue #28の開始経度')
 assert.equal(COURSE_START_DISTANCE_METERS, 2283.018, '指定地点を暫定中心線へ投影したコース起点')
 assert.equal(SPAWN_DISTANCE_METERS, COURSE_START_DISTANCE_METERS + 5, 'コース起点から5m先のスポーン')
-assert.equal(COURSE_END_DISTANCE_METERS, 4569.858, '山頂側旧料金所跡の暫定終点')
+assert.equal(COURSE_END_DISTANCE_METERS, ROUTE_LENGTH_METERS, '山頂駐車場入口の暫定終点')
+assert.ok(HISTORIC_TOLL_SITES.some(site => site.distanceMeters === 4569.858 && site.distanceMeters < COURSE_END_DISTANCE_METERS),
+  '旧料金所跡はコース途中の参考地点です')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_START_DISTANCE_METERS)?.distanceMeters, COURSE_START_DISTANCE_METERS, 'コース起点が描画点に含まれていません')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_END_DISTANCE_METERS)?.distanceMeters, COURSE_END_DISTANCE_METERS, 'コース終点が描画点に含まれていません')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters)?.distanceMeters, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters, '歩道橋位置が描画点に含まれていません')

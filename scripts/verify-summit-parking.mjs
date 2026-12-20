@@ -12,6 +12,9 @@ const entry = `
   export { createTreeClearanceRouteIndex, getSummitParkingLayout, getSummitParkingLocalCoordinates, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities.ts'
   export { getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry.ts'
   export { SUMMIT_PARKING_PROTOTYPE } from './roadFixtures.ts'
+  export { createSummitParkingSurface } from './summitParkingSurface.ts'
+  export { getTerrainHeight } from './terrainHeight.ts'
+  export { getTerrainPlacementHeight } from './terrainPlacement.ts'
 `
 const bundle = await build({
   stdin: { contents: entry, resolveDir: sourceDirectory, sourcefile: 'summit-parking-verification.mjs' },
@@ -31,6 +34,9 @@ const {
   shouldKeepForestTree,
   ROAD_RENDER_POINTS,
   SUMMIT_PARKING_PROTOTYPE,
+  createSummitParkingSurface,
+  getTerrainHeight,
+  getTerrainPlacementHeight,
 } = await import(moduleUrl)
 
 const closeTo = (actual, expected, tolerance, label) => {
@@ -65,9 +71,40 @@ assert.equal(shouldKeepForestTree(clearTreeX, clearTreeZ, 2, ROAD_RENDER_POINTS,
 
 assert.ok(worldSource.includes('const SummitParking ='), '山頂駐車場コンポーネントがありません')
 assert.ok(worldSource.includes('<SummitParking points={ROAD_RENDER_POINTS} />'), '山頂駐車場がワールドに配置されていません')
-assert.ok(worldSource.includes('<CuboidCollider args={[layout.widthMeters / 2, 0.02, layout.depthMeters / 2]} />'), '駐車場へ入るための歩行可能な衝突面がありません')
+assert.ok(worldSource.includes('<mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />')
+  && worldSource.includes('colliders="trimesh"'), '駐車場の描画面と衝突面が接続されていません')
 assert.ok(worldSource.includes("context.fillText('日本平ホテル'"), 'ホテル名の文字案内板がありません')
-assert.ok(worldSource.includes('const createSummitParkingMarkings'), '駐車区画線がありません')
+assert.ok(worldSource.includes('<mesh geometry={parking.markings}>'), '駐車区画線がありません')
 assert.ok(fixtureSource.includes('SUMMIT_PARKING_PROTOTYPE'), '近似駐車寸法が記録されていません')
+
+const surface = createSummitParkingSurface(ROAD_RENDER_POINTS)
+const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } =
+  await import('../nihondaira-world/node_modules/three/build/three.module.js')
+const material = new MeshBasicMaterial({ side: DoubleSide })
+const mesh = new Mesh(surface.surface, material)
+mesh.updateMatrixWorld(true)
+const ray = new Raycaster(), down = new Vector3(0, -1, 0)
+const cos = Math.cos(layout.heading), sin = Math.sin(layout.heading)
+for (let z = -18; z < parking.depthMeters / 2; z += 1.3) for (let x = -12; x < 13; x += 1.7) {
+  const wx = layout.centerX + x * cos + z * sin, wz = layout.centerZ - x * sin + z * cos
+  const ground = getTerrainPlacementHeight(wx, wz, ROAD_RENDER_POINTS, routeSegmentIndex,
+    getTerrainHeight(wx, wz, ROAD_RENDER_POINTS, routeSegmentIndex))
+  ray.set(new Vector3(x, 20, z), down)
+  const hit = ray.intersectObject(mesh)[0]
+  assert.ok(hit, '駐車場の舗装面に穴があります')
+  closeTo(hit.point.y, surface.heightAt(x, z), 0.0001, '舗装面の補間')
+  assert.ok(hit.point.y + layout.centerY - ground > 0.025
+    && hit.point.y + layout.centerY - ground < 0.3, '舗装が地形に埋まるか浮いています')
+}
+const paint = surface.markings.getAttribute('position')
+for (let i = 0; i < paint.count; i++) {
+  const delta = paint.getY(i) - surface.heightAt(paint.getX(i), paint.getZ(i))
+  closeTo(delta, 0.015, 0.0001, '区画線の高さ')
+}
+for (const x of [-3, 0, 3]) {
+  const z = -parking.centerOffsetFromRouteEndMeters
+  assert.ok(Math.abs(surface.heightAt(x, z)) < 0.3, '道路終点との接続高が不正です')
+}
+surface.surface.dispose(); surface.markings.dispose(); material.dispose()
 
 console.log(`山頂駐車場を検証しました。${parking.widthMeters}m×${parking.depthMeters}m、${parking.stallCountPerSide * 2}区画、道路終点から歩行可能。道路内・舗装内の樹木除外も確認しました。寸法は推定です。`)

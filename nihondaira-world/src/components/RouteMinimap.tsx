@@ -45,6 +45,8 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
   )
   const coursePolyline = useMemo(
     () => getRoadRenderSlice(COURSE_START_DISTANCE_METERS, COURSE_END_DISTANCE_METERS)
+      // 地図表示は約2m間隔に間引き、始終点を残す。
+      .filter((_point, index, points) => index % 20 === 0 || index === points.length - 1)
       .map((point) => {
         const mapPoint = getRouteMapPosition(point.x, point.z)
         return `${mapPoint.x.toFixed(2)},${mapPoint.y.toFixed(2)}`
@@ -272,7 +274,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             <span>速度</span>
             <strong><span ref={movementSpeedRef}>0.0 m/s</span></strong>
           </div>
-          <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂側旧料金所跡です。</small>
+          <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂駐車場入口の暫定位置です。</small>
           {COURSE_BUS_STOPS.map((stop) => (
             <small key={stop.id} style={{ color: '#08717c', fontSize: '10px' }}>◆ {stop.name}（バス停参考位置）</small>
           ))}
@@ -285,7 +287,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
               background: '#e5f3eb', color: '#20583a', fontSize: '11px', lineHeight: 1.4,
             }}
           >
-            <strong>代表コースの終点付近です</strong>
+            <strong>山頂駐車場入口の付近です</strong>
             <div>周辺の探索を続けることもできます。</div>
             <button
               type="button"

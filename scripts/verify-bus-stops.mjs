@@ -12,10 +12,9 @@ const bundle = await build({
 const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const route = data.ROAD_CENTERLINE_POINTS
 const index = data.createRouteSegmentIndex(route)
-assert.equal(data.COURSE_BUS_STOPS.length, 1)
+assert.deepEqual(data.COURSE_BUS_STOPS.map(stop => stop.name), ['遊木の森入口', '日本平夢テラス入口', '日本平ロープウェイ'])
 for (const stop of data.COURSE_BUS_STOPS) {
   const projection = data.getNearestRouteProjection(stop.x, stop.z, route, index)
-  assert.equal(stop.name, '遊木の森入口')
   assert.ok(Math.abs(projection.nearestDistance - stop.lateralDistanceMeters) < 0.02)
   assert.ok(Math.abs(projection.nearestDistanceMeters - stop.distanceMeters) < 0.02)
   assert.ok(projection.nearestDistance < 30)

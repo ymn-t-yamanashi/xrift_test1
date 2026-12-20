@@ -67,6 +67,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
+import { createSummitParkingSurface } from './summitParkingSurface'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
@@ -2183,49 +2184,6 @@ const makeSummitHotelSignTexture = () => {
   return texture
 }
 
-const createSummitParkingMarkings = () => {
-  const vertices: number[] = []
-  const indices: number[] = []
-  const lineWidthMeters = 0.12
-  const lineHeight = 0.052
-  const halfDepth = SUMMIT_PARKING_PROTOTYPE.depthMeters / 2
-  const aisleHalfWidth = SUMMIT_PARKING_PROTOTYPE.aisleWidthMeters / 2
-  const rowOuterEdge = aisleHalfWidth + SUMMIT_PARKING_PROTOTYPE.stallDepthMeters
-  const rowStart = -halfDepth + SUMMIT_PARKING_PROTOTYPE.stallStartOffsetMeters
-  const rowEnd = rowStart + SUMMIT_PARKING_PROTOTYPE.stallCountPerSide * SUMMIT_PARKING_PROTOTYPE.stallWidthMeters
-
-  const addMarking = (centerX: number, centerZ: number, width: number, depth: number) => {
-    const baseVertex = vertices.length / 3
-    vertices.push(
-      centerX - width / 2, lineHeight, centerZ - depth / 2,
-      centerX + width / 2, lineHeight, centerZ - depth / 2,
-      centerX + width / 2, lineHeight, centerZ + depth / 2,
-      centerX - width / 2, lineHeight, centerZ + depth / 2,
-    )
-    indices.push(baseVertex, baseVertex + 2, baseVertex + 1, baseVertex, baseVertex + 3, baseVertex + 2)
-  }
-
-  for (const side of [-1, 1]) {
-    const rowCenter = side * (aisleHalfWidth + SUMMIT_PARKING_PROTOTYPE.stallDepthMeters / 2)
-    addMarking(side * aisleHalfWidth, (rowStart + rowEnd) / 2, lineWidthMeters, rowEnd - rowStart)
-    addMarking(side * rowOuterEdge, (rowStart + rowEnd) / 2, lineWidthMeters, rowEnd - rowStart)
-    for (let stallIndex = 0; stallIndex <= SUMMIT_PARKING_PROTOTYPE.stallCountPerSide; stallIndex += 1) {
-      addMarking(
-        rowCenter,
-        rowStart + stallIndex * SUMMIT_PARKING_PROTOTYPE.stallWidthMeters,
-        SUMMIT_PARKING_PROTOTYPE.stallDepthMeters,
-        lineWidthMeters,
-      )
-    }
-  }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
 const DigitalTower = ({ points }: { points: readonly RoadPoint[] }) => {
   const site = useMemo(() => {
     const index = createRouteSegmentIndex(points)
@@ -2257,36 +2215,34 @@ const DigitalTower = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 const SummitParking = ({ points }: { points: readonly RoadPoint[] }) => {
-  const layout = useMemo(() => getSummitParkingLayout(points), [points])
+  const parking = useMemo(() => createSummitParkingSurface(points), [points])
+  const { layout } = parking
   const asphaltTexture = useMemo(createRoadTexture, [])
-  const markingsGeometry = useMemo(createSummitParkingMarkings, [])
   const signTexture = useMemo(makeSummitHotelSignTexture, [])
   const surfaceMaterial = useMemo(() => new MeshStandardMaterial({ map: asphaltTexture, color: '#ffffff', roughness: 0.98 }), [asphaltTexture])
   useEffect(() => () => {
     asphaltTexture.dispose()
-    markingsGeometry.dispose()
+    parking.surface.dispose()
+    parking.markings.dispose()
     signTexture?.dispose()
     surfaceMaterial.dispose()
-  }, [asphaltTexture, markingsGeometry, signTexture, surfaceMaterial])
+  }, [asphaltTexture, parking, signTexture, surfaceMaterial])
 
   const signX = SUMMIT_PARKING_PROTOTYPE.widthMeters / 2 - 2.7
   const signZ = -SUMMIT_PARKING_PROTOTYPE.depthMeters / 2 + 4.2
 
   return (
     <group position={[layout.centerX, layout.centerY, layout.centerZ]} rotation={[0, layout.heading, 0]}>
-      <RigidBody type="fixed" colliders={false} position={[0, 0.02, 0]} friction={1} restitution={0}>
-        <CuboidCollider args={[layout.widthMeters / 2, 0.02, layout.depthMeters / 2]} />
+      <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
+        <mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />
       </RigidBody>
-      <mesh position={[0, 0.02, 0]} material={surfaceMaterial} receiveShadow castShadow>
-        <boxGeometry args={[layout.widthMeters, 0.04, layout.depthMeters]} />
-      </mesh>
-      <mesh geometry={markingsGeometry}>
+      <mesh geometry={parking.markings}>
         <meshBasicMaterial color="#eeeade" toneMapped={false} side={DoubleSide} />
       </mesh>
-      <group position={[signX, 0, signZ]}>
+      <group position={[signX, parking.heightAt(signX, signZ), signZ]}>
         {[-1, 1].map((side) => (
-          <mesh key={`summit-hotel-sign-post-${side}`} position={[side * 1.55, 1.15, 0]} castShadow>
-            <boxGeometry args={[0.12, 2.3, 0.12]} />
+          <mesh key={`summit-hotel-sign-post-${side}`} position={[side * 1.55, 1.025, 0]} castShadow>
+            <boxGeometry args={[0.12, 2.55, 0.12]} />
             <meshStandardMaterial color="#4e5652" roughness={0.86} />
           </mesh>
         ))}
