@@ -15,7 +15,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainCellTriangles, getTerrainPlacementGrid, getTerrainPlacementHeight, type TerrainGridPoint } from './terrainPlacement'
 import { getTerrainCutFraction, getTerrainRoadCutDistance } from './terrainCut'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
-import { getTerrainTint } from './terrainTint'
+import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
@@ -377,6 +377,10 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
   const drainageGeometry = createDrainageGeometry(vertices, channelIndices, channelUvs)
 
   const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal')
   const uvs: number[] = []
   const colors: number[] = []
   for (let index = 0; index < vertices.length; index += 3) {
@@ -384,13 +388,11 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     const tint = getTerrainTint(vertices[index], vertices[index + 2])
     const landUse = getLandUseTint(vertices[index], vertices[index + 2])
     const vegetation = getVegetationGroundTint(vertices[index], vertices[index + 2])
-    colors.push(tint[0] * landUse[0] * vegetation[0], tint[1] * landUse[1] * vegetation[1], tint[2] * landUse[2] * vegetation[2])
+    const slope = getTerrainSlopeTint(vertices[index], vertices[index + 2], normals.getY(index / 3))
+    colors.push(tint[0] * landUse[0] * vegetation[0] * slope[0], tint[1] * landUse[1] * vegetation[1] * slope[1], tint[2] * landUse[2] * vegetation[2] * slope[2])
   }
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
   return { terrain: geometry, drainage: drainageGeometry }
 }
 

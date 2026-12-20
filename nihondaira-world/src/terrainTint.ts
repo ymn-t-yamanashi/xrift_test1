@@ -28,3 +28,11 @@ export const getTerrainTint = (x: number, z: number): [number, number, number] =
     mix(0.80, 0.77, wet) * mix(0.92, 1.08, soil),
   ]
 }
+
+// 描画面の傾きに応じた土色の近似。地質や植生の実測値は含まない。
+export const getTerrainSlopeTint = (x: number, z: number, normalY: number): [number, number, number] => {
+  const slope = smooth(Math.max(0, Math.min(1, (0.82 - normalY) / 0.32)))
+  const patches = 0.55 + field(x + 91, z - 47, 14, 829) * 0.45
+  const exposure = slope * patches * 0.75
+  return [mix(1, 1.16, exposure), mix(1, 0.87, exposure), mix(1, 0.70, exposure)]
+}

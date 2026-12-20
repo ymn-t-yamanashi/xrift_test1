@@ -158,6 +158,9 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
           top: 'max(64px, calc(env(safe-area-inset-top) + 52px))',
           right: 'max(12px, env(safe-area-inset-right))',
           width: 'min(42vw, 176px)',
+          maxHeight: 'calc(100dvh - max(64px, calc(env(safe-area-inset-top) + 52px)) - max(12px, env(safe-area-inset-bottom)))',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
           boxSizing: 'border-box',
           padding: '10px',
           border: '1px solid rgba(26, 46, 68, 0.18)',
@@ -166,7 +169,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
           boxShadow: '0 4px 18px rgba(17, 31, 48, 0.2)',
           color: '#24364a',
           fontFamily: 'system-ui, sans-serif',
-          pointerEvents: 'none',
+          pointerEvents: 'auto',
         }}
       >
         <div
