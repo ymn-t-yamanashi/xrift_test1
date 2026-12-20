@@ -1,4 +1,4 @@
-import { InstancedMesh, LOD, Matrix4, Vector3, type BufferGeometry, type Material } from 'three'
+import { Color, Group, InstancedMesh, LOD, Matrix4, Vector3, type BufferGeometry, type Material } from 'three'
 import type { SpatialInstance } from './spatialInstances'
 
 export const CANOPY_CELL_SIZE_METERS = 160
@@ -20,20 +20,30 @@ export const createCanopyLodCell = (
   // 区画の端にある木も、カメラに近い間は近距離形状を保つ。
   let radius = 0
   const position = new Vector3()
+  let detailRadius = 0
   for (const { matrix } of entries) {
     position.setFromMatrixPosition(matrix)
     radius = Math.max(radius, position.distanceTo(center))
+    position.set(0, 2.6, 0).applyMatrix4(matrix)
+    detailRadius = Math.max(detailRadius, position.distanceTo(center))
   }
   const near = new InstancedMesh(nearGeometry, material, entries.length)
   const far = new InstancedMesh(farGeometry, farMaterial ?? material, entries.length)
   const detailed = detailedGeometry ? new InstancedMesh(detailedGeometry, detailedMaterial ?? material, entries.length) : undefined
-  const meshes = detailed ? [detailed, near, far] : [near, far]
+  const localNear = detailed ? new InstancedMesh(nearGeometry, material, entries.length) : undefined
+  const meshes = detailed && localNear ? [detailed, localNear, near, far] : [near, far]
   const relative = new Matrix4()
+  const localMatrices: Matrix4[] = []
+  const anchors: Vector3[] = []
   entries.forEach(({ matrix, color }, index) => {
     relative.copy(matrix)
     relative.elements[12] -= center.x
     relative.elements[13] -= center.y
     relative.elements[14] -= center.z
+    if (detailed) {
+      localMatrices.push(relative.clone())
+      anchors.push(new Vector3(0, 2.6, 0).applyMatrix4(relative))
+    }
     for (const mesh of meshes) {
       mesh.setMatrixAt(index, relative)
       if (color) mesh.setColorAt(index, color)
@@ -49,10 +59,47 @@ export const createCanopyLodCell = (
   far.visible = false
   const lod = new LOD()
   lod.position.copy(center)
-  if (detailed) {
+  if (detailed && localNear) {
+    const closeGroup = new Group()
+    closeGroup.add(detailed, localNear)
+    detailed.count = 0
+    detailed.visible = false
     near.visible = false
-    lod.addLevel(detailed, 0)
-    lod.addLevel(near, CANOPY_DETAIL_DISTANCE_METERS + radius, CANOPY_LOD_HYSTERESIS)
+    lod.addLevel(closeGroup, 0)
+    lod.addLevel(near, CANOPY_DETAIL_DISTANCE_METERS + detailRadius)
+    const detailedFlags = new Uint8Array(entries.length)
+    const cameraPosition = new Vector3()
+    const inverse = new Matrix4()
+    const white = new Color(0xffffff)
+    const updateLevels = lod.update.bind(lod)
+    lod.update = (camera) => {
+      updateLevels(camera)
+      if (lod.getCurrentLevel() !== 0) return
+      inverse.copy(lod.matrixWorld).invert()
+      cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
+      let changed = false
+      for (let i = 0; i < entries.length; i++) {
+        const threshold = CANOPY_DETAIL_DISTANCE_METERS / (detailedFlags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
+        const flag = Number(cameraPosition.distanceToSquared(anchors[i]) < threshold * threshold)
+        if (flag !== detailedFlags[i]) { detailedFlags[i] = flag; changed = true }
+      }
+      if (!changed) return
+      let detailCount = 0
+      let nearCount = 0
+      for (let i = 0; i < entries.length; i++) {
+        const mesh = detailedFlags[i] ? detailed : localNear
+        const index = detailedFlags[i] ? detailCount++ : nearCount++
+        mesh.setMatrixAt(index, localMatrices[i])
+        if (mesh.instanceColor) mesh.setColorAt(index, entries[i].color ?? white)
+      }
+      detailed.count = detailCount
+      localNear.count = nearCount
+      for (const mesh of [detailed, localNear]) {
+        mesh.visible = mesh.count > 0
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
+    }
   } else {
     lod.addLevel(near, 0)
   }
@@ -62,5 +109,7 @@ export const createCanopyLodCell = (
 
 // 形状と材質は複数区画で共有するため、区画固有のインスタンスだけを破棄する。
 export const disposeCanopyLodCell = (lod: LOD) => {
-  for (const { object } of lod.levels) (object as InstancedMesh).dispose()
+  for (const { object } of lod.levels) object.traverse((child) => {
+    if (child instanceof InstancedMesh) child.dispose()
+  })
 }

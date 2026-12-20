@@ -39,9 +39,11 @@ const detailMaterial = new d.MeshStandardMaterial({ alphaTest: 0.42, side: 2 })
 const lod = d.createCanopyLodCell(entries, near, far, material, detailed, detailMaterial)
 lod.updateMatrixWorld(true)
 assert.equal(lod.levels.length, 3)
-assert.equal(lod.levels[0].object.material, detailMaterial)
+const [detailMesh, localNear] = lod.levels[0].object.children
+assert.equal(detailMesh.material, detailMaterial)
+assert.equal(localNear.material, material)
 assert.equal(lod.levels[1].object.material, material)
-for (const { object } of lod.levels) {
+for (const { object } of lod.levels.slice(1)) {
   assert.equal(object.count, entries.length)
   entries.forEach(({ matrix, color }, i) => {
     const actual = new d.Matrix4()
@@ -61,6 +63,26 @@ const select = (distance) => {
   return lod.getCurrentLevel()
 }
 assert.equal(select(0), 0)
+camera.position.set(0, 12.6, 20)
+camera.updateMatrixWorld(true)
+lod.update(camera)
+assert.equal(detailMesh.count, 2)
+assert.equal(localNear.count, 1)
+const seen = new Set()
+for (const mesh of [detailMesh, localNear]) {
+  for (let i = 0; i < mesh.count; i++) {
+    const actual = new d.Matrix4()
+    mesh.getMatrixAt(i, actual)
+    actual.premultiply(lod.matrixWorld)
+    const index = entries.findIndex(({ matrix }) => actual.elements.every((v, n) => Math.abs(v - matrix.elements[n]) < 1e-5))
+    assert.ok(index >= 0 && !seen.has(index))
+    seen.add(index)
+    const color = new d.Color()
+    mesh.getColorAt(i, color)
+    assert.ok(Math.abs(color.r - entries[index].color.r) < 1e-6)
+  }
+}
+assert.equal(seen.size, entries.length)
 assert.equal(select(lod.levels[1].distance + 1), 1)
 assert.equal(select(lod.levels[2].distance + 1), 2)
 assert.equal(select(0), 0)
