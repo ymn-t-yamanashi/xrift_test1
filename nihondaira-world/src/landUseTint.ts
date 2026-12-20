@@ -1,6 +1,6 @@
 import { LAND_USE_COL_START, LAND_USE_ROWS, LAND_USE_ROW_START } from './landUseData'
 
-// 100m土地利用区分を色の弱い傾向にだけ使う。標高や個々の植生は推定しない。
+// 100m土地利用区分を地表色と追加樹木の密度に使う。標高や個々の植生は推定しない。
 const ORIGIN_LAT = 34.9812895
 const ORIGIN_LON = 138.4385976
 const LONGITUDE_SCALE = 111320 * Math.cos(ORIGIN_LAT * Math.PI / 180)
@@ -37,4 +37,21 @@ export const getLandUseTint = (x: number, z: number): [number, number, number] =
     (a[channel] * (1 - u) + b[channel] * u) * (1 - v)
     + (d[channel] * (1 - u) + e[channel] * u) * v
   return [blend(0), blend(1), blend(2)]
+}
+
+// 追加の林内樹木を置く際の目安。農地などの中心には低い重みを与える。
+// 区分外では従来の配置を維持し、100m区画の境界付近は滑らかにつなぐ。
+export const getWoodlandLandUseWeight = (x: number, z: number): number => {
+  const row = (ORIGIN_LAT - z / 111320) * 1200 - 0.5
+  const col = (ORIGIN_LON + x / LONGITUDE_SCALE - 100) * 800 - 0.5
+  const r = Math.floor(row), c = Math.floor(col)
+  const u = smooth(col - c), v = smooth(row - r)
+  const weight = (cellRow: number, cellCol: number) => {
+    const code = LAND_USE_ROWS[cellRow - LAND_USE_ROW_START]?.[cellCol - LAND_USE_COL_START]
+    if (code === 'A' || code === 'P' || code === 'B' || code === 'G' || code === 'H') return 0.1
+    if (code === 'W' || code === 'O' || code === 'S' || code === 'R' || code === 'T') return 0.5
+    return 1
+  }
+  return (weight(r, c) * (1 - u) + weight(r, c + 1) * u) * (1 - v)
+    + (weight(r + 1, c) * (1 - u) + weight(r + 1, c + 1) * u) * v
 }

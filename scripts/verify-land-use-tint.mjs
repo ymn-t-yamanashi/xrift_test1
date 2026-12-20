@@ -8,7 +8,7 @@ const bundle = await build({
   },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { getLandUseTint, LAND_USE_ROWS: rows, LAND_USE_ROW_START: row0, LAND_USE_COL_START: col0 } =
+const { getLandUseTint, getWoodlandLandUseWeight, LAND_USE_ROWS: rows, LAND_USE_ROW_START: row0, LAND_USE_COL_START: col0 } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 
 const originLat = 34.9812895, originLon = 138.4385976
@@ -26,7 +26,13 @@ for (let r = 0; r < rows.length; r += 1) {
     counts[code] = (counts[code] ?? 0) + 1
     const tint = getLandUseTint(...position(row0 + r + 0.5, col0 + c + 0.5))
     assert.ok(tint.every((v) => Number.isFinite(v) && v >= 0.89 - 1e-8 && v <= 1.06 + 1e-8))
-    if (code === 'F') assert.ok(close(tint, [0.91, 1.04, 0.95]))
+    const weight = getWoodlandLandUseWeight(...position(row0 + r + 0.5, col0 + c + 0.5))
+    assert.ok(weight >= 0.1 - 1e-8 && weight <= 1 + 1e-8)
+    if (code === 'F') {
+      assert.ok(close(tint, [0.91, 1.04, 0.95]))
+      assert.ok(Math.abs(weight - 1) < 1e-8)
+    }
+    if (code === 'A' || code === 'P' || code === 'B') assert.ok(Math.abs(weight - 0.1) < 1e-8)
     if (code === 'A') assert.ok(close(tint, [1.06, 1.02, 0.89]))
   }
 }
