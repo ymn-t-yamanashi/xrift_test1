@@ -1,5 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
-import { getRoadSurfaceWidthAtDistance, ORANGE_CENTER_LINE_WIDTH_METERS } from './constants'
+import { getRoadSurfaceWidthAtDistance, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getRouteMiterNormal } from './roadGeometry'
 import { hasOrangeCenterLineAt } from './roadMeshSampling'
@@ -8,8 +8,7 @@ import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { appendSummitRoadSurface } from './summitRoadSurface'
 import type { RoadPoint } from './route'
 
-export const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
-export { ORANGE_CENTER_LINE_WIDTH_METERS } from './constants'
+export { ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 
 const appendRoadQuadIndices = (indices: number[], leftCurrent: number, leftNext: number, rightCurrent: number, rightNext: number) => {
   indices.push(leftCurrent, leftNext, rightCurrent, rightCurrent, leftNext, rightNext)

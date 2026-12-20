@@ -1,18 +1,25 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
-import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
-import { getRouteNormal } from './roadGeometry'
+import { getRoadSurfaceWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS, WORLD_CONFIG } from './constants'
+import { getRouteNormal, getRouteMiterNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { OBSERVED_DRAINAGE_CHANNEL } from './roadFixtures'
 import { getEstimatedHillsideRise, hasHillsideBankAt } from './terrainHillside'
 import type { RoadPoint } from './route'
 
 export const DRAINAGE_END_TAPER_METERS = 1
+const SHOULDER_MAX_SPAN_METERS = 1
+const SHOULDER_MAX_AXIS_ERROR_METERS = 0.001
 
-// 路肩斜面と同じ高さから開渠の底を掘り下げ、両端は斜面へ接続する。
-export const getDrainageProfile = (distance: number, innerHeight: number, outerHeight: number) => {
+// 舗装端の直下に路肩を接続し、外側の地形へつなぐ。
+const SHOULDER_EDGE_DROP_METERS = 0.005
+const getShoulderEdgeHeight = (point: RoadPoint, side: number) => {
+  const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
+  return point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(edge * side, point.distanceMeters) - SHOULDER_EDGE_DROP_METERS
+}
+
+export const getDrainageProfile = (distance: number, edgeHeight: number, outerHeight: number) => {
   const channel = OBSERVED_DRAINAGE_CHANNEL
   const edge = getRoadSurfaceWidthAtDistance(distance) / 2
-  const innerOffset = edge - 0.15
   const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
   const channelInner = edge + 0.02
   const channelOuter = channelInner + channel.widthMeters
@@ -20,8 +27,8 @@ export const getDrainageProfile = (distance: number, innerHeight: number, outerH
     (distance - channel.fromDistanceMeters) / DRAINAGE_END_TAPER_METERS,
     (channel.toDistanceMeters - distance) / DRAINAGE_END_TAPER_METERS,
   ))
-  const surfaceHeight = (offset: number) => innerHeight
-    + (outerHeight - innerHeight) * (offset - innerOffset) / (outerOffset - innerOffset)
+  const surfaceHeight = (offset: number) => edgeHeight
+    + (outerHeight - edgeHeight) * (offset - edge) / (outerOffset - edge)
   const bevel = Math.min(0.04, channel.widthMeters / 4)
   return [
     { offset: channelInner, height: surfaceHeight(channelInner) },
@@ -36,13 +43,15 @@ export const getShoulderSurfaceHeight = (point: RoadPoint, side: number, offset:
   const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
   const innerOffset = edge - 0.15, outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
   const innerHeight = point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters)
-  const base = (at: number, outerBase: number) => innerHeight
-    + (outerBase - innerHeight) * (at - innerOffset) / (outerOffset - innerOffset)
+  const edgeHeight = getShoulderEdgeHeight(point, side)
+  if (offset <= edge) return innerHeight + (edgeHeight - innerHeight) * (offset - innerOffset) / (edge - innerOffset)
+  const base = (at: number, outerBase: number) => edgeHeight
+    + (outerBase - edgeHeight) * (at - edge) / (outerOffset - edge)
   if (!hasHillsideBankAt(point.distanceMeters, side)) return base(offset, outerHeight)
   const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)
   const outerBase = outerHeight - outerRise
   const profile = [
-    [innerOffset, innerHeight],
+    [edge, edgeHeight],
     ...[edge + 0.6, edge + 1.4].map((at) => [
       at, base(at, outerBase) + getEstimatedHillsideRise(point.distanceMeters, at * side, edge),
     ]),
@@ -65,31 +74,66 @@ export const appendTerrainShoulder = (
   channelUvs: Map<number, [number, number]>,
 ) => {
   const firstIndex = vertices.length / 3
-  const outerHeights: number[] = []
+  // 各断面の内端・舗装端・地形端を先に求め、誤差内で描画断面を間引く。
+  const rows = new Float64Array(points.length * 9)
   points.forEach((point, index) => {
     const normal = getRouteNormal(points, index)
+    const edgeNormal = getRouteMiterNormal(points, index)
     const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const innerOffset = edge - 0.15
     const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
     const outerX = point.x + normal.x * outerOffset * side
     const outerZ = point.z + normal.z * outerOffset * side
     const outerHeight = getOuterHeight(outerX, outerZ) + 0.01
-    outerHeights.push(outerHeight)
-    vertices.push(
-      point.x + normal.x * innerOffset * side, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), point.z + normal.z * innerOffset * side,
+    rows.set([
+      point.x + edgeNormal.x * innerOffset * side, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), point.z + edgeNormal.z * innerOffset * side,
+      point.x + edgeNormal.x * edge * side, getShoulderEdgeHeight(point, side), point.z + edgeNormal.z * edge * side,
       outerX, outerHeight, outerZ,
-    )
+    ], index * 9)
   })
+  const samples = [0]
+  const appendSamples = (start: number, end: number) => {
+    if (end <= start) return
+    const span = points[end].distanceMeters - points[start].distanceMeters
+    let worst = SHOULDER_MAX_AXIS_ERROR_METERS, split = -1
+    for (let i = start + 1; i < end; i++) {
+      const t = (points[i].distanceMeters - points[start].distanceMeters) / span
+      for (let axis = 0; axis < 9; axis++) {
+        const error = Math.abs(rows[i * 9 + axis] - (rows[start * 9 + axis] * (1 - t) + rows[end * 9 + axis] * t))
+        if (error > worst) { worst = error; split = i }
+      }
+    }
+    if (split >= 0) { appendSamples(start, split); appendSamples(split, end) }
+    else samples.push(end)
+  }
+  const hasDetail = (i: number) => {
+    const distance = points[i].distanceMeters, channel = OBSERVED_DRAINAGE_CHANNEL
+    return hasHillsideBankAt(distance, side)
+      || (side === channel.side && distance >= channel.fromDistanceMeters && distance <= channel.toDistanceMeters)
+  }
+  let start = 0
+  for (let i = 1; i < points.length; i++) {
+    if (hasDetail(i) || hasDetail(i - 1)) {
+      if (start < i - 1) appendSamples(start, i - 1)
+      start = i - 1
+      appendSamples(start, i); start = i
+    } else if (points[i].distanceMeters - points[start].distanceMeters > SHOULDER_MAX_SPAN_METERS) {
+      if (i - 1 === start) { appendSamples(start, i); start = i }
+      else { appendSamples(start, i - 1); start = i - 1 }
+    }
+  }
+  if (start < points.length - 1) appendSamples(start, points.length - 1)
+  for (const index of samples) vertices.push(...rows.subarray(index * 9, index * 9 + 9))
+  const outerHeightAt = (index: number) => rows[index * 9 + 7]
 
   const channelRows = new Map<number, number>()
   const getChannelRow = (index: number) => {
     const cached = channelRows.get(index)
     if (cached !== undefined) return cached
     const point = points[index]
-    const normal = getRouteNormal(points, index)
+    const normal = getRouteMiterNormal(points, index)
     const row = vertices.length / 3
-    const innerOffset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 - 0.15
-    const profile = getDrainageProfile(point.distanceMeters, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), outerHeights[index])
+    const profile = getDrainageProfile(point.distanceMeters, getShoulderEdgeHeight(point, side), outerHeightAt(index))
     profile.forEach((entry, profileIndex) => {
       vertices.push(point.x + normal.x * entry.offset * side, entry.height, point.z + normal.z * entry.offset * side)
       channelUvs.set(row + profileIndex, [
@@ -106,16 +150,15 @@ export const appendTerrainShoulder = (
     const cached = bankRows.get(index)
     if (cached !== undefined) return cached
     const point = points[index]
-    const normal = getRouteNormal(points, index)
+    const normal = getRouteMiterNormal(points, index)
     const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
-    const innerOffset = edge - 0.15
     const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)
-    const innerHeight = point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters)
-    const outerBase = outerHeights[index] - outerRise
+    const edgeHeight = getShoulderEdgeHeight(point, side)
+    const outerBase = outerHeightAt(index) - outerRise
     const row = vertices.length / 3
     for (const offset of [edge + 0.6, edge + 1.4]) {
-      const base = innerHeight + (outerBase - innerHeight) * (offset - innerOffset) / (outerOffset - innerOffset)
+      const base = edgeHeight + (outerBase - edgeHeight) * (offset - edge) / (outerOffset - edge)
       const rise = getEstimatedHillsideRise(point.distanceMeters, offset * side, edge)
       vertices.push(point.x + normal.x * offset * side, base + rise, point.z + normal.z * offset * side)
     }
@@ -128,33 +171,35 @@ export const appendTerrainShoulder = (
     else target.push(inner, nextInner, outer, outer, nextInner, nextOuter)
   }
 
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const inner = firstIndex + index * 2
-    const outer = inner + 1
-    const nextInner = inner + 2
-    const nextOuter = inner + 3
-    const midpoint = (points[index].distanceMeters + points[index + 1].distanceMeters) / 2
+  for (let sample = 0; sample < samples.length - 1; sample += 1) {
+    const index = samples[sample], nextIndex = samples[sample + 1]
+    const inner = firstIndex + sample * 3
+    const edge = inner + 1, outer = inner + 2
+    const nextInner = inner + 3, nextEdge = inner + 4, nextOuter = inner + 5
+    appendStrip(terrainIndices, inner, edge, nextInner, nextEdge)
+    const midpoint = (points[index].distanceMeters + points[nextIndex].distanceMeters) / 2
     if (hasHillsideBankAt(midpoint, side)) {
       const row = getBankRow(index)
-      const nextRow = getBankRow(index + 1)
-      appendStrip(terrainIndices, inner, row, nextInner, nextRow)
+      const nextRow = getBankRow(nextIndex)
+      appendStrip(terrainIndices, edge, row, nextEdge, nextRow)
       appendStrip(terrainIndices, row, row + 1, nextRow, nextRow + 1)
       appendStrip(terrainIndices, row + 1, outer, nextRow + 1, nextOuter)
       continue
     }
     const channel = OBSERVED_DRAINAGE_CHANNEL
     if (side !== channel.side || midpoint < channel.fromDistanceMeters || midpoint >= channel.toDistanceMeters) {
-      appendStrip(terrainIndices, inner, outer, nextInner, nextOuter)
+      appendStrip(terrainIndices, edge, outer, nextEdge, nextOuter)
       continue
     }
     const row = getChannelRow(index)
-    const nextRow = getChannelRow(index + 1)
-    appendStrip(terrainIndices, inner, row, nextInner, nextRow)
+    const nextRow = getChannelRow(nextIndex)
+    appendStrip(terrainIndices, edge, row, nextEdge, nextRow)
     for (let edge = 0; edge < 3; edge += 1) {
       appendStrip(channelIndices, row + edge, row + edge + 1, nextRow + edge, nextRow + edge + 1)
     }
     appendStrip(terrainIndices, row + 3, outer, nextRow + 3, nextOuter)
   }
+  return samples
 }
 
 // 側溝だけを小さなUV付きメッシュへ詰め直し、地形と同じ位置のまま描画する。

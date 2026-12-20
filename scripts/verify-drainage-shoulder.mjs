@@ -22,14 +22,14 @@ const close = (a, b) => Math.abs(a - b) < 1e-8
 for (const station of [channel.fromDistanceMeters, channel.toDistanceMeters]) {
   const row = data.getDrainageProfile(station, 10, 9.9)
   for (let index = 1; index < row.length; index++) {
-    const slope = (9.9 - 10) / (3 + 0.15)
+    const slope = (9.9 - 10) / 3
     assert.ok(close(row[index].height - row[0].height, slope * (row[index].offset - row[0].offset)), '端部が斜面につながっていません')
   }
 }
 const profile = data.getDrainageProfile(3200, 10, 9.9)
 assert.ok(close(profile[3].offset - profile[0].offset, channel.widthMeters))
 for (const index of [1, 2]) {
-  const originalHeight = 10 + (9.9 - 10) * (profile[index].offset - (data.getRoadSurfaceWidthAtDistance(3200) / 2 - 0.15)) / 3.15
+  const originalHeight = 10 + (9.9 - 10) * (profile[index].offset - data.getRoadSurfaceWidthAtDistance(3200) / 2) / 3
   assert.ok(close(originalHeight - profile[index].height, channel.depthMeters), '側溝底が斜面より低くありません')
 }
 const points = data.ROAD_RENDER_POINTS.filter((p) => p.distanceMeters >= channel.fromDistanceMeters - 2 && p.distanceMeters <= channel.toDistanceMeters + 2)

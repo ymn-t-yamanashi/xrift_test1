@@ -269,7 +269,7 @@ if (!fs.readFileSync("src/constants.ts", "utf8").includes("const ORANGE_CENTER_L
   || worldSource.includes("orange-highlight")) {
   throw new Error("オレンジ中央線が道路面と同一ジオメトリに統合されていません");
 }
-const roadSurfaceYOffset = Number(worldSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
+const roadSurfaceYOffset = Number(constantsSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
 const paintThickness = Number(worldSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
 if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset, point.distanceMeters)")
   || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
@@ -341,6 +341,7 @@ node "${repo_root}/scripts/verify-terrain-refinement.mjs"
 node "${repo_root}/scripts/verify-shizuoka-roadside.mjs"
 node "${repo_root}/scripts/verify-terrain-clearance.mjs"
 node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
+node "${repo_root}/scripts/verify-road-shoulder-join.mjs"
 python3 "${repo_root}/scripts/compare-mlit-road.py"
 python3 "${repo_root}/scripts/fit-shizuoka-road-profile.py"
 node "${repo_root}/scripts/verify-estimated-elevation.mjs"
