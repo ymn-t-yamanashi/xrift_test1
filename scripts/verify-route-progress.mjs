@@ -15,7 +15,9 @@ const entry = `
   export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from './route.ts'
   export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRouteNormal } from './roadGeometry.ts'
-  export { getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } from './constants.ts'
+  export { getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS, WORLD_CONFIG } from './constants.ts'
+  export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex.ts'
+  export { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities.ts'
 `
 
 const bundle = await build({
@@ -27,7 +29,7 @@ const bundle = await build({
 })
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
-const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRouteNormal, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
+const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -38,6 +40,45 @@ assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, 1, 0, 0), 0, 'ゼ�
 assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, 0.02, 0, 0.1), 0, '静止時の位置揺れ')
 assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, 100, 0, 0.1), 0, 'テレポート速度の抑制')
 assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, Number.NaN, 0, 0.1), 0, '不正な位置値の速度')
+
+const forestCandidateStations = ROAD_RENDER_POINTS.filter(({ distanceMeters }) => distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0).length
+assert.equal(WORLD_CONFIG.forestSpacingMeters, 8, '樹木配置候補間隔')
+assert.equal(forestCandidateStations, 874, '全線の植生配置候補地点')
+assert.equal(forestCandidateStations * 2 * 3, 5244, '全線の低密度下草候補数')
+assert.ok(worldSource.includes('for (const clusterIndex of [0, 1, 2])') && !worldSource.includes('GROUND_COVER_PROTOTYPE'), '下草が全線配置の手続き生成ではありません')
+
+const groundCoverRouteIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+const groundCoverVariation = (distanceMeters, side, row, salt) => {
+  const value = Math.sin(distanceMeters * 0.127 + side * 78.233 + row * 37.719 + salt * 17.11) * 43758.5453
+  return value - Math.floor(value)
+}
+const groundCoverParkingLayout = getSummitParkingLayout(ROAD_RENDER_POINTS)
+let groundCoverPlacementCount = 0
+let minimumGroundCoverRoadClearanceMeters = Number.POSITIVE_INFINITY
+ROAD_RENDER_POINTS.forEach((point, sourceIndex) => {
+  if (point.distanceMeters % WORLD_CONFIG.forestSpacingMeters !== 0) return
+  const previous = ROAD_RENDER_POINTS[Math.max(0, sourceIndex - 1)]
+  const next = ROAD_RENDER_POINTS[Math.min(ROAD_RENDER_POINTS.length - 1, sourceIndex + 1)]
+  const tangentLength = Math.hypot(next.x - previous.x, next.z - previous.z) || 1
+  const tangent = { x: (next.x - previous.x) / tangentLength, z: (next.z - previous.z) / tangentLength }
+  const normal = getRouteNormal(ROAD_RENDER_POINTS, sourceIndex)
+  for (const side of [-1, 1]) {
+    for (const clusterIndex of [0, 1, 2]) {
+      const longitudinal = (clusterIndex - 1) * 2 + (groundCoverVariation(point.distanceMeters, side, clusterIndex, 12) - 0.5) * 1.2
+      const lateral = 5.25 + clusterIndex * 0.55 + groundCoverVariation(point.distanceMeters, side, clusterIndex, 13) * 0.45
+      const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
+      const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
+      const nearest = getNearestRouteProjection(x, z, ROAD_RENDER_POINTS, groundCoverRouteIndex)
+      const roadHalfWidth = getRoadSurfaceWidthAtDistance(nearest.nearestDistanceMeters) / 2
+      const clearance = nearest.nearestDistance - roadHalfWidth
+      if (nearest.nearestDistance <= roadHalfWidth + 0.15 || isInsideSummitParkingFootprint(x, z, groundCoverParkingLayout, 1.5)) continue
+      groundCoverPlacementCount += 1
+      minimumGroundCoverRoadClearanceMeters = Math.min(minimumGroundCoverRoadClearanceMeters, clearance)
+    }
+  }
+})
+assert.ok(groundCoverPlacementCount > 4000, `道路・駐車場の除外で下草候補が不足しています: ${groundCoverPlacementCount}株`)
+assert.ok(minimumGroundCoverRoadClearanceMeters > 0.15, `下草が道路表面に重なります: 最小余裕${minimumGroundCoverRoadClearanceMeters.toFixed(2)}m`)
 
 assert.ok(ROAD_CENTERLINE_POINTS.length > 1000, '道路中心線にOSMの道路形状が追加されていません')
 const renderSteps = ROAD_RENDER_POINTS.slice(1).map((point, index) => point.distanceMeters - ROAD_RENDER_POINTS[index].distanceMeters)
@@ -420,4 +461,4 @@ assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニ�
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
 assert.ok(minimapSource.includes('getHorizontalMovementSpeedMetersPerSecond') && minimapSource.includes('movementSpeedRef') && minimapSource.includes('m/s'), 'ミニマップ下の移動速度表示がありません')
 
-console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 未確認通称プローブ${nicknameProbeDistances.length}点 / 画面固定 / 前面表示`)
+console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / 樹木候補${forestCandidateStations}地点・8m間隔 / 下草候補${forestCandidateStations * 2 * 3}株・配置${groundCoverPlacementCount}株・最小道路余裕${minimumGroundCoverRoadClearanceMeters.toFixed(2)}m / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 未確認通称プローブ${nicknameProbeDistances.length}点 / 画面固定 / 前面表示`)

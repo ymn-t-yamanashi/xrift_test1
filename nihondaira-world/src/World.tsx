@@ -2761,10 +2761,6 @@ const createGroundCoverGeometry = () => {
   return geometry
 }
 
-// 1.2km地点のStreet Viewを基準にした、比較用の40m限定プロトタイプ。
-const GROUND_COVER_PROTOTYPE_FROM_METERS = 1180
-const GROUND_COVER_PROTOTYPE_TO_METERS = 1220
-
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
@@ -2812,24 +2808,24 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           }
         }
 
-        if (point.distanceMeters >= GROUND_COVER_PROTOTYPE_FROM_METERS && point.distanceMeters <= GROUND_COVER_PROTOTYPE_TO_METERS) {
-          for (const clusterIndex of [0, 1, 2]) {
-            const longitudinal = (clusterIndex - 1) * 2 + (variation(point.distanceMeters, side, clusterIndex, 12) - 0.5) * 1.2
-            const lateral = 5.25 + clusterIndex * 0.55 + variation(point.distanceMeters, side, clusterIndex, 13) * 0.45
-            const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
-            const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
-            const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
-            if (!isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)) {
-              groundCover.push({
-                position: [x, ground.height + 0.015, z],
-                scale: [
-                  0.85 + variation(point.distanceMeters, side, clusterIndex, 14) * 0.35,
-                  0.8 + variation(point.distanceMeters, side, clusterIndex, 15) * 0.35,
-                  0.85 + variation(point.distanceMeters, side, clusterIndex, 16) * 0.35,
-                ],
-                yaw: variation(point.distanceMeters, side, clusterIndex, 17) * Math.PI * 2,
-              })
-            }
+        // Approximate low grass along the full route, outside the road edge and inside the forest belt.
+        for (const clusterIndex of [0, 1, 2]) {
+          const longitudinal = (clusterIndex - 1) * 2 + (variation(point.distanceMeters, side, clusterIndex, 12) - 0.5) * 1.2
+          const lateral = 5.25 + clusterIndex * 0.55 + variation(point.distanceMeters, side, clusterIndex, 13) * 0.45
+          const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
+          const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
+          const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
+          const roadEdgeClearanceMeters = getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + 0.15
+          if (ground.distanceToRoad > roadEdgeClearanceMeters && !isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)) {
+            groundCover.push({
+              position: [x, ground.height + 0.015, z],
+              scale: [
+                0.85 + variation(point.distanceMeters, side, clusterIndex, 14) * 0.35,
+                0.8 + variation(point.distanceMeters, side, clusterIndex, 15) * 0.35,
+                0.85 + variation(point.distanceMeters, side, clusterIndex, 16) * 0.35,
+              ],
+              yaw: variation(point.distanceMeters, side, clusterIndex, 17) * Math.PI * 2,
+            })
           }
         }
 

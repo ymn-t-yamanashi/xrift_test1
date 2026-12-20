@@ -178,7 +178,7 @@ const vegetationChecks = [
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, colors[index])") && worldSource.includes("canopyColor")],
   ["merged leaf clusters", worldSource.includes("mergeGeometries(lobes)") && !worldSource.includes("new ConeGeometry(radius, height, 12, 1)")],
   ["tree and shrub instances", worldSource.includes("<instancedMesh ref={trunkRef}") && worldSource.includes("<instancedMesh ref={coniferCanopyRef}") && worldSource.includes("<instancedMesh ref={broadleafCanopyRef}") && worldSource.includes("<instancedMesh ref={shrubRef}")],
-  ["vegetation spacing", forestSpacing === 10 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
+  ["vegetation spacing", forestSpacing === 8 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
   ["tree species variation", worldSource.includes("species: variation(")],
   ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
 ];
@@ -186,13 +186,15 @@ const failedVegetationChecks = vegetationChecks.filter(([, passed]) => !passed).
 if (failedVegetationChecks.length > 0) {
   throw new Error(`実景レビューの植生・視線誘導標チェックに失敗しました: ${failedVegetationChecks.join(", ")}`);
 }
-const groundCoverFrom = Number(worldSource.match(/const GROUND_COVER_PROTOTYPE_FROM_METERS = ([\d.]+)/)?.[1]);
-const groundCoverTo = Number(worldSource.match(/const GROUND_COVER_PROTOTYPE_TO_METERS = ([\d.]+)/)?.[1]);
-const groundCoverStations = centerline.filter(({ distance }) => distance >= groundCoverFrom && distance <= groundCoverTo && distance % forestSpacing === 0).length;
-if (groundCoverFrom !== 1180 || groundCoverTo !== 1220 || groundCoverStations !== 5 || groundCoverStations * 2 * 3 !== 30
-  || !worldSource.includes("point.distanceMeters >= GROUND_COVER_PROTOTYPE_FROM_METERS && point.distanceMeters <= GROUND_COVER_PROTOTYPE_TO_METERS")
+const groundCoverStations = Math.floor(routeLength / forestSpacing) + 1;
+const groundCoverCandidates = groundCoverStations * 2 * 3;
+if (groundCoverStations < 800 || groundCoverCandidates !== 5244
+  || worldSource.includes("GROUND_COVER_PROTOTYPE")
+  || !worldSource.includes("for (const clusterIndex of [0, 1, 2])")
+  || !worldSource.includes("ground.distanceToRoad > roadEdgeClearanceMeters")
+  || !worldSource.includes("isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)")
   || !worldSource.includes("<instancedMesh ref={groundCoverRef} args={[groundCoverGeometry, groundCoverMaterial, forestPlacements.groundCover.length]} />")) {
-  throw new Error(`草地プロトタイプの区間または配置数が想定外です: ${groundCoverFrom}–${groundCoverTo}m, ${groundCoverStations * 2 * 3}株`);
+  throw new Error(`全線草地候補の間隔または配置数が想定外です: ${groundCoverStations}地点・${groundCoverCandidates}株`);
 }
 const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
 const outerGuardrailEdge = (7 + shoulderWidthPerSide * 2) / 2 + 0.35 + 0.0023;
@@ -313,7 +315,7 @@ const unconfirmedNickname = "nickname: " + String.fromCharCode(39) + "通称未�
 if (!routeProgressSource.includes(unconfirmedNickname)) {
   throw new Error("未確認区間の通称表示が明示されていません");
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / 路肩は暫定左右各${shoulderWidthPerSide}m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m間隔・低木${shrubSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / 路肩は暫定左右各${shoulderWidthPerSide}m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m・低木${shrubSpacing}m間隔 / 下草候補${groundCoverCandidates}株（駐車場内は除外） / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
