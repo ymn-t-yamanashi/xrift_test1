@@ -559,3 +559,13 @@ export const getGuardrailPostDistances = (routeLengthMeters: number) => {
   }
   return distances
 }
+
+// 4.6km付近のStreet Viewに見える矢印板と丸い反射板。位置・寸法は目視推定。
+export const OBSERVED_RAIL_DELINEATORS = {
+  side: -1,
+  boardDistanceMeters: 4602,
+  reflectorDistancesMeters: [4588, 4596, 4604, 4612],
+  boardOffsetFromRoadEdgeMeters: 0.85,
+  reflectorHeightMeters: 0.89,
+  reflectorRadiusMeters: 0.065,
+} as const

@@ -20,6 +20,7 @@ import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createTreeW
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
+import { OBSERVED_RAIL_DELINEATORS } from './roadFixtures'
 import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture } from './museumSignTexture'
@@ -529,6 +530,76 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
           />
         ))}
       </RigidBody>
+    </group>
+  )
+}
+
+const createDelineatorDisc = () => new CylinderGeometry(
+  OBSERVED_RAIL_DELINEATORS.reflectorRadiusMeters,
+  OBSERVED_RAIL_DELINEATORS.reflectorRadiusMeters,
+  0.025,
+  16,
+).rotateX(Math.PI / 2)
+
+const ObservedRailDelineators = ({ points }: { points: readonly RoadPoint[] }) => {
+  const fixture = OBSERVED_RAIL_DELINEATORS
+  const placement = useMemo(() => {
+    const posts = fixture.reflectorDistancesMeters.map((distanceMeters) => {
+      const frame = getRouteFrame(points, distanceMeters)
+      const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+      const x = frame.point.x + frame.normal.x * offset * fixture.side
+      const z = frame.point.z + frame.normal.z * offset * fixture.side
+      return { x, z, y: frame.point.y, yaw: frame.heading }
+    })
+    const frame = getRouteFrame(points, fixture.boardDistanceMeters)
+    const offset = getRoadSurfaceWidthAtDistance(fixture.boardDistanceMeters) / 2 + fixture.boardOffsetFromRoadEdgeMeters
+    const board = {
+      position: [
+        frame.point.x + frame.normal.x * offset * fixture.side,
+        frame.point.y,
+        frame.point.z + frame.normal.z * offset * fixture.side,
+      ] as [number, number, number],
+      yaw: frame.heading,
+    }
+    return { posts, board }
+  }, [points, fixture])
+  const stems = useMemo(() => placement.posts.map(({ x, y, z, yaw }) => ({
+    position: [x, y + 0.78, z] as [number, number, number], yaw,
+  })), [placement])
+  const discs = useMemo(() => placement.posts.flatMap(({ x, y, z, yaw }) => [-1, 1].map((face) => ({
+    position: [
+      x + Math.sin(yaw) * face * 0.025,
+      y + fixture.reflectorHeightMeters,
+      z + Math.cos(yaw) * face * 0.025,
+    ] as [number, number, number],
+    yaw,
+    color: new Color(face < 0 ? '#ef821e' : '#e9e8d8'),
+  }))), [placement, fixture])
+
+  return (
+    <group>
+      <InstancedBoxes instances={stems} dimensions={[0.035, 0.20, 0.035]} color="#777e79" metalness={0.45} />
+      <InstancedBoxes instances={discs} dimensions={[1, 1, 1]} color="#ffffff" roughness={0.45} createGeometry={createDelineatorDisc} />
+      <group position={placement.board.position} rotation={[0, placement.board.yaw, 0]}>
+        <mesh position={[0, 0.78, 0]} castShadow>
+          <cylinderGeometry args={[0.035, 0.035, 1.56, 8]} />
+          <meshStandardMaterial color="#777e79" metalness={0.4} roughness={0.65} />
+        </mesh>
+        <mesh position={[0, 1.56, 0]} castShadow>
+          <boxGeometry args={[0.64, 0.64, 0.045]} />
+          <meshStandardMaterial color="#dedfd6" roughness={0.75} />
+        </mesh>
+        {[-0.15, 0.15].map((x) => (
+          <group key={x} position={[x, 1.56, -0.028]}>
+            {[-1, 1].map((half) => (
+              <mesh key={half} position={[0, half * 0.14, 0]} rotation={[0, 0, half * 0.42]}>
+                <boxGeometry args={[0.105, 0.34, 0.012]} />
+                <meshBasicMaterial color="#cf3b2b" />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      </group>
     </group>
   )
 }
@@ -1965,6 +2036,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
       <ObservedJunctionLandscapedIsland points={points} />
       <ObservedJunctionPedestrianDetails points={points} />
       <Guardrails points={points} />
+      <ObservedRailDelineators points={points} />
       <RetainingWall points={points} />
       <HillsideStoneWall points={points} />
       <RoadsideMarkers points={points} />
