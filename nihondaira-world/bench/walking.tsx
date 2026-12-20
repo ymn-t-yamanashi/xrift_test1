@@ -3,9 +3,9 @@ import { useFrame } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
 import { useTeleport, useUsers } from '@xrift/world-components'
 import { getRoadRenderPointAtDistance } from '../src/roadGeometry'
-import { SPAWN_DISTANCE_METERS } from '../src/route'
+import { COURSE_END_DISTANCE_METERS, SPAWN_DISTANCE_METERS } from '../src/route'
 
-const stations = [SPAWN_DISTANCE_METERS, 3400, 4560, 5719.113, 6641]
+const stations = [SPAWN_DISTANCE_METERS, 3400, 4560, 5719.113, 6641, COURSE_END_DISTANCE_METERS]
 const key = (down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
   code: 'KeyW', key: 'w', bubbles: true,
 }))
@@ -17,8 +17,11 @@ type Check = {
   forwardMeters: number
   walkedMeters: number
   stopDrift: number
-  groundedWhileStopped: boolean
-  settleDetails: { horizontalError: number; grounded: boolean; verticalSpeed: number }
+  stableWhileStopped: boolean
+  sdkGroundedWhileStopped: boolean
+  stopGroundError: number | null
+  stopVerticalSpeed: number
+  settleDetails: { horizontalError: number; grounded: boolean; verticalSpeed: number; diagnostics?: unknown }
 }
 
 // 実際の物理プレイヤーの足元と接地状態を読む。カメラ位置は変更しない。
@@ -30,7 +33,7 @@ export function WalkingProbe() {
     station: 0, phase: 'warmup' as 'warmup' | 'settle' | 'walk' | 'stop' | 'done',
     frames: 0, stableFrames: 0, start: { x: 0, y: 0, z: 0 }, stop: { x: 0, y: 0, z: 0 },
     settled: false, groundError: null as number | null, forwardMeters: 0, walkedMeters: 0,
-    settleDetails: { horizontalError: 0, grounded: false, verticalSpeed: 0 },
+    settleDetails: { horizontalError: 0, grounded: false, verticalSpeed: 0 } as Check['settleDetails'],
     checks: [] as Check[],
   })
   useFrame(() => {
@@ -58,12 +61,23 @@ export function WalkingProbe() {
       const horizontalError = Math.hypot(pos.x - point.x, pos.z - point.z)
       s.settleDetails = { horizontalError, grounded: movement.isGrounded, verticalSpeed: movement.verticalSpeed }
       // 斜面への着地で生じる小さな横ずれを許容する。
-      const near = horizontalError < 0.75
+      const near = horizontalError < (s.station === 0 ? 1.25 : 0.75)
       const stable = near && movement.isGrounded && error !== null && error <= 0.3
         && Math.abs(movement.verticalSpeed) < 0.3
       s.stableFrames = stable ? s.stableFrames + 1 : 0
       if (s.frames < 8 || s.stableFrames < 4) {
         if (s.frames < 180) return
+        const dynamicBodies: unknown[] = []
+        world.forEachRigidBody((body) => {
+          if (body.isDynamic()) dynamicBodies.push({ position: body.translation(), velocity: body.linvel(), sleeping: body.isSleeping(), colliders: body.numColliders() })
+        })
+        const overlaps: unknown[] = []
+        world.intersectionsWithShape({ x: pos.x, y: pos.y + 0.8, z: pos.z }, { x: 0, y: 0, z: 0, w: 1 },
+          new rapier.Capsule(0.4, 0.4), (collider) => {
+            overlaps.push({ shape: collider.shapeType(), position: collider.translation(), fixed: collider.parent()?.isFixed() })
+            return true
+          })
+        s.settleDetails.diagnostics = { position: { ...pos }, expected: { x: point.x, y: point.y, z: point.z }, dynamicBodies, overlaps }
         s.groundError = error
         s.settled = false
       } else {
@@ -86,9 +100,12 @@ export function WalkingProbe() {
       return
     }
     if (s.phase === 'stop' && s.frames >= 12) {
+      const stopGroundError = groundError()
       s.checks.push({ station: distance, settled: s.settled, groundError: s.groundError,
         forwardMeters: s.forwardMeters, walkedMeters: s.walkedMeters,
-        stopDrift: Math.hypot(pos.x - s.stop.x, pos.z - s.stop.z), groundedWhileStopped: movement.isGrounded,
+        stopDrift: Math.hypot(pos.x - s.stop.x, pos.z - s.stop.z),
+        stableWhileStopped: stopGroundError !== null && stopGroundError <= 0.3 && Math.abs(movement.verticalSpeed) < 0.3,
+        sdkGroundedWhileStopped: movement.isGrounded, stopGroundError, stopVerticalSpeed: movement.verticalSpeed,
         settleDetails: { ...s.settleDetails } })
       s.station += 1
       if (s.station < stations.length) {

@@ -161,7 +161,7 @@ if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[
 if (/Vehicle|Seat|ParkwayVehicle/.test(worldSource)) {
   throw new Error("徒歩化後の車両コードが残っています");
 }
-if (Math.abs(courseStartDistance - 2283.018) > 0.001 || Math.abs(spawnDistance - 2288.018) > 0.001 || Math.abs(spawnDistance - courseStartDistance - 5) > 0.001 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + 0.9") || !worldSource.includes("<SpawnPoint yaw={spawnYaw} />")) {
+if (Math.abs(courseStartDistance - 2283.018) > 0.001 || Math.abs(spawnDistance - 2288.018) > 0.001 || Math.abs(spawnDistance - courseStartDistance - 5) > 0.001 || !worldSource.includes("getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS)") || !worldSource.includes("spawnFrame.point.y + SPAWN_CLEARANCE_METERS") || !worldSource.includes("<SpawnPoint yaw={yaw} />") || !worldSource.includes("useAfterPhysicsStep")) {
   throw new Error("静岡側の道路上の開始位置が不正です");
 }
 const skySource = fs.readFileSync("src/components/Skybox/index.tsx", "utf8");

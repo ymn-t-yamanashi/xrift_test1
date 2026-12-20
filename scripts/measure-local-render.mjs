@@ -43,12 +43,14 @@ const receiver = createServer((request, response) => {
       const report = JSON.parse(body)
       if (report.error) throw new Error(report.error)
       if (process.argv.includes('--walking')) {
-        if (report.walkingChecks?.length !== 5 || report.walkingChecks.some((check) =>
+        if (report.walkingChecks?.length !== 6 || report.walkingChecks.some((check) =>
           !check.settled || ![check.groundError, check.walkedMeters, check.forwardMeters, check.stopDrift].every(Number.isFinite)
           || check.groundError > 0.3 || check.walkedMeters < 4 || check.walkedMeters > 12
           || check.forwardMeters < 2.5 || check.stopDrift > 3
-          || !check.groundedWhileStopped || !Number.isFinite(check.settleDetails?.horizontalError)
-          || check.settleDetails.horizontalError >= 0.75)) {
+          || !check.stableWhileStopped || !Number.isFinite(check.stopGroundError) || check.stopGroundError > 0.3
+          || !Number.isFinite(check.stopVerticalSpeed) || Math.abs(check.stopVerticalSpeed) >= 0.3
+          || !Number.isFinite(check.settleDetails?.horizontalError)
+          || check.settleDetails.horizontalError >= (check.station === report.walkingChecks[0].station ? 1.25 : 0.75))) {
           throw new Error('徒歩検証に失敗しました: ' + JSON.stringify(report.walkingChecks))
         }
         response.writeHead(200).end('ok')

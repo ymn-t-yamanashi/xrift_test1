@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider } from '@react-three/rapier'
+import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider, useAfterPhysicsStep, useRapier } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
@@ -3305,6 +3305,35 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const SPAWN_CLEARANCE_METERS = 0.2
+
+// 道路の衝突面が物理世界へ登録された後に開始地点を公開する。
+const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]; yaw: number }) => {
+  const anchor = useRef<Group>(null)
+  const readyRef = useRef(false)
+  const stableSteps = useRef(0)
+  const [ready, setReady] = useState(false)
+  const scratch = useMemo(() => ({ position: new Vector3(), scale: new Vector3() }), [])
+  const { world, rapier } = useRapier()
+  useAfterPhysicsStep(() => {
+    if (readyRef.current || !anchor.current) return
+    anchor.current.getWorldPosition(scratch.position)
+    anchor.current.getWorldScale(scratch.scale)
+    const p = scratch.position, scaleY = scratch.scale.y
+    const originY = p.y + scaleY
+    const hit = world.castRay(new rapier.Ray({ x: p.x, y: originY, z: p.z }, { x: 0, y: -1, z: 0 }),
+      4 * scaleY, true, undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
+    const expectedY = p.y + (ROAD_SURFACE_Y_OFFSET_METERS - SPAWN_CLEARANCE_METERS) * scaleY
+    stableSteps.current = hit && Math.abs(originY - hit.timeOfImpact - expectedY) < 0.15 * scaleY
+      ? stableSteps.current + 1 : 0
+    if (stableSteps.current >= 3) {
+      readyRef.current = true
+      setReady(true)
+    }
+  })
+  return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
+}
+
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
   // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
@@ -3312,7 +3341,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
-    spawnFrame.point.y + 0.9,
+    spawnFrame.point.y + SPAWN_CLEARANCE_METERS,
     spawnFrame.point.z,
   ]
   const spawnYaw = spawnFrame.heading * 180 / Math.PI + 180
@@ -3351,9 +3380,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
         {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}
 
-        <group position={spawnPosition}>
-          <SpawnPoint yaw={spawnYaw} />
-        </group>
+        <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />
       </group>
       <RouteMinimap worldRootRef={worldRootRef} showHistoricBridge={showHistoricBridge}
         onToggleHistoricBridge={() => setShowHistoricBridge((visible) => !visible)} />
