@@ -1,5 +1,6 @@
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { getWoodlandLandUseWeight } from './landUseTint'
+import { getVegetationKind, isMappedForest } from './vegetationMap'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
@@ -65,7 +66,9 @@ export const createWoodlandTrees = (
         const patch = (Math.sin(x / 39 + 0.6) * Math.cos(z / 47) + 1) / 2
         if (sample(station, side, row, 2) > fade * (0.66 + 0.32 * patch)) continue
         // 林内の追加配置だけに土地利用を使い、道路際の既存の樹木は維持する。
-        if (sample(station, side, row, 7) > getWoodlandLandUseWeight(x, z)) continue
+        const mapped = getVegetationKind(x, z)
+        if (mapped !== null && !isMappedForest(mapped)) continue
+        if (mapped === null && sample(station, side, row, 7) > getWoodlandLandUseWeight(x, z)) continue
         const projection = getNearestRouteProjection(x, z, points, index)
         if (projection.nearestDistance < 27 || projection.nearestDistance > 65
           || Math.abs(projection.nearestDistanceMeters - along) > 120) continue
@@ -73,7 +76,8 @@ export const createWoodlandTrees = (
         if (!clear(x, z) || !canPlace(x, z, scale)) continue
         trees.push({
           x, z, scale,
-          species: sample(station, side, row, 4) < 0.35 + patch * 0.3 ? 'conifer' : 'broadleaf',
+          species: mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
+            : sample(station, side, row, 4) < 0.35 + patch * 0.3 ? 'conifer' : 'broadleaf',
           foliageHue: sample(station, side, row, 5),
           foliageLightness: sample(station, side, row, 6),
         })

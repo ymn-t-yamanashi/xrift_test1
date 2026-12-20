@@ -2,6 +2,7 @@ import { Color, CylinderGeometry, DataTexture, Float32BufferAttribute, LinearFil
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry } from './forestGeometry'
 import { getForestLandUseCoverage } from './landUseTint'
+import { getVegetationKind, isMappedForest } from './vegetationMap'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
@@ -55,7 +56,8 @@ export const createForestInfill = (
       const x = (col + 0.5 + (random(col, row, 1) - 0.5) * 0.85) * spacing
       const z = (row + 0.5 + (random(col, row, 2) - 0.5) * 0.85) * spacing
       if (x < grid.minX + 2 || x > maxX - 2 || z < grid.minZ + 2 || z > maxZ - 2) continue
-      const coverage = getForestLandUseCoverage(x, z)
+      const mapped = getVegetationKind(x, z)
+      const coverage = mapped === null ? getForestLandUseCoverage(x, z) : isMappedForest(mapped) ? 1 : 0
       if (coverage < 0.72 || random(col, row, 3) > coverage * 0.94) continue
       const projection = getNearestRouteProjection(x, z, points, index)
       if (projection.nearestDistance < FOREST_INFILL_MIN_DISTANCE
@@ -65,7 +67,8 @@ export const createForestInfill = (
       if (random(col, row, 4) > blend) continue
       const ground = getTerrainHeight(x, z, points, index)
       const y = getTerrainPlacementHeight(x, z, points, index, ground)
-      const species = random(Math.floor(col / 4), Math.floor(row / 4), 5) < 0.25 ? 'conifer' : 'broadleaf'
+      const species = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
+        : random(Math.floor(col / 4), Math.floor(row / 4), 5) < 0.25 ? 'conifer' : 'broadleaf'
       const near = projection.nearestDistance < FOREST_INFILL_NEAR_LIMIT
       const width = near ? 2.4 + random(col, row, 6) * 0.75 : 3.6 + random(col, row, 6) * 1.15
       if (!canPlace(x, y, z, width)) continue

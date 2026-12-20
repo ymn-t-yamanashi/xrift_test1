@@ -6,6 +6,7 @@ const bundle = await build({
     contents: `
       export * from './woodland'
       export { getWoodlandLandUseWeight } from './landUseTint'
+      export { getVegetationKind, isMappedForest } from './vegetationMap'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export * from './routeSpatialIndex'
     `,
@@ -19,10 +20,16 @@ const index = data.createRouteSegmentIndex(points)
 const trees = data.createWoodlandTrees(points, index, [], () => true)
 assert.deepEqual(trees, data.createWoodlandTrees(points, index, [], () => true), '配置が再現できません')
 assert.ok(trees.length > 750 && trees.length < 1000, `奥行きの樹木数が範囲外です ${trees.length}`)
-// 土地利用で森林の密度を保ち、農用地などの中心への追加を抑える。
-const weights = trees.map((tree) => data.getWoodlandLandUseWeight(tree.x, tree.z))
-assert.ok(weights.filter((weight) => weight >= 0.8).length > 650, '森林側の奥行きが不足しています')
-assert.ok(weights.filter((weight) => weight < 0.3).length < 40, '農地等に追加した樹木が多すぎます')
+// 植生図の区画内では森林だけを使い、区画外は土地利用で判定する。
+for (const tree of trees) {
+  const mapped = data.getVegetationKind(tree.x, tree.z)
+  if (mapped !== null) {
+    assert.ok(data.isMappedForest(mapped), '森林以外に林内樹木があります')
+    assert.equal(tree.species, mapped === 'C' ? 'conifer' : 'broadleaf')
+  } else {
+    assert.ok(data.getWoodlandLandUseWeight(tree.x, tree.z) > 0.1)
+  }
+}
 assert.ok(trees.some((t) => t.species === 'conifer') && trees.some((t) => t.species === 'broadleaf'))
 const occupied = new Map(), cell = data.WOODLAND_MIN_SPACING
 const sections = new Set(), sides = new Set()

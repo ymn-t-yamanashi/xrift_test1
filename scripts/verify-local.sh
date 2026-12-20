@@ -190,7 +190,7 @@ const vegetationChecks = [
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, color)") && worldSource.includes("matrix: coniferCanopy, color: canopyColor") && worldSource.includes("matrix: broadleafCanopy, color: canopyColor")],
   ["tree and shrub instances", ["coniferTrunks", "broadleafTrunks"].every((name) => worldSource.includes(`<SpatialInstances instances={treeInstances.${name}}`)) && ["coniferCanopies", "broadleafCanopies"].every((name) => worldSource.includes(`<CanopyInstances instances={treeInstances.${name}}`)) && worldSource.includes("<SpatialInstances instances={shrubInstances}")],
   ["vegetation spacing", forestSpacing === 8 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
-  ["tree species variation", worldSource.includes("species: variation(")],
+  ["tree species variation", worldSource.includes("species: mapped === ") && worldSource.includes("variation(point.distanceMeters, side, row, 4)")],
   ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
 ];
 const failedVegetationChecks = vegetationChecks.filter(([, passed]) => !passed).map(([name]) => name);
@@ -350,6 +350,7 @@ node "${repo_root}/scripts/verify-hillside.mjs"
 node "${repo_root}/scripts/verify-forest-geometry.mjs"
 node "${repo_root}/scripts/verify-forest-contact-shadows.mjs"
 node "${repo_root}/scripts/verify-forest-infill.mjs"
+node "${repo_root}/scripts/verify-vegetation-map.mjs"
 node "${repo_root}/scripts/verify-mapped-buildings.mjs"
 node "${repo_root}/scripts/verify-woodland.mjs"
 node "${repo_root}/scripts/verify-utility-lines.mjs"

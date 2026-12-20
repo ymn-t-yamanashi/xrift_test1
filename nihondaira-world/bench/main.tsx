@@ -14,7 +14,18 @@ import config from '../xrift.json'
 import { WalkingProbe } from './walking'
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
-const stations = widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
+const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
+const stations = vegetation ? [696, 3400, 6641.735]
+  : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
+const preview = new URLSearchParams(location.search).get('preview-vegetation')
+const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99] }
+const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+const plantTarget = (distance: number, fallback: Vector3) => {
+  const target = plantTargets[distance]
+  if (!target) return fallback
+  const [x, z] = target
+  return new Vector3(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 1.2, z)
+}
 const diagnostic = new URLSearchParams(location.search).get('diagnose') === '1'
 const warmupFrames = diagnostic ? 6 : 8
 const sampleFrames = diagnostic ? 3 : 24
@@ -23,7 +34,7 @@ const views = stations.map((distance) => {
   const ahead = getRoadRenderPointAtDistance(distance + 18)
   return {
     position: new Vector3(point.x, point.y + 1.65, point.z),
-    target: new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
+    target: vegetation ? plantTarget(distance, new Vector3(ahead.x, ahead.y + 1.4, ahead.z)) : new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
   }
 })
 
@@ -44,6 +55,33 @@ const summarize = (samples: Sample[]) => {
     geometries: mean('geometries'),
     textures: mean('textures'),
   }
+}
+
+function VegetationPreview() {
+  useFrame(({ camera, gl, scene }) => {
+    const distance = preview === 'bamboo' ? 6641.735 : 696
+    const point = getRoadRenderPointAtDistance(distance)
+    const position = new Vector3(point.x, point.y + 1.65, point.z)
+    const target = plantTarget(distance, position)
+    if (preview === 'tea-field' || preview === 'bamboo-field') {
+      const [x, z] = preview === 'tea-field' ? [579, -109] : [2598, 508]
+      const y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
+      position.set(x, y + (preview === 'bamboo-field' ? 1.7 : 8), z)
+      if (preview === 'bamboo-field') target.set(2611, y + 2.5, 522)
+      else target.set(x + 9, y + 0.5, z + 9)
+    }
+    camera.position.copy(position)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+    const sun = scene.getObjectByName('WorldSun') as DirectionalLight | undefined
+    if (sun?.isDirectionalLight) {
+      const anchor = getSunShadowAnchor(position, new Vector3())
+      sun.target.position.copy(anchor)
+      sun.position.copy(anchor).add(new Vector3(...SUN_OFFSET))
+    }
+    gl.render(scene, camera)
+  }, 1)
+  return null
 }
 
 function RenderProbe() {
@@ -163,7 +201,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

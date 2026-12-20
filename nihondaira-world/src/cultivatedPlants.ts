@@ -1,0 +1,210 @@
+import { Color, CylinderGeometry, IcosahedronGeometry, BufferGeometry, Float32BufferAttribute, DataTexture, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, Vector3, Quaternion } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getTerrainHeight } from './terrainHeight'
+import { getTerrainPlacementHeight, getTerrainPlacementGrid } from './terrainPlacement'
+import { getRoadSurfaceWidthAtDistance } from './constants'
+import { isInsideVegetationArea, VEGETATION_AREAS } from './vegetationMap'
+import type { RoadPoint } from './route'
+
+export interface CultivatedPlant {
+  x: number; y: number; z: number; angle: number; slope: number; shade: number
+  kind: 'tea' | 'bamboo' | 'shrub'
+}
+
+const random = (x: number, z: number, seed: number) => {
+  let n = Math.imul(x, 0x45d9f3b) ^ Math.imul(z, 0x27d4eb2d) ^ seed
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b)
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296
+}
+
+// 植生図の区画内に茶畝と竹林の候補を置く。畝の向きと間隔は推定。
+export const createCultivatedPlants = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  canPlace: (x: number, y: number, z: number, radius: number) => boolean,
+) => {
+  const plants: CultivatedPlant[] = []
+  const grid = getTerrainPlacementGrid(points)
+  const maxX = grid.minX + grid.cellsX * grid.stepX, maxZ = grid.minZ + grid.cellsZ * grid.stepZ
+  for (const area of VEGETATION_AREAS) {
+    const [kind, , angle] = area.polygon
+    if (kind !== 'T' && kind !== 'B' && kind !== 'S') continue
+    const c = Math.cos(angle), s = Math.sin(angle)
+    const x0 = Math.max(grid.minX + 2, area.minX), x1 = Math.min(maxX - 2, area.maxX)
+    const z0 = Math.max(grid.minZ + 2, area.minZ), z1 = Math.min(maxZ - 2, area.maxZ)
+    if (x0 >= x1 || z0 >= z1) continue
+    const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]]
+    const us = corners.map(([x, z]) => x * c + z * s)
+    const vs = corners.map(([x, z]) => -x * s + z * c)
+    const du = kind === 'T' ? 2.15 : kind === 'B' ? 3.6 : 2.8
+    const dv = kind === 'T' ? 1.9 : kind === 'B' ? 3.6 : 2.8
+    for (let i = Math.ceil(Math.min(...us) / du); i <= Math.floor(Math.max(...us) / du); i++) {
+      for (let j = Math.ceil(Math.min(...vs) / dv); j <= Math.floor(Math.max(...vs) / dv); j++) {
+        const u = i * du + (kind !== 'T' ? (random(i, j, 7) - 0.5) * 1.1 : 0)
+        const v = j * dv + (kind !== 'T' ? (random(i, j, 8) - 0.5) * 1.1 : 0)
+        const x = u * c - v * s, z = u * s + v * c
+        if (x < grid.minX + 2 || x > maxX - 2 || z < grid.minZ + 2 || z > maxZ - 2) continue
+        const radius = kind === 'T' ? 1.18 : kind === 'B' ? 1.3 : 0.85
+        if (!isInsideVegetationArea(x, z, area, radius + 1)) continue
+        // 茶畝の両端も区画内に収める。
+        if (kind === 'T' && (!isInsideVegetationArea(x + c, z + s, area, 0.6)
+          || !isInsideVegetationArea(x - c, z - s, area, 0.6))) continue
+        const projection = getNearestRouteProjection(x, z, points, index)
+        if (projection.nearestDistance > 300
+          || projection.nearestDistance < getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2 + radius + 0.5) continue
+        const ground = getTerrainHeight(x, z, points, index)
+        const y = getTerrainPlacementHeight(x, z, points, index, ground)
+        if (!canPlace(x, y, z, radius)) continue
+        let slope = 0
+        if (kind === 'T') {
+          const at = (xx: number, zz: number) => {
+            const g = getTerrainHeight(xx, zz, points, index)
+            return getTerrainPlacementHeight(xx, zz, points, index, g)
+          }
+          slope = Math.atan2(at(x + c, z + s) - at(x - c, z - s), 2)
+        }
+        plants.push({ x, y: y - 0.06, z, angle: kind === 'T' ? angle : random(i, j, 9) * Math.PI * 2,
+          slope, shade: 0.83 + random(i, j, 10) * 0.17, kind: kind === 'T' ? 'tea' : kind === 'B' ? 'bamboo' : 'shrub' })
+      }
+    }
+  }
+  return plants
+}
+
+const colored = (geometry: BufferGeometry, color: string) => {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry
+  if (g !== geometry) geometry.dispose()
+  const c = new Color(color), values: number[] = []
+  for (let i = 0; i < g.getAttribute('position').count; i++) values.push(c.r, c.g, c.b)
+  g.setAttribute('color', new Float32BufferAttribute(values, 3))
+  return g
+}
+
+export const createTeaHedgeGeometry = () => {
+  const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = [], normals: number[] = []
+  const profile = [[-0.62, 0.04], [-0.60, 0.42], [-0.38, 0.74], [0, 0.83],
+    [0.38, 0.74], [0.60, 0.42], [0.62, 0.04]]
+  const base = new Color('#4b6428'), top = new Color('#758b3b')
+  for (let row = 0; row < 3; row++) {
+    const x = (row - 1) * 1.10
+    for (let j = 0; j < profile.length; j++) {
+      const [z, height] = profile[j]
+      const y = height + (row === 1 ? 0.035 * Math.sin(j * 1.7 + 0.4) : 0)
+      positions.push(x, y, z)
+      const before = profile[Math.max(0, j - 1)], after = profile[Math.min(profile.length - 1, j + 1)]
+      const ny = after[0] - before[0], nz = before[1] - after[1], length = Math.hypot(ny, nz)
+      normals.push(0, ny / length, nz / length)
+      const color = base.clone().lerp(top, Math.max(0, y / 0.85) * 0.82)
+      colors.push(color.r, color.g, color.b)
+      uv.push(row / 2, j / (profile.length - 1))
+      if (row > 0 && j > 0) {
+        const d = row * profile.length + j, c = d - 1, b = d - profile.length, a = b - 1
+        indices.push(a, c, b, b, c, d)
+      }
+    }
+  }
+  // 隣の区間と断面を共有するため、端面を重ねない。
+  const geometry = new BufferGeometry()
+  geometry.setIndex(indices)
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
+  return geometry
+}
+
+// 茶葉の細かな明暗を周期的な画像として生成する。
+export const createTeaLeafTexture = () => {
+  const size = 256, pixels = new Uint8Array(size * size * 4)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4, v = 218 + Math.floor(random(x, y, 21) * 16)
+    pixels.set([v, v, v, 255], i)
+  }
+  for (let n = 0; n < 6200; n++) {
+    const x = random(n, 1, 31) * size, y = random(n, 2, 37) * size
+    const angle = random(n, 3, 41) * Math.PI, c = Math.cos(angle), s = Math.sin(angle)
+    const length = 2.5 + random(n, 4, 43) * 2.5, width = 0.8 + random(n, 5, 47) * 1.1
+    const light = 212 + random(n, 6, 53) * 43
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+      const u = (dx * c + dy * s) / length, v = (-dx * s + dy * c) / width
+      if (u * u + v * v > 1) continue
+      const px = (Math.floor(x) + dx + size) % size, py = (Math.floor(y) + dy + size) % size
+      const i = (py * size + px) * 4, value = Math.round(light * (v < 0 ? 0.89 : 1))
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = value
+    }
+  }
+  const texture = new DataTexture(pixels, size, size, RGBAFormat)
+  texture.wrapS = texture.wrapT = RepeatWrapping
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.needsUpdate = true
+  return texture
+}
+
+export const createMappedShrubGeometry = () => {
+  const parts: BufferGeometry[] = []
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, leaf = new IcosahedronGeometry(1, 0)
+    leaf.scale(0.48, 0.43 + (i % 2) * 0.15, 0.48)
+    leaf.translate(Math.cos(a) * 0.34, 0.40, Math.sin(a) * 0.34)
+    parts.push(colored(leaf, i % 2 ? '#627c37' : '#506a30'))
+  }
+  const merged = mergeGeometries(parts)
+  parts.forEach(g => g.dispose())
+  if (!merged) throw new Error('低木の形状を結合できません')
+  return merged
+}
+
+export const createBambooGeometry = () => {
+  const parts: BufferGeometry[] = []
+  const leafPositions: number[] = [], leafColors: number[] = [], leafUv: number[] = []
+  const leafPalette = [new Color('#557b31'), new Color('#718c3c'), new Color('#496e29')]
+  const segment = (a: Vector3, b: Vector3, radius: number, color: string) => {
+    const direction = b.clone().sub(a)
+    const stem = new CylinderGeometry(radius * 0.88, radius, direction.length(), 5, 1, true)
+    stem.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize()))
+    stem.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+    parts.push(colored(stem, color))
+  }
+  const blade = (base: Vector3, angle: number, length: number, color: Color) => {
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    const middle = base.clone().add(new Vector3(dx * length * 0.47, 0.04, dz * length * 0.47))
+    const left = middle.clone().add(new Vector3(-dz * 0.075, 0, dx * 0.075))
+    const right = middle.clone().add(new Vector3(dz * 0.075, 0, -dx * 0.075))
+    const ridge = middle.clone().add(new Vector3(0, 0.023, 0))
+    const tip = base.clone().add(new Vector3(dx * length, -0.14, dz * length))
+    for (const v of [base, left, ridge, base, ridge, right, left, tip, ridge, ridge, tip, right]) {
+      leafPositions.push(v.x, v.y, v.z); leafColors.push(color.r, color.g, color.b); leafUv.push(0, 0)
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const angle = i * Math.PI * 2 / 5
+    const base = new Vector3(Math.cos(angle) * 0.62, -0.12, Math.sin(angle) * 0.62)
+    const height = 4.2 + (i % 3) * 0.65
+    const top = base.clone().add(new Vector3(Math.cos(angle) * 0.38, height, Math.sin(angle) * 0.38))
+    segment(base, top, 0.065, i % 2 ? '#79934c' : '#688340')
+    for (const t of [0.25, 0.48, 0.70]) {
+      const node = base.clone().lerp(top, t)
+      segment(node.clone().add(new Vector3(0, -0.025, 0)),
+        node.clone().add(new Vector3(0, 0.025, 0)), 0.072 * (1 - t * 0.1), '#a0a65d')
+    }
+    for (let branch = 0; branch < 3; branch++) {
+      const node = base.clone().lerp(top, 0.64 + branch * 0.17)
+      for (let leaf = 0; leaf < 4; leaf++) {
+        const direction = angle + branch * 2.1 + (leaf - 1.5) * 0.57
+        blade(node, direction, 0.62 + (leaf % 2) * 0.20, leafPalette[(i + leaf) % 3])
+      }
+    }
+  }
+  const leaves = new BufferGeometry()
+  leaves.setAttribute('position', new Float32BufferAttribute(leafPositions, 3))
+  leaves.setAttribute('color', new Float32BufferAttribute(leafColors, 3))
+  leaves.setAttribute('uv', new Float32BufferAttribute(leafUv, 2))
+  leaves.computeVertexNormals()
+  parts.push(leaves)
+  const merged = mergeGeometries(parts)
+  parts.forEach(g => g.dispose())
+  if (!merged) throw new Error('竹林の形状を結合できません')
+  return merged
+}

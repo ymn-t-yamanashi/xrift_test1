@@ -29,6 +29,8 @@ import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, 
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
+import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry } from './cultivatedPlants'
+import { getVegetationKind } from './vegetationMap'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
@@ -2875,6 +2877,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const scale = row === 0
             ? 1.6 + variation(point.distanceMeters, side, row, 3) * 0.9
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
+          const mapped = getVegetationKind(x, z)
+          // 茶畑・竹林・果樹園・市街地は専用の表現または地表を使用する。
+          if (mapped === 'T' || mapped === 'B' || mapped === 'O' || mapped === 'U' || mapped === 'S') continue
           // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
           if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
             && !isNearMappedBuilding(x, z, scale * 1.2)
@@ -2883,7 +2888,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             trees.push({
               position: [x, getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground), z],
               scale,
-              species: variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
+              species: mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
+                : variation(point.distanceMeters, side, row, 4) > 0.48 ? 'conifer' : 'broadleaf',
               foliageHue: variation(point.distanceMeters, side, row, 10),
               foliageLightness: variation(point.distanceMeters, side, row, 11),
             })
@@ -2967,16 +2973,40 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     }
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)
     const forestGrass = createForestGrassPatches(treePositions, getUnderstoryGround)
+    const treeCells = new Map<string, { x: number; z: number }[]>()
+    for (const tree of treePositions) {
+      const key = `${Math.floor(tree.x / 8)}:${Math.floor(tree.z / 8)}`
+      const entries = treeCells.get(key) ?? []
+      entries.push(tree); treeCells.set(key, entries)
+    }
+    const cultivated = createCultivatedPlants(points, routeSegmentIndex, (x, y, z, radius) => {
+      if (!shouldKeepForestTree(x, z, radius, points, routeSegmentIndex, parkingLayout)
+        || isNearMappedBuilding(x, z, radius) || !isClearOfMuseumSign(x, z, radius)
+        || !isTreeClearOfUtilityLines(x, y, z, radius, utilityLayout)) return false
+      const cx = Math.floor(x / 8), cz = Math.floor(z / 8)
+      for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+        if ((treeCells.get(`${i}:${j}`) ?? []).some(t => Math.hypot(t.x - x, t.z - z) < radius + 0.6)) return false
+      }
+      return true
+    })
     const contactTrees = [...trees, ...nearTrees.map((tree) => ({
       position: [tree.x, tree.y, tree.z] as [number, number, number], scale: tree.scale[0],
     }))]
-    return { trees, nearTrees, distantTrees, contactTrees, shrubs, groundCover, understory, forestGrass }
+    return { trees, nearTrees, distantTrees, contactTrees, shrubs, groundCover, understory, forestGrass, cultivated }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
   const coniferSprayTexture = useMemo(createConiferSprayTexture, [])
   const needleTexture = useMemo(createNeedleTexture, [])
+  const teaTexture = useMemo(createTeaLeafTexture, [])
+  const teaMaterial = useMemo(() => new MeshStandardMaterial({
+    map: teaTexture, vertexColors: true, roughness: 0.92, side: DoubleSide,
+    emissive: '#253015', emissiveIntensity: 0.18,
+  }), [teaTexture])
+  const teaGeometry = useMemo(createTeaHedgeGeometry, [])
+  const bambooGeometry = useMemo(createBambooGeometry, [])
+  const mappedShrubGeometry = useMemo(createMappedShrubGeometry, [])
   const trunkGeometry = useMemo(() => createTreeWoodGeometry(false), [])
   const broadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true), [])
   const canopyGeometry = useMemo(createDetailedConiferCanopyGeometry, [])
@@ -3075,6 +3105,16 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     }
     return { broadleaf, conifer }
   }, [forestPlacements])
+  const cultivatedInstances = useMemo(() => {
+    const tea: SpatialInstance[] = [], bamboo: SpatialInstance[] = [], shrub: SpatialInstance[] = []
+    for (const plant of forestPlacements.cultivated) {
+      const rotation = new Quaternion().setFromEuler(new Euler(0, -plant.angle, plant.slope, 'YXZ'))
+      const matrix = new Matrix4().compose(new Vector3(plant.x, plant.y, plant.z), rotation, new Vector3(1, 1, 1))
+      const entry = { matrix, color: new Color().setRGB(plant.shade, plant.shade, plant.shade) }
+      ;(plant.kind === 'tea' ? tea : plant.kind === 'bamboo' ? bamboo : shrub).push(entry)
+    }
+    return { tea, bamboo, shrub }
+  }, [forestPlacements])
   const shrubInstances = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) => ({
     matrix: new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
   })), [forestPlacements])
@@ -3115,6 +3155,11 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     groundCoverGeometry.dispose()
     fernGeometry.dispose()
     distantFernGeometry.dispose()
+    teaMaterial.dispose()
+    teaTexture.dispose()
+    teaGeometry.dispose()
+    bambooGeometry.dispose()
+    mappedShrubGeometry.dispose()
     forestGrassGeometry.dispose()
     distantForestGrassGeometry.dispose()
     barkMaterial.dispose()
@@ -3124,11 +3169,17 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, groundCoverGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, groundCoverGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
       <ForestContactShadows trees={forestPlacements.contactTrees} points={points} />
+      <SpatialInstances instances={cultivatedInstances.tea} geometry={teaGeometry} material={teaMaterial}
+        maxDistance={240} cellSize={64} castShadow={false} />
+      <SpatialInstances instances={cultivatedInstances.shrub} geometry={mappedShrubGeometry} material={groundCoverMaterial}
+        maxDistance={180} cellSize={64} castShadow={false} />
+      <SpatialInstances instances={cultivatedInstances.bamboo} geometry={bambooGeometry} material={groundCoverMaterial}
+        maxDistance={300} cellSize={64} castShadow={false} />
       <SpatialInstances instances={nearInfillInstances.broadleaf} geometry={woodlandBroadleafGeometry} material={broadleafMaterial}
         maxDistance={160} cellSize={64} castShadow={false} />
       <SpatialInstances instances={nearInfillInstances.conifer} geometry={woodlandCanopyGeometry} material={needleMaterial}

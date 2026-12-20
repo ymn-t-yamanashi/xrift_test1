@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './vegetationMap'
+      export * from './cultivatedPlants'
+      export { ROAD_RENDER_POINTS } from './roadGeometry'
+      export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+      export { getTerrainHeight } from './terrainHeight'
+      export { getTerrainPlacementHeight, getTerrainPlacementGrid } from './terrainPlacement'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
+const plants = d.createCultivatedPlants(points, index, () => true)
+const counts = { tea: 0, bamboo: 0, shrub: 0 }
+const grid = d.getTerrainPlacementGrid(points)
+for (const plant of plants) {
+  counts[plant.kind]++
+  assert.ok(plant.x > grid.minX && plant.x < grid.minX + grid.cellsX * grid.stepX
+    && plant.z > grid.minZ && plant.z < grid.minZ + grid.cellsZ * grid.stepZ, '地形外の植生')
+  assert.equal(d.getVegetationKind(plant.x, plant.z, 0), plant.kind === 'tea' ? 'T' : plant.kind === 'bamboo' ? 'B' : 'S')
+  const p = d.getNearestRouteProjection(plant.x, plant.z, points, index)
+  assert.ok(p.nearestDistance < 300 && p.nearestDistance > 5)
+  assert.ok(Number.isFinite(plant.y) && Number.isFinite(plant.slope))
+}
+assert.ok(counts.tea > 100 && counts.bamboo > 30 && counts.shrub > 30, JSON.stringify(counts))
+assert.equal(d.createCultivatedPlants(points, index, () => false).length, 0)
+for (const plant of plants.filter((_, i) => i % 127 === 0)) {
+  const ground = d.getTerrainHeight(plant.x, plant.z, points, index)
+  const y = d.getTerrainPlacementHeight(plant.x, plant.z, points, index, ground)
+  assert.ok(Math.abs(plant.y + 0.06 - y) < 1e-8)
+}
+for (const geometry of [d.createTeaHedgeGeometry(), d.createBambooGeometry(), d.createMappedShrubGeometry()]) {
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    assert.ok([...geometry.getAttribute(name).array].every(Number.isFinite), name)
+  }
+  assert.ok(geometry.getAttribute('position').count / 3 < 650)
+  geometry.dispose()
+}
+const texture = d.createTeaLeafTexture()
+assert.equal(texture.image.data.length, 256 * 256 * 4)
+assert.ok(new Set(texture.image.data).size > 20 && texture.generateMipmaps)
+texture.dispose()
+console.log(`植生図・茶畝・竹林検証成功: 茶畝${counts.tea}区間 / 竹林${counts.bamboo}群 / 低木${counts.shrub}群 / 区画・接地・離隔・共有形状`)
