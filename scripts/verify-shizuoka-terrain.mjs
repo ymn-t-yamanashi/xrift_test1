@@ -76,7 +76,7 @@ for (let station = 0; station <= 6900; station += 50) {
     const half = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
     assert.notEqual(d.getShizuokaGroundHeight(x, z), null, '道路周辺に標高の欠損があります')
     const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, half)
-    if (projection.nearestDistance <= half + 12) assert.equal(relief, 0, '道路付近の高さが変わっています')
+    if (projection.nearestDistance <= half + 3) assert.equal(relief, 0, '道路と側溝付近の高さが変わっています')
     const ground = d.getTerrainHeight(x, z, points, index)
     assert.ok(Number.isFinite(ground.height))
     verifyPlacement(x, z, ground)

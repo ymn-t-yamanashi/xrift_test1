@@ -9,6 +9,8 @@ import { World } from '../src/World'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
 import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
+import { getTerrainPlacementHeight } from '../src/terrainPlacement'
+import { getRoadSurfaceWidthAtDistance } from '../src/constants'
 import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
@@ -21,6 +23,7 @@ const stations = orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.73
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
+const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 const plantTarget = (distance: number, fallback: Vector3) => {
@@ -66,7 +69,12 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (horizonPreview) {
+    if (roadsidePreview) {
+      const frame = getRoadRenderPointAtDistance(3580)
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      const x = frame.x - Math.cos(frame.heading) * 20, z = frame.z + Math.sin(frame.heading) * 20
+      target.set(x, frame.y + 2, z)
+    } else if (horizonPreview) {
       const frame = getRoadRenderPointAtDistance(3400)
       position.set(frame.x, frame.y + 180, frame.z)
       target.set(750, 40, -1000)
@@ -103,6 +111,7 @@ function RenderProbe() {
     collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
     horizonChecks: [] as Array<{ x: number; z: number; error: number | null }>,
+    roadsideChecks: [] as Array<{ distance: number; offset: number; error: number | null }>,
     breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
@@ -127,6 +136,20 @@ function RenderProbe() {
             undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
           return { x, z, error: hit ? Math.abs(600 - hit.timeOfImpact - expected) : null }
         })
+        for (const distance of [3365, 3580, 5910]) {
+          const p = getRoadRenderPointAtDistance(distance)
+          const half = getRoadSurfaceWidthAtDistance(distance) / 2
+          for (const offset of [3.2, 4, 6, 9, 15, 25]) {
+            const x = p.x - Math.cos(p.heading) * (half + offset)
+            const z = p.z + Math.sin(p.heading) * (half + offset)
+            const ground = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex)
+            const expected = getTerrainPlacementHeight(x, z, ROAD_RENDER_POINTS, routeIndex, ground)
+            const y = p.y + 100
+            const hit = world.castRay(new rapier.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), 300, true,
+              undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
+            current.roadsideChecks.push({ distance, offset, error: hit ? Math.abs(y - hit.timeOfImpact - expected) : null })
+          }
+        }
       }
       const distance = stations[current.station]
       const point = getRoadRenderPointAtDistance(distance)
@@ -204,7 +227,7 @@ function RenderProbe() {
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
-      shadowChecks: current.shadows, horizonChecks: current.horizonChecks,
+      shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
     }
     const endpoint = new URLSearchParams(location.search).get('report')
@@ -221,7 +244,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || roadsidePreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

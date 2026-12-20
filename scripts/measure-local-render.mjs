@@ -61,8 +61,9 @@ const receiver = createServer((request, response) => {
           roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)
         || report.shadowChecks?.length !== 3 || report.shadowChecks.some(({ anchorError, directionAgreement, enabled, mapReady }) =>
           anchorError > 0.1 || directionAgreement < 0.99999 || (enabled && !mapReady))
-        || report.horizonChecks?.length !== 2 || report.horizonChecks.some(({ error }) => error === null || error > 0.1)) {
-        throw new Error('描画計測結果が不正です: ' + JSON.stringify({ results: report.results?.map(({ metrics }) => metrics?.drawCalls), collisions: report.collisionChecks, shadows: report.shadowChecks, horizon: report.horizonChecks }))
+        || report.horizonChecks?.length !== 2 || report.horizonChecks.some(({ error }) => error === null || error > 0.1)
+        || report.roadsideChecks?.length !== 18 || report.roadsideChecks.some(({ error }) => error === null || error > 1)) {
+        throw new Error('描画計測結果が不正です: ' + JSON.stringify({ results: report.results?.map(({ metrics }) => metrics?.drawCalls), collisions: report.collisionChecks, shadows: report.shadowChecks, horizon: report.horizonChecks, roadside: report.roadsideChecks }))
       }
       response.writeHead(200).end('ok')
       acceptReport(report)

@@ -297,9 +297,11 @@ const createTerrainGeometry = (
     const highClearance = roadDistances[highIndex] - roadCutDistances[highIndex]
     const fraction = lowClearance / (lowClearance - highClearance)
     const clippedIndex = vertices.length / 3
-    for (let axis = 0; axis < 3; axis += 1) {
-      vertices.push(vertices[lowOffset + axis] + (vertices[highOffset + axis] - vertices[lowOffset + axis]) * fraction)
-    }
+    const x = vertices[lowOffset] + (vertices[highOffset] - vertices[lowOffset]) * fraction
+    const z = vertices[lowOffset + 2] + (vertices[highOffset + 2] - vertices[lowOffset + 2]) * fraction
+    // 急な斜面では格子点間の高さ補間が路肩との接続に合わないため境界で再取得する。
+    const y = getTerrainHeight(x, z, points, routeSegmentIndex).height
+    vertices.push(x, y, z)
     clippedEdgeVertices.set(key, clippedIndex)
     return clippedIndex
   }

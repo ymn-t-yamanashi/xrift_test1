@@ -49,7 +49,7 @@ for (const { station, offset, height } of baseline.samples) {
   const projection = d.getNearestRouteProjection(x, z, points, index)
   const halfWidth = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
   const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
-  if (Math.abs(offset) <= 10) assert.equal(relief, 0, '道路付近の起伏を変更しています')
+  if (projection.nearestDistance <= halfWidth + 3) assert.equal(relief, 0, '道路と側溝付近の起伏を変更しています')
   const oldProjection = d.getNearestRouteProjection(x, z, legacyPoints, legacyIndex)
   const newReference = d.getTerrainReferenceHeight(x, z, points, projection.nearestHeight, projection.nearestDistance, halfWidth)
   const oldReference = d.getTerrainReferenceHeight(x, z, legacyPoints, oldProjection.nearestHeight, oldProjection.nearestDistance, halfWidth)
