@@ -1,7 +1,6 @@
 import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, RGBAFormat } from 'three'
-import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
-import { getTerrainHeight } from './terrainHeight'
-import { getTerrainCellTriangles, getTerrainPlacementGrid, type TerrainGridPoint } from './terrainPlacement'
+import { getClippedTerrainCellTriangles, getTerrainPlacementGrid, type TerrainSurfacePoint, type TerrainSurfaceTriangle } from './terrainPlacement'
+import { visitTerrainShoulderTriangles } from './terrainShoulderSurface'
 import type { RoadPoint } from './route'
 import type { RouteSegmentIndexNode } from './routeSpatialIndex'
 
@@ -14,16 +13,14 @@ export interface ForestContactTree {
   scale: number
 }
 
-interface Vertex { x: number; y: number; z: number; clearance: number }
-
-const mixVertex = (a: Vertex, b: Vertex, t: number): Vertex => ({
+const mixVertex = (a: TerrainSurfacePoint, b: TerrainSurfacePoint, t: number): TerrainSurfacePoint => ({
   x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
-  z: a.z + (b.z - a.z) * t, clearance: a.clearance + (b.clearance - a.clearance) * t,
+  z: a.z + (b.z - a.z) * t,
 })
 
-// 元の地形三角形を矩形と道路の切り抜き境界でクリップする。
-const clip = (polygon: Vertex[], value: (v: Vertex) => number) => {
-  const result: Vertex[] = []
+// 描画済みの三角形を接地影の範囲で切り抜く。
+const clip = (polygon: TerrainSurfacePoint[], value: (v: TerrainSurfacePoint) => number) => {
+  const result: TerrainSurfacePoint[] = []
   for (let i = 0; i < polygon.length; i += 1) {
     const a = polygon[i], b = polygon[(i + 1) % polygon.length]
     const va = value(a), vb = value(b)
@@ -33,24 +30,12 @@ const clip = (polygon: Vertex[], value: (v: Vertex) => number) => {
   return result
 }
 
-// 地形と同じ三角形上に接地影を生成する。道路の切り抜きと重ならない。
+// 地形と路肩の描画三角形上に接地影を生成する。
 export const createForestContactGeometry = (
   trees: readonly ForestContactTree[], points: readonly RoadPoint[], index: RouteSegmentIndexNode,
 ) => {
   const grid = getTerrainPlacementGrid(points)
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
-  const cache = new Map<number, Vertex>()
-  const vertex = (column: number, row: number): Vertex => {
-    const key = row * (grid.cellsX * 2 + 1) + column
-    const saved = cache.get(key)
-    if (saved) return saved
-    const x = grid.minX + column * grid.stepX / 2, z = grid.minZ + row * grid.stepZ / 2
-    const ground = getTerrainHeight(x, z, points, index)
-    const v = { x, y: ground.height, z,
-      clearance: ground.distanceToRoad - getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 - WORLD_CONFIG.terrainRoadCutMargin }
-    cache.set(key, v)
-    return v
-  }
   for (const tree of trees) {
     const [x, , z] = tree.position
     // 幹の根元から樹冠直下までを薄く覆う。半径は樹形に応じた推定値。
@@ -61,24 +46,23 @@ export const createForestContactGeometry = (
     const lastX = Math.min(grid.cellsX - 1, Math.floor((maxX - grid.minX) / grid.stepX))
     const firstZ = Math.max(0, Math.floor((minZ - grid.minZ) / grid.stepZ))
     const lastZ = Math.min(grid.cellsZ - 1, Math.floor((maxZ - grid.minZ) / grid.stepZ))
-    for (let row = firstZ; row <= lastZ; row += 1) for (let col = firstX; col <= lastX; col += 1) {
-      const at = (p: TerrainGridPoint) => vertex(col * 2 + p[0], row * 2 + p[1])
-      for (const [a, b, c] of getTerrainCellTriangles(grid, col, row, points, index)) {
-        const triangle = [at(a), at(b), at(c)]
-        let polygon = clip(triangle, (v) => v.clearance)
-        polygon = clip(polygon, (v) => v.x - minX)
-        polygon = clip(polygon, (v) => maxX - v.x)
-        polygon = clip(polygon, (v) => v.z - minZ)
-        polygon = clip(polygon, (v) => maxZ - v.z)
-        if (polygon.length < 3) continue
-        const start = vertices.length / 3
-        for (const v of polygon) {
-          vertices.push(v.x, v.y + FOREST_CONTACT_LIFT_METERS, v.z)
-          uvs.push((v.x - minX) / (2 * radius), (v.z - minZ) / (2 * radius))
-        }
-        for (let i = 1; i < polygon.length - 1; i += 1) indices.push(start, start + i, start + i + 1)
+    const append = (triangle: TerrainSurfaceTriangle) => {
+      let polygon = clip([...triangle], (v) => v.x - minX)
+      polygon = clip(polygon, (v) => maxX - v.x)
+      polygon = clip(polygon, (v) => v.z - minZ)
+      polygon = clip(polygon, (v) => maxZ - v.z)
+      if (polygon.length < 3) return
+      const start = vertices.length / 3
+      for (const v of polygon) {
+        vertices.push(v.x, v.y + FOREST_CONTACT_LIFT_METERS, v.z)
+        uvs.push((v.x - minX) / (2 * radius), (v.z - minZ) / (2 * radius))
       }
+      for (let i = 1; i < polygon.length - 1; i += 1) indices.push(start, start + i, start + i + 1)
     }
+    for (let row = firstZ; row <= lastZ; row += 1) for (let col = firstX; col <= lastX; col += 1) {
+      for (const triangle of getClippedTerrainCellTriangles(grid, col, row, points, index)) append(triangle)
+    }
+    visitTerrainShoulderTriangles(minX, maxX, minZ, maxZ, points, index, append)
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))

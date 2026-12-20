@@ -3,6 +3,7 @@ import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
 import type { RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainRoadCutDistance } from './terrainCut'
+import type { TerrainSurfaceTriangle } from './terrainPlacement'
 
 interface ShoulderSurface {
   vertices: number[]
@@ -72,6 +73,31 @@ export const getTerrainShoulderSurfaceHeight = (
     height = height === null ? y : Math.max(height, y)
   }
   return height
+}
+
+export const visitTerrainShoulderTriangles = (
+  minX: number, maxX: number, minZ: number, maxZ: number,
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, visit: (triangle: TerrainSurfaceTriangle) => void,
+) => {
+  const { vertices, bins } = getShoulderSurface(points, index)
+  const seen = new Set<string>()
+  const point = (i: number) => ({ x: vertices[i], y: vertices[i + 1], z: vertices[i + 2] })
+  for (let z = Math.floor(minZ / BIN_SIZE); z <= Math.floor(maxZ / BIN_SIZE); z++) {
+    for (let x = Math.floor(minX / BIN_SIZE); x <= Math.floor(maxX / BIN_SIZE); x++) {
+      const bucket = bins.get(binKey(x, z))
+      if (!bucket) continue
+      for (let i = 0; i < bucket.length; i += 3) {
+        const [a, b, c] = [bucket[i], bucket[i + 1], bucket[i + 2]]
+        const key = `${a}:${b}:${c}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        const triangle: TerrainSurfaceTriangle = [point(a), point(b), point(c)]
+        if (Math.max(...triangle.map(p => p.x)) < minX || Math.min(...triangle.map(p => p.x)) > maxX
+          || Math.max(...triangle.map(p => p.z)) < minZ || Math.min(...triangle.map(p => p.z)) > maxZ) continue
+        visit(triangle)
+      }
+    }
+  }
 }
 
 // 重なり部分の格子頂点を路肩の下に収め、切り抜き境界の段差を抑える。

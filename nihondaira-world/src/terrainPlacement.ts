@@ -93,22 +93,34 @@ export const getTerrainGridVertexHeight = (
   return height
 }
 
-interface CutVertex {
+export interface TerrainSurfacePoint {
   x: number
   y: number
   z: number
+}
+
+interface CutVertex extends TerrainSurfacePoint {
   clearance: number
 }
 
 const cutVertices = new WeakMap<TerrainGrid, Map<number, CutVertex>>()
 
-// 描画時と同じ境界で切った格子三角形の平面を評価する。
-export const getClippedTerrainSurfaceHeight = (
-  x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
-): number | null => {
-  const grid = getTerrainPlacementGrid(points)
-  const col = Math.floor((x - grid.minX) / grid.stepX), row = Math.floor((z - grid.minZ) / grid.stepZ)
-  if (col < 0 || row < 0 || col >= grid.cellsX || row >= grid.cellsZ) return null
+export type TerrainSurfaceTriangle = readonly [TerrainSurfacePoint, TerrainSurfacePoint, TerrainSurfacePoint]
+
+export const getTerrainTriangleHeight = (x: number, z: number, [a, b, c]: TerrainSurfaceTriangle): number | null => {
+  const determinant = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+  if (Math.abs(determinant) < 1e-12) return null
+  const wa = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / determinant
+  const wb = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / determinant
+  const wc = 1 - wa - wb
+  return Math.min(wa, wb, wc) < -1e-8 ? null : wa * a.y + wb * b.y + wc * c.y
+}
+
+// 描画時と同じ境界で切った格子三角形を返す。
+export const getClippedTerrainCellTriangles = (
+  grid: TerrainGrid, col: number, row: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  testPoint?: { x: number; z: number },
+): TerrainSurfaceTriangle[] => {
   let cache = cutVertices.get(grid)
   if (!cache) { cache = new Map(); cutVertices.set(grid, cache) }
   const vertex = (p: TerrainGridPoint): CutVertex => {
@@ -128,18 +140,11 @@ export const getClippedTerrainSurfaceHeight = (
     const ground = getTerrainHeight(vx, vz, points, index)
     return { x: vx, y: getTerrainMeshVertexHeight(vx, vz, points, index, ground), z: vz, clearance: 0 }
   }
-  const interpolate = (a: CutVertex, b: CutVertex, c: CutVertex): number | null => {
-    const determinant = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
-    if (Math.abs(determinant) < 1e-12) return null
-    const wa = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / determinant
-    const wb = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / determinant
-    const wc = 1 - wa - wb
-    return Math.min(wa, wb, wc) < -1e-8 ? null : wa * a.y + wb * b.y + wc * c.y
-  }
+  const result: TerrainSurfaceTriangle[] = []
   for (const triangle of getTerrainCellTriangles(grid, col, row, points, index)) {
     const corners = triangle.map(vertex)
     // 元の三角形の外側では切り抜き境界の再計算は不要。
-    if (interpolate(corners[0], corners[1], corners[2]) === null) continue
+    if (testPoint && getTerrainTriangleHeight(testPoint.x, testPoint.z, [corners[0], corners[1], corners[2]]) === null) continue
     const polygon: CutVertex[] = []
     for (let i = 0; i < 3; i++) {
       const a = corners[i], b = corners[(i + 1) % 3]
@@ -148,9 +153,21 @@ export const getClippedTerrainSurfaceHeight = (
       else if (b.clearance >= 0) polygon.push(intersection(a, b), b)
     }
     for (let i = 1; i < polygon.length - 1; i++) {
-      const height = interpolate(polygon[0], polygon[i], polygon[i + 1])
-      if (height !== null) return height
+      result.push([polygon[0], polygon[i], polygon[i + 1]])
     }
+  }
+  return result
+}
+
+export const getClippedTerrainSurfaceHeight = (
+  x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+): number | null => {
+  const grid = getTerrainPlacementGrid(points)
+  const col = Math.floor((x - grid.minX) / grid.stepX), row = Math.floor((z - grid.minZ) / grid.stepZ)
+  if (col < 0 || row < 0 || col >= grid.cellsX || row >= grid.cellsZ) return null
+  for (const triangle of getClippedTerrainCellTriangles(grid, col, row, points, index, { x, z })) {
+    const height = getTerrainTriangleHeight(x, z, triangle)
+    if (height !== null) return height
   }
   return null
 }
