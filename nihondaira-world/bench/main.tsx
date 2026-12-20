@@ -9,7 +9,7 @@ import { World } from '../src/World'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
 import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
-import { SUN_OFFSET } from '../src/sunShadow'
+import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
@@ -49,15 +49,27 @@ function RenderProbe() {
   const { world, rapier } = useRapier()
   const { teleport } = useTeleport()
   const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
-    samples: [] as Sample[], collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
+    samples: [] as Sample[], playerViews: [] as Array<{ distance: number; positionError: number }>,
+    collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
     breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
     const view = views[current.station]
-    if (current.frame === 0) {
-      teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
+    if (current.frame === 0) teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
+    if (current.frame === warmupFrames) {
+      current.playerViews.push({ distance: stations[current.station], positionError: camera.position.distanceTo(view.position) })
+    }
+    // 描画計測は物理プレイヤーの落下や移動に左右されない固定視点で行う。
+    camera.position.copy(view.position)
+    camera.lookAt(view.target)
+    camera.updateMatrixWorld()
+    const sun = scene.getObjectByName('WorldSun') as DirectionalLight | undefined
+    if (sun?.isDirectionalLight) {
+      const anchor = getSunShadowAnchor(view.position, new Vector3())
+      sun.target.position.copy(anchor)
+      sun.position.copy(anchor).add(new Vector3(...SUN_OFFSET))
     }
     if (current.frame === warmupFrames) {
       const distance = stations[current.station]
@@ -76,10 +88,7 @@ function RenderProbe() {
         roadError: roadHit ? Math.abs(rayHeight - roadHit.timeOfImpact - point.y - 0.02) : null,
         terrainError: terrainHit ? Math.abs(rayHeight - terrainHit.timeOfImpact - expectedTerrain) : null })
     }
-    camera.lookAt(view.target)
-    camera.updateMatrixWorld()
     if (current.frame === warmupFrames) {
-      const sun = scene.getObjectByName('WorldSun') as DirectionalLight | undefined
       if (!sun?.isDirectionalLight) throw new Error('太陽光がありません')
       const target = sun.target.getWorldPosition(new Vector3())
       const direction = sun.getWorldPosition(new Vector3()).sub(target).normalize()
@@ -138,7 +147,8 @@ function RenderProbe() {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
-      warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions, shadowChecks: current.shadows,
+      warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
+      shadowChecks: current.shadows, playerViews: current.playerViews,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
     }
     const endpoint = new URLSearchParams(location.search).get('report')
