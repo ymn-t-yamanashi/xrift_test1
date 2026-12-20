@@ -10,7 +10,7 @@ export const CANOPY_DETAIL_DISTANCE_METERS = 18
 // 区画の中心を基準に、同じ配置と色を近距離・遠距離の両方で使用する。
 export const createCanopyLodCell = (
   entries: readonly SpatialInstance[], nearGeometry: BufferGeometry, farGeometry: BufferGeometry, material: Material,
-  detailedGeometry?: BufferGeometry, detailedMaterial?: Material,
+  detailedGeometry?: BufferGeometry, detailedMaterial?: Material, farMaterial?: Material,
 ) => {
   if (entries.length === 0) throw new RangeError('樹冠区画には配置が必要です')
   const center = new Vector3()
@@ -24,7 +24,7 @@ export const createCanopyLodCell = (
     radius = Math.max(radius, position.distanceTo(center))
   }
   const near = new InstancedMesh(nearGeometry, material, entries.length)
-  const far = new InstancedMesh(farGeometry, material, entries.length)
+  const far = new InstancedMesh(farGeometry, farMaterial ?? material, entries.length)
   const detailed = detailedGeometry ? new InstancedMesh(detailedGeometry, detailedMaterial ?? material, entries.length) : undefined
   const meshes = detailed ? [detailed, near, far] : [near, far]
   const relative = new Matrix4()

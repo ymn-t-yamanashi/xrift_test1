@@ -353,6 +353,49 @@ export const createBroadleafSprayTexture = () => {
   return texture
 }
 
+// 固定された枝先の面に使う針葉と小枝の透過テクスチャ。
+export const createConiferSprayTexture = () => {
+  const texture = createTexture(256, 256, (context) => {
+    context.clearRect(0, 0, 256, 256)
+    context.lineCap = 'round'
+    const stroke = (x: number, y: number, ex: number, ey: number, width: number, color: string) => {
+      context.strokeStyle = color
+      context.lineWidth = width
+      context.beginPath()
+      context.moveTo(x, y)
+      context.lineTo(ex, ey)
+      context.stroke()
+    }
+    stroke(128, 248, 127, 15, 2.8, '#85794d')
+    for (let branch = 0; branch < 14; branch += 1) {
+      const side = branch % 2 ? 1 : -1
+      const y = 230 - branch * 14
+      const ex = 128 + side * (76 - branch * 3.4 + sample(branch + 1501) * 8)
+      const ey = y - 30 - sample(branch + 1507) * 13
+      const angle = Math.atan2(ey - y, ex - 128)
+      stroke(128, y, ex, ey, 2.2, '#78804a')
+      for (let needle = 0; needle < 20; needle += 1) {
+        const seed = branch * 41 + needle
+        const t = 0.10 + Math.floor(needle / 2) / 10 * 0.90
+        const x = 128 + (ex - 128) * t, ly = y + (ey - y) * t
+        const direction = angle + (needle % 2 ? 1 : -1) * (0.48 + sample(seed + 1511) * 0.45)
+        const length = 9 + sample(seed + 1523) * 8
+        const green = 105 + Math.floor(sample(seed + 1531) * 48)
+        stroke(x, ly, x + Math.cos(direction) * length, ly + Math.sin(direction) * length,
+          2.0 + sample(seed + 1543) * 1.1,
+          `rgb(${Math.floor(green * 0.70)}, ${green}, ${Math.floor(green * 0.57)})`)
+      }
+    }
+    // 枝の立体部分に使う不透明な白い領域。
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, 24, 24)
+    context.fillRect(0, 232, 24, 24)
+  })
+  texture.wrapS = ClampToEdgeWrapping
+  texture.wrapT = ClampToEdgeWrapping
+  return texture
+}
+
 export const createNeedleTexture = () => createTexture(256, 256, (context, width, height) => {
   context.fillStyle = '#687b50'
   context.fillRect(0, 0, width, height)

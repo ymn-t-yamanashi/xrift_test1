@@ -21,6 +21,7 @@ import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
+import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { partitionIndexedGeometry } from './spatialGeometry'
@@ -37,7 +38,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
-import { createBarkTexture, createBroadleafSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -2771,21 +2772,21 @@ const SpatialInstances = ({ instances, geometry, material, castShadow = true }: 
     geometry={geometry} material={material} castShadow={castShadow} />)}</>
 }
 
-const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial }: {
-  entries: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material
+const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial }: {
+  entries: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material
 }) => {
-  const lod = useMemo(() => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial),
-    [entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial])
+  const lod = useMemo(() => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial),
+    [entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial])
   useEffect(() => () => disposeCanopyLodCell(lod), [lod])
   return <primitive object={lod} />
 }
 
-const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial }: {
-  instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material
+const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial }: {
+  instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material
 }) => {
   const cells = useMemo(() => groupSpatialInstances(instances, detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS), [instances, detailedGeometry])
   return <>{cells.map(({ key, entries }) => <CanopyLodCell key={key} entries={entries}
-    nearGeometry={nearGeometry} farGeometry={farGeometry} material={material} detailedGeometry={detailedGeometry} detailedMaterial={detailedMaterial} />)}</>
+    nearGeometry={nearGeometry} farGeometry={farGeometry} material={material} detailedGeometry={detailedGeometry} detailedMaterial={detailedMaterial} farMaterial={farMaterial} />)}</>
 }
 
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
@@ -2901,10 +2902,11 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
+  const coniferSprayTexture = useMemo(createConiferSprayTexture, [])
   const needleTexture = useMemo(createNeedleTexture, [])
   const trunkGeometry = useMemo(() => createTreeWoodGeometry(false), [])
   const broadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true), [])
-  const canopyGeometry = useMemo(createConiferCanopyGeometry, [])
+  const canopyGeometry = useMemo(createDetailedConiferCanopyGeometry, [])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const detailedBroadleafGeometry = useMemo(createDetailedBroadleafCanopyGeometry, [])
   const woodlandCanopyGeometry = useMemo(() => createConiferCanopyGeometry(true), [])
@@ -2919,6 +2921,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     map: broadleafSprayTexture, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.42,
   }), [broadleafSprayTexture])
   const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, vertexColors: true, roughness: 1 }), [needleTexture])
+  const coniferSprayMaterial = useMemo(() => new MeshStandardMaterial({
+    map: coniferSprayTexture, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.32,
+  }), [coniferSprayTexture])
   const shrubMaterial = useMemo(
     () => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, flatShading: true }),
     [foliageTexture],
@@ -2974,6 +2979,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     barkTexture.dispose()
     foliageTexture.dispose()
     broadleafSprayTexture.dispose()
+    coniferSprayTexture.dispose()
     needleTexture.dispose()
     trunkGeometry.dispose()
     broadleafWoodGeometry.dispose()
@@ -2990,15 +2996,16 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     broadleafMaterial.dispose()
     detailedBroadleafMaterial.dispose()
     needleMaterial.dispose()
+    coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [barkTexture, foliageTexture, broadleafSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, shrubMaterial, groundCoverMaterial])
+  }, [barkTexture, foliageTexture, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
       <SpatialInstances instances={treeInstances.coniferTrunks} geometry={trunkGeometry} material={barkMaterial} />
       <SpatialInstances instances={treeInstances.broadleafTrunks} geometry={broadleafWoodGeometry} material={barkMaterial} />
-      <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} />
+      <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial} farMaterial={needleMaterial} />
       <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} />
       <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />

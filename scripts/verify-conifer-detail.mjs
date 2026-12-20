@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './coniferDetail'
+      export * from './forestGeometry'
+      export * from './canopyLod'
+      export { Matrix4, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const detailed = d.createDetailedConiferCanopyGeometry()
+const far = d.createDistantConiferCanopyGeometry()
+const triangles = (g) => (g.index?.count ?? g.getAttribute('position').count) / 3
+assert.ok(triangles(detailed) <= 1300 && triangles(detailed) > triangles(far) * 3)
+for (const geometry of [detailed, far]) {
+  const count = geometry.getAttribute('position').count
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    const attribute = geometry.getAttribute(name)
+    assert.equal(attribute.count, count)
+    assert.ok(attribute.array.every(Number.isFinite))
+  }
+  geometry.computeBoundingBox()
+}
+assert.ok(detailed.boundingBox.min.y > 0.45 && detailed.boundingBox.max.y <= 4.1)
+assert.ok(detailed.boundingBox.max.x < 1.3 && detailed.boundingBox.min.x > -1.3)
+const nearMaterial = new d.MeshStandardMaterial({ alphaTest: 0.32, side: 2 })
+const farMaterial = new d.MeshStandardMaterial()
+const lod = d.createCanopyLodCell([{ matrix: new d.Matrix4() }], detailed, far, nearMaterial, undefined, undefined, farMaterial)
+assert.equal(lod.levels[0].object.material, nearMaterial)
+assert.equal(lod.levels[1].object.material, farMaterial)
+lod.updateMatrixWorld(true)
+const camera = new d.PerspectiveCamera()
+camera.position.set(lod.levels[1].distance + 1, 0, 0)
+camera.updateMatrixWorld(true)
+lod.update(camera)
+assert.equal(lod.getCurrentLevel(), 1)
+d.disposeCanopyLodCell(lod)
+for (const resource of [detailed, far, nearMaterial, farMaterial]) resource.dispose()
+console.log(`針葉樹の枝先検証成功: ${triangles(detailed)}→${triangles(far)}三角形 / 透過材質と遠距離切替`)
