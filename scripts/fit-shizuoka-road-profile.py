@@ -79,12 +79,19 @@ def main():
     args = parser.parse_args()
     profile = fit_profile()
     tangents = slopes(profile)
+    with SOURCE.open() as f:
+        rows = list(csv.DictReader(f))
+    origin = float(rows[0]["ground_elevation_m"])
+    correction = TOTAL_RISE - (float(rows[-1]["ground_elevation_m"]) - origin)
+    length = profile[-1][0]
     output = ("// 静岡県 VIRTUAL SHIZUOKA の地表を平滑化した推定縦断。CC BY 4.0。\n"
               "// 隧道は補間し、従来の起終点高低差を保持する補正を加えた。\n"
               "// scripts/fit-shizuoka-road-profile.py で再生成する。\n"
               "export const SHIZUOKA_ROAD_PROFILE = [\n"
               + "".join(f"  [{d:.3f}, {h:.6f}],\n" for d, h in profile)
-              + "] as const\n")
+              + "] as const\n"
+              + f"export const SHIZUOKA_ROAD_ELEVATION_DATUM = {{ originMeters: {origin:.5f}, "
+              + f"endCorrectionMeters: {correction:.5f}, lengthMeters: {length:.3f} }} as const\n")
     if args.update:
         PROFILE.write_text(output)
         source = ROUTE.read_text()

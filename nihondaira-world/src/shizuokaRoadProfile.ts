@@ -703,3 +703,4 @@ export const SHIZUOKA_ROAD_PROFILE = [
   [6980.000, 217.608622],
   [6985.531, 217.498430],
 ] as const
+export const SHIZUOKA_ROAD_ELEVATION_DATUM = { originMeters: 73.09000, endCorrectionMeters: 9.81843, lengthMeters: 6985.531 } as const

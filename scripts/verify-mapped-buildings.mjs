@@ -36,6 +36,8 @@ for (const site of sites) {
   assert.ok(Number.isFinite(site.heightMeters) && site.heightMeters >= 1.5 && site.heightMeters <= 150)
   if (site.source === 'plateau') {
     assert.equal(site.heightMeters, plateau.get(site.id).heightMeters)
+    assert.equal(site.solidBaseElevationMeters, plateau.get(site.id).solidBaseElevationMeters)
+    assert.ok(Number.isFinite(site.solidBaseElevationMeters))
     assert.deepEqual(site.outline, plateau.get(site.id).outline)
   }
   for (const [x, z] of site.outline) {
@@ -95,7 +97,7 @@ for (const site of sites) {
     const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4))
     for (let j = 0; j <= steps; j++) highest = Math.max(highest, groundAt(ax + (bx - ax) * j / steps, az + (bz - az) * j / steps))
   }
-  const top = highest + 0.15 + site.heightMeters
+  const top = d.getMappedBuildingBaseHeight(site, highest, points, index) + site.heightMeters
   const [r, s] = roof.ridge, [, b, c] = roof.corners
   const hitAt = (x, z) => new Raycaster(new Vector3(x, top + 5, z), new Vector3(0, -1, 0)).intersectObject(roofMesh)[0]?.point.y
   const rx = (r[0] + s[0]) / 2, rz = (r[1] + s[1]) / 2
@@ -141,6 +143,7 @@ for (let i = 0; i < pos.count; i++) {
   if (values) values.push(pos.getY(i))
   else cornerHeights.set(key, [pos.getY(i)])
 }
+let loweredBuildings = 0
 for (const site of sites.filter(s => s.source === 'plateau')) {
   let highest = -Infinity
   for (let i = 0; i < site.outline.length; i++) {
@@ -154,10 +157,19 @@ for (const site of sites.filter(s => s.source === 'plateau')) {
   }
   const [x, z] = site.outline[0], heights = cornerHeights.get(`${x.toFixed(2)}:${z.toFixed(2)}`) ?? []
   const roof = d.getBuildingRoofLayout(site.outline, site.usages, site.heightMeters, site.floors, site.id)
-  const cornerHeight = highest + 0.15 + site.heightMeters + (roof ? -roof.rise : 0.2)
+  const base = d.getMappedBuildingBaseHeight(site, highest, points, index)
+  if (base < highest - 0.01) loweredBuildings++
+  assert.ok(base <= highest + 0.15 + 1e-8 && base >= highest - Math.min(1.5, site.heightMeters / site.floors / 2) - 1e-8,
+    `斜面への埋め込みが上限を超えています ${site.id}`)
+  assert.ok(base + site.heightMeters > highest, `屋上が地中に埋まっています ${site.id}`)
+  const cornerHeight = base + site.heightMeters + (roof ? -roof.rise : 0.2)
   assert.ok(heights.some(y => Math.abs(y - cornerHeight) < 0.01),
     `公開LOD1の高さが屋上に反映されていません ${site.id}`)
 }
+for (const site of sites.filter(s => s.source === 'osm')) {
+  assert.equal(d.getMappedBuildingBaseHeight(site, 42, points, index), 42.15)
+}
+assert.ok(loweredBuildings > 0, '公開底面標高による斜面配置の調整がありません')
 let buried = 0, above = 0
 for (let i = 0; i < pos.count; i += 37) {
   const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)

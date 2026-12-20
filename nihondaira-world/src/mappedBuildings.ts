@@ -11,12 +11,14 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getBuildingRoofLayout } from './buildingRoof'
 import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
+import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 
 type XY = readonly [number, number]
 interface BuildingSite {
   id: number; kind: string; outline: readonly XY[]; area: number; floors: number
   usages: readonly string[]
   heightMeters: number; source: 'plateau' | 'osm'
+  solidBaseElevationMeters?: number
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
 }
 
@@ -87,7 +89,8 @@ export const getMappedBuildingSites = () => {
       : entry.kind === 'train_station' || area > 600 ? 3 : entry.kind === 'retail' || area > 180 ? 2 : 1
     const heightMeters = entry.source === 'plateau' ? entry.heightMeters : floors * 3.15
     const usages = entry.source === 'plateau' ? entry.usages : []
-    const site: BuildingSite = { id: entry.id, kind: entry.kind, outline, area, floors, heightMeters, usages, source: entry.source, bounds }
+    const site: BuildingSite = { id: entry.id, kind: entry.kind, outline, area, floors, heightMeters, usages, source: entry.source, bounds,
+      solidBaseElevationMeters: entry.source === 'plateau' ? entry.solidBaseElevationMeters : undefined }
     sites.push(site)
     for (let cx = Math.floor(bounds.minX / CELL); cx <= Math.floor(bounds.maxX / CELL); cx += 1) {
       for (let cz = Math.floor(bounds.minZ / CELL); cz <= Math.floor(bounds.maxZ / CELL); cz += 1) {
@@ -114,6 +117,20 @@ export const isNearMappedBuilding = (x: number, z: number, margin = 0) => {
 type Vertex = readonly [number, number, number]
 // 急斜面で外形の補間が地表を上回る箇所にも基礎を届かせる。
 export const BUILDING_FOUNDATION_DEPTH_METERS = 4.5
+
+// 道路縦断と同じ基準へ変換し、斜面上側では最大半階分だけ地中への重なりを許す。
+export const getMappedBuildingBaseHeight = (
+  site: BuildingSite, highest: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+) => {
+  if (site.solidBaseElevationMeters === undefined) return highest + 0.15
+  const x = (site.bounds.minX + site.bounds.maxX) / 2, z = (site.bounds.minZ + site.bounds.maxZ) / 2
+  const distance = getNearestRouteProjection(x, z, points, index).nearestDistanceMeters
+  // 公開地表の起点標高と道路縦断の起終点補正を使用する。
+  const datum = SHIZUOKA_ROAD_ELEVATION_DATUM
+  const sourceBase = site.solidBaseElevationMeters - datum.originMeters + datum.endCorrectionMeters * distance / datum.lengthMeters
+  const overlap = Math.min(1.5, site.heightMeters / site.floors / 2)
+  return Math.min(highest + 0.15, Math.max(sourceBase, highest - overlap))
+}
 
 // PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
 export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
@@ -158,7 +175,7 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       }
       edges.push({ a, b, length, bottom })
     }
-    const base = highest + 0.15, top = base + site.heightMeters
+    const base = getMappedBuildingBaseHeight(site, highest, points, index), top = base + site.heightMeters
     const layout = getBuildingRoofLayout(outline, site.usages, site.heightMeters, site.floors, site.id)
     const eave = top - (layout?.rise ?? 0)
     const wall = new Color(wallColors[site.id % wallColors.length]), roof = new Color(roofColors[site.id % roofColors.length])
