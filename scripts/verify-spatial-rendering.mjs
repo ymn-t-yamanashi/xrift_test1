@@ -63,6 +63,38 @@ assert.deepEqual(byMaterial.get(0), [0, 1, 2])
 assert.deepEqual(byMaterial.get(1), [3, 4, 5])
 source.dispose()
 
+// 地形の区画幅を変えても三角形・属性・境界が欠落しない。
+const terrain = new data.BufferGeometry()
+const terrainPositions = [], terrainIndices = []
+for (let z = 0; z <= 40; z++) for (let x = 0; x <= 40; x++) {
+  terrainPositions.push((x - 20) * 20, Math.sin(x / 4) + Math.cos(z / 4), (z - 20) * 20)
+  if (x < 40 && z < 40) {
+    const a = z * 41 + x
+    terrainIndices.push(a, a + 41, a + 1, a + 1, a + 41, a + 42)
+  }
+}
+terrain.setAttribute('position', new data.Float32BufferAttribute(terrainPositions, 3))
+terrain.setIndex(terrainIndices)
+terrain.computeVertexNormals()
+for (const size of [data.TERRAIN_RENDER_CELL_SIZE_METERS, data.RENDER_CELL_SIZE_METERS]) {
+  const cells = data.partitionIndexedGeometry(terrain, size)
+  const triangles = cells.flatMap(({ geometry }) => {
+    assert.equal(geometry.getAttribute('position'), terrain.getAttribute('position'))
+    assert.equal(geometry.getAttribute('normal'), terrain.getAttribute('normal'))
+    const indices = [...geometry.getIndex().array]
+    for (const id of indices) {
+      const p = terrain.getAttribute('position')
+      assert.ok(geometry.boundingBox.containsPoint({ x: p.getX(id), y: p.getY(id), z: p.getZ(id) }))
+    }
+    return indices
+  })
+  const faces = (indices) => Array.from({ length: indices.length / 3 }, (_, i) => indices.slice(i * 3, i * 3 + 3).join(':')).sort()
+  assert.deepEqual(faces(triangles), faces(terrainIndices))
+  cells.forEach(({ geometry }) => geometry.dispose())
+}
+assert.ok(data.TERRAIN_RENDER_CELL_SIZE_METERS > 0 && data.TERRAIN_RENDER_CELL_SIZE_METERS < data.RENDER_CELL_SIZE_METERS)
+terrain.dispose()
+
 const camera = new data.Vector3(1200, 80, -3400)
 const anchor = data.getSunShadowAnchor(camera, new data.Vector3())
 assert.ok(anchor.distanceTo(camera) < 0.1)

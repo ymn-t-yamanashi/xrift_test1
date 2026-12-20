@@ -47,7 +47,7 @@ import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
-import { partitionIndexedGeometry } from './spatialGeometry'
+import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
@@ -2629,7 +2629,7 @@ const AmbientSound = () => {
 
 const Terrain = () => {
   const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS), [])
-  const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain), [geometries])
+  const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries])
   const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const terrainTexture = useMemo(createTerrainTexture, [])
