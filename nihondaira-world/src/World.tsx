@@ -12,7 +12,7 @@ import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpati
 import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
-import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createTerrainTexture } from './textures'
+import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -103,6 +103,7 @@ interface BoxInstance {
   position: [number, number, number]
   yaw?: number
   scale?: [number, number, number]
+  color?: Color
 }
 
 const InstancedBoxes = ({
@@ -111,16 +112,18 @@ const InstancedBoxes = ({
   color,
   roughness = 0.85,
   metalness = 0,
+  map,
 }: {
   instances: readonly BoxInstance[]
   dimensions: [number, number, number]
   color: string
   roughness?: number
   metalness?: number
+  map?: CanvasTexture
 }) => {
   const meshRef = useRef<InstancedMesh>(null)
   const geometry = useMemo(() => new BoxGeometry(...dimensions), [dimensions[0], dimensions[1], dimensions[2]])
-  const material = useMemo(() => new MeshStandardMaterial({ color, roughness, metalness }), [color, roughness, metalness])
+  const material = useMemo(() => new MeshStandardMaterial({ color, map, roughness, metalness }), [color, map, roughness, metalness])
   const matrices = useMemo(() => instances.map((instance) => {
     const position = new Vector3(...instance.position)
     const rotation = new Quaternion().setFromEuler(new Euler(0, instance.yaw ?? 0, 0))
@@ -133,8 +136,12 @@ const InstancedBoxes = ({
     if (!mesh) return
     matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix))
     mesh.instanceMatrix.needsUpdate = true
+    if (instances.some((instance) => instance.color)) {
+      instances.forEach((instance, index) => mesh.setColorAt(index, instance.color ?? new Color('#ffffff')))
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
     mesh.computeBoundingSphere()
-  }, [matrices])
+  }, [instances, matrices])
 
   useEffect(() => () => {
     geometry.dispose()
@@ -1507,6 +1514,7 @@ const createMossPatchGeometry = () => {
 const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const mossRef = useRef<InstancedMesh>(null)
   const mossGeometry = useMemo(createMossPatchGeometry, [])
+  const wallTexture = useMemo(createRetainingWallTexture, [])
   const mossMaterial = useMemo(
     () => new MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
     [],
@@ -1518,6 +1526,10 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
     const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + OBSERVED_DRAINAGE_CHANNEL.widthMeters + 0.25
+    const sample = (index: number, salt: number) => {
+      const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
+      return value - Math.floor(value)
+    }
 
     for (let course = 0; course < retainingWallCourseCount; course += 1) {
       const staggerOffset = course % 2 === 0 ? 0 : retainingWallBlockSpacingMeters / 2
@@ -1530,6 +1542,11 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
             frame.point.z + frame.normal.z * lateralOffset * side,
           ],
           yaw: frame.heading,
+          color: new Color().setRGB(
+            0.96 + sample(instances.length, 9) * 0.08,
+            0.96 + sample(instances.length, 10) * 0.08,
+            0.96 + sample(instances.length, 11) * 0.08,
+          ),
         })
       }
     }
@@ -1546,10 +1563,6 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       })
     }
 
-    const sample = (index: number, salt: number) => {
-      const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
-      return value - Math.floor(value)
-    }
     const mossPatchCount = 128
     for (let index = 0; index < mossPatchCount; index += 1) {
       const distanceMeters = fromDistanceMeters + (index + sample(index, 1)) / mossPatchCount * (toDistanceMeters - fromDistanceMeters)
@@ -1592,8 +1605,9 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
 
   useEffect(() => () => {
     mossGeometry.dispose()
+    wallTexture.dispose()
     mossMaterial.dispose()
-  }, [mossGeometry, mossMaterial])
+  }, [mossGeometry, mossMaterial, wallTexture])
 
   return (
     <group>
@@ -1602,6 +1616,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
         dimensions={[0.44, OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters]}
         color="#96948e"
         roughness={0.96}
+        map={wallTexture}
       />
       <instancedMesh ref={mossRef} args={[mossGeometry, mossMaterial, wallData.mossInstances.length]} />
       <RigidBody type="fixed" colliders={false}>
