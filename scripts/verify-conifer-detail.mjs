@@ -29,6 +29,19 @@ for (const geometry of [detailed, far]) {
 }
 assert.ok(detailed.boundingBox.min.y > 0.45 && detailed.boundingBox.max.y <= 4.1)
 assert.ok(detailed.boundingBox.max.x < 1.3 && detailed.boundingBox.min.x > -1.3)
+const farPositions = far.getAttribute('position')
+assert.equal(triangles(far), 160, '遠景樹冠の描画予算が変わっています')
+for (let tier = 0; tier < 5; tier++) {
+  const start = (1 + tier * 2) * 9
+  for (let ring = 0; ring < 2; ring++) {
+    const first = start + ring * 9, last = first + 8
+    assert.ok(Math.hypot(farPositions.getX(first) - farPositions.getX(last),
+      farPositions.getY(first) - farPositions.getY(last), farPositions.getZ(first) - farPositions.getZ(last)) < 1e-6,
+    '遠景樹冠の周期境界が開いています')
+  }
+  const tips = Array.from({ length: 8 }, (_, i) => farPositions.getY(start + i))
+  assert.ok(Math.max(...tips) - Math.min(...tips) > 0.035, '枝先の高さが均一です')
+}
 const nearMaterial = new d.MeshStandardMaterial({ alphaTest: 0.32, side: 2 })
 const farMaterial = new d.MeshStandardMaterial()
 const lod = d.createCanopyLodCell([{ matrix: new d.Matrix4() }], detailed, far, nearMaterial, undefined, undefined, farMaterial)

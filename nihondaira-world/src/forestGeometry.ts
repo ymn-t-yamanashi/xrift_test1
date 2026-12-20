@@ -232,25 +232,35 @@ export const createDistantConiferCanopyGeometry = () => {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = []
   const tiers = [[1.05, 0.96], [1.67, 0.87], [2.30, 0.72], [2.94, 0.52], [3.56, 0.26]]
   const segments = 8
+  type Ring = { height: number; radius: number; tier: number; tips: boolean }
+  const rings: Ring[] = [{ height: 0.91, radius: 0.25, tier: 0, tips: false }]
   tiers.forEach(([height, radius], tier) => {
-    const first = positions.length / 3
-    const rings = [[-0.16, 0.30], [0, 1], [0.44, 0.04]]
-    rings.forEach(([rise, fraction], ring) => {
-      for (let side = 0; side <= segments; side += 1) {
-        const index = side % segments
-        const angle = side / segments * Math.PI * 2 + tier * 1.71
-        const rough = variation(tier * 31 + index + 7)
-        const r = radius * fraction * (index % 2 ? 0.77 + rough * 0.12 : 0.93 + rough * 0.14)
-        const y = height + rise + (ring === 1 ? (rough - 0.5) * 0.15 : 0)
-        positions.push(Math.cos(angle) * r, y, Math.sin(angle) * r)
-        uvs.push(side / segments, (height + rise) / 4.08)
-      }
-    })
-    for (let ring = 0; ring < 2; ring += 1) {
-      for (let side = 0; side < segments; side += 1) {
-        const a = first + ring * (segments + 1) + side, b = a + segments + 1
-        indices.push(a, b, a + 1, b, b + 1, a + 1)
-      }
+    rings.push({ height, radius, tier, tips: true })
+    rings.push(tier === tiers.length - 1
+      ? { height: 4.08, radius: 0.005, tier: tier + 1, tips: false }
+      : { height: height + 0.29, radius: radius * 0.47, tier: tier + 1, tips: false })
+  })
+  // 枝先と中心部を連続した面でつなぎ、段の間に樹冠の切れ目を作らない。
+  rings.forEach(({ height, radius, tier, tips }, ring) => {
+    for (let side = 0; side <= segments; side += 1) {
+      const index = side % segments
+      const angle = side / segments * Math.PI * 2 + tier * 0.41
+        + (variation(tier * 19 + index + 91) - 0.5) * 0.26
+      const rough = variation(tier * 31 + index + 7)
+      const branch = rough > 0.42
+      const wind = Math.cos(angle + 0.8) * 0.12
+      const reach = (tips ? (branch ? 0.89 + rough * 0.24 : 0.55 + rough * 0.23) : 0.85 + rough * 0.25) + wind
+      const tip = branch ? -0.08 - rough * 0.15 : 0.04 + rough * 0.12
+      const y = height + (tips ? tip * radius : ring > 0 && ring < rings.length - 1 ? (rough - 0.5) * radius * 0.18 : 0)
+      const lean = (height / 4.08) ** 2
+      const r = radius * reach
+      positions.push(Math.cos(angle) * r + lean * 0.12, y, Math.sin(angle) * r - lean * 0.055)
+      uvs.push(side / segments, height / 4.08)
+    }
+    if (ring === 0) return
+    for (let side = 0; side < segments; side += 1) {
+      const a = (ring - 1) * (segments + 1) + side, b = a + segments + 1
+      indices.push(a, b, a + 1, b, b + 1, a + 1)
     }
   })
   const geometry = new BufferGeometry()
