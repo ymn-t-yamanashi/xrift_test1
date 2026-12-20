@@ -39,7 +39,7 @@ import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, 
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
-import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry } from './cultivatedPlants'
+import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
@@ -3216,7 +3216,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const tea: SpatialInstance[] = [], bamboo: SpatialInstance[] = [], shrub: SpatialInstance[] = [], orchard: SpatialInstance[] = []
     for (const plant of forestPlacements.cultivated) {
       const rotation = new Quaternion().setFromEuler(new Euler(0, -plant.angle, plant.slope, 'YXZ'))
-      const matrix = new Matrix4().compose(new Vector3(plant.x, plant.y, plant.z), rotation, new Vector3(plant.scale, plant.scale, plant.scale))
+      const matrix = plant.kind === 'tea' ? getTeaHedgeMatrix(plant)
+        : new Matrix4().compose(new Vector3(plant.x, plant.y, plant.z), rotation, new Vector3(plant.scale, plant.scale, plant.scale))
       const entry = { matrix, color: new Color().setRGB(plant.shade, plant.shade, plant.shade) }
       ;(plant.kind === 'tea' ? tea : plant.kind === 'bamboo' ? bamboo : plant.kind === 'orchard' ? orchard : shrub).push(entry)
     }

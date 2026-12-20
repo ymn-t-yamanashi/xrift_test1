@@ -1,4 +1,4 @@
-import { Color, CylinderGeometry, IcosahedronGeometry, SphereGeometry, BufferGeometry, Float32BufferAttribute, DataTexture, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, Vector3, Quaternion } from 'three'
+import { Color, CylinderGeometry, IcosahedronGeometry, SphereGeometry, BufferGeometry, Float32BufferAttribute, DataTexture, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, Vector3, Quaternion, Matrix4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -10,6 +10,22 @@ import type { RoadPoint } from './route'
 export interface CultivatedPlant {
   x: number; y: number; z: number; angle: number; slope: number; shade: number
   kind: 'tea' | 'bamboo' | 'shrub' | 'orchard'; scale: number
+  teaEndHeights?: readonly [number, number]
+}
+
+export const TEA_HEDGE_SEGMENT_LENGTH = 2.15
+
+// 隣接区間の端面が同じ高さ・位置になるよう、横断面を垂直に保つ。
+export const getTeaHedgeMatrix = (plant: CultivatedPlant) => {
+  if (!plant.teaEndHeights) throw new Error('茶畝の端部高さがありません')
+  const [start, end] = plant.teaEndHeights
+  const c = Math.cos(plant.angle), s = Math.sin(plant.angle)
+  return new Matrix4().set(
+    c, 0, -s, plant.x,
+    (end - start) / TEA_HEDGE_SEGMENT_LENGTH, 1, 0, (start + end) / 2,
+    s, 0, c, plant.z,
+    0, 0, 0, 1,
+  )
 }
 
 const random = (x: number, z: number, seed: number) => {
@@ -36,7 +52,7 @@ export const createCultivatedPlants = (
     const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]]
     const us = corners.map(([x, z]) => x * c + z * s)
     const vs = corners.map(([x, z]) => -x * s + z * c)
-    const du = kind === 'T' ? 2.15 : kind === 'B' ? 3.6 : kind === 'O' ? 5.5 : 2.8
+    const du = kind === 'T' ? TEA_HEDGE_SEGMENT_LENGTH : kind === 'B' ? 3.6 : kind === 'O' ? 5.5 : 2.8
     const dv = kind === 'T' ? 1.9 : kind === 'B' ? 3.6 : kind === 'O' ? 5 : 2.8
     for (let i = Math.ceil(Math.min(...us) / du); i <= Math.floor(Math.max(...us) / du); i++) {
       for (let j = Math.ceil(Math.min(...vs) / dv); j <= Math.floor(Math.max(...vs) / dv); j++) {
@@ -56,15 +72,19 @@ export const createCultivatedPlants = (
         const y = getTerrainPlacementHeight(x, z, points, index, ground)
         if (!canPlace(x, y, z, radius)) continue
         let slope = 0
+        let teaEndHeights: readonly [number, number] | undefined
         if (kind === 'T') {
           const at = (xx: number, zz: number) => {
             const g = getTerrainHeight(xx, zz, points, index)
             return getTerrainPlacementHeight(xx, zz, points, index, g)
           }
-          slope = Math.atan2(at(x + c, z + s) - at(x - c, z - s), 2)
+          const half = TEA_HEDGE_SEGMENT_LENGTH / 2
+          teaEndHeights = [at(x - c * half, z - s * half) - 0.06, at(x + c * half, z + s * half) - 0.06]
+          slope = Math.atan2(teaEndHeights[1] - teaEndHeights[0], TEA_HEDGE_SEGMENT_LENGTH)
         }
         plants.push({ x, y: y - 0.06, z, angle: kind === 'T' ? angle : random(i, j, 9) * Math.PI * 2,
-          slope, shade: 0.83 + random(i, j, 10) * 0.17, scale: kind === 'O' ? 0.88 + random(i, j, 11) * 0.2 : 1,
+          slope, teaEndHeights, shade: kind === 'T' ? 0.86 + random(j, Math.round(angle * 1000), 10) * 0.12
+            : 0.83 + random(i, j, 10) * 0.17, scale: kind === 'O' ? 0.88 + random(i, j, 11) * 0.2 : 1,
           kind: kind === 'T' ? 'tea' : kind === 'B' ? 'bamboo' : kind === 'O' ? 'orchard' : 'shrub' })
       }
     }
@@ -88,7 +108,7 @@ export const createTeaHedgeGeometry = () => {
   // 静岡市公開の日本平写真に見られる濃い緑と剪定面の色を参考にする。
   const base = new Color('#425d2f'), top = new Color('#628042')
   for (let row = 0; row < 3; row++) {
-    const x = (row - 1) * 1.10
+    const x = (row - 1) * TEA_HEDGE_SEGMENT_LENGTH / 2
     for (let j = 0; j < profile.length; j++) {
       const [z, height] = profile[j]
       const y = height + (row === 1 ? 0.035 * Math.sin(j * 1.7 + 0.4) : 0)

@@ -68,6 +68,27 @@ for (let i = 0; i < teaColors.count; i++) {
     '茶畝の色は緑を基調にする')
 }
 assert.ok(teaColors.getY(3) > teaColors.getY(0), '剪定面は畝の下部より明るくする')
+const { Vector3 } = await import('../nihondaira-world/node_modules/three/build/three.module.js')
+const teaPositions = tea.getAttribute('position'), ends = new Map()
+let joined = 0, maxJoinError = 0
+for (const plant of plants.filter(p => p.kind === 'tea')) {
+  const matrix = d.getTeaHedgeMatrix(plant)
+  const c = Math.cos(plant.angle), s = Math.sin(plant.angle), half = d.TEA_HEDGE_SEGMENT_LENGTH / 2
+  for (const side of [-1, 1]) {
+    const x = plant.x + side * c * half, z = plant.z + side * s * half
+    const key = `${Math.round(x * 10000)}:${Math.round(z * 10000)}`
+    const edge = Array.from({ length: 7 }, (_, j) =>
+      new Vector3().fromBufferAttribute(teaPositions, (side < 0 ? 0 : 14) + j).applyMatrix4(matrix))
+    const other = ends.get(key)
+    if (other && other.side !== side) {
+      for (let j = 0; j < edge.length; j++) maxJoinError = Math.max(maxJoinError, edge[j].distanceTo(other.edge[j]))
+      assert.equal(plant.shade, other.shade, '茶畝の隣接区間で色が変わっています')
+      joined++
+    } else ends.set(key, { side, edge, shade: plant.shade })
+  }
+}
+assert.ok(joined > 5000 && maxJoinError < 1e-5, `茶畝の継ぎ目 ${joined}箇所 / ${maxJoinError}m`)
+console.log(`茶畝の接合検証成功: ${joined}箇所 / 最大差 ${maxJoinError.toExponential(2)}m`)
 tea.dispose()
 const orchard = d.createOrchardTreeGeometry(), farOrchard = d.createOrchardTreeGeometry(true)
 for (const geometry of [orchard, farOrchard]) {
