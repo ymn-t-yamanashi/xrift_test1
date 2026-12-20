@@ -48,6 +48,7 @@ const routeSource = fs.readFileSync("src/route.ts", "utf8");
 const constantsSource = fs.readFileSync("src/constants.ts", "utf8");
 const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
 const roadFixturesSource = fs.readFileSync("src/roadFixtures.ts", "utf8");
+const retainingWallSource = fs.readFileSync("src/retainingWallGeometry.ts", "utf8");
 const roadSamplingSource = fs.readFileSync("src/roadMeshSampling.ts", "utf8");
 const foliageTextureSource = fs.readFileSync("src/textures.ts", "utf8");
 const terrainHeightSource = fs.readFileSync("src/terrainHeight.ts", "utf8");
@@ -235,7 +236,7 @@ const observedFixtureChecks = [
   ["observed guardrail gaps and widened virtual collider", roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAP") && roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAPS") && roadFixturesSource.includes("export const hasVirtualGuardrailAt") && roadFixturesSource.includes("export const hasGuardrailCollisionAt") && roadFixturesSource.includes("VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 2") && worldSource.includes("barrierAt = hasGuardrailAt") && worldSource.includes("barrierAt(point.distanceMeters - 0.5, side)") && worldSource.includes("barrierAt(point.distanceMeters + 0.5, side)") && worldSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt") && worldSource.includes("transitionSegments") && worldSource.includes("OBSERVED_GUARDRAIL_GAPS")],
   ["tunnel rail omission and side-wall collision", roadFixturesSource.includes("virtualCollider: false") && worldSource.includes("createTunnelWallColliders") && worldSource.includes("TUNNEL_WALL_COLLIDER_SPACING_METERS = 2") && worldSource.includes("<CuboidCollider key={key} args={args} position={position} rotation={rotation} />")],
   ["retaining wall component", worldSource.includes("const RetainingWall")],
-  ["3.78km and 4.05km low retaining walls and collision", roadFixturesSource.includes("export const OBSERVED_LOW_RETAINING_WALLS") && roadFixturesSource.includes("fromDistanceMeters: 3770") && roadFixturesSource.includes("toDistanceMeters: 3784") && roadFixturesSource.includes("fromDistanceMeters: 4044") && roadFixturesSource.includes("toDistanceMeters: 4056") && worldSource.includes("for (const lowWall of OBSERVED_LOW_RETAINING_WALLS)") && worldSource.includes("halfExtents: [0.22, lowWallHeight / 2, lowWall.blockLengthMeters / 2]")],
+  ["3.78km and 4.05km low retaining walls and collision", roadFixturesSource.includes("export const OBSERVED_LOW_RETAINING_WALLS") && roadFixturesSource.includes("fromDistanceMeters: 3770") && roadFixturesSource.includes("toDistanceMeters: 3784") && roadFixturesSource.includes("fromDistanceMeters: 4044") && roadFixturesSource.includes("toDistanceMeters: 4056") && retainingWallSource.includes("...OBSERVED_LOW_RETAINING_WALLS") && worldSource.includes("createRetainingWallColliders(points)") && worldSource.includes("wallColliders.map")],
   ["caution sign component", worldSource.includes("const ObservedRoadsideCautionSign")],
   ["vertical sign texture", worldSource.includes("makeVerticalRoadsideSignTexture")],
   ["caution sign render", worldSource.includes("OBSERVED_ROADSIDE_CAUTION_SIGNS.map") && worldSource.includes("<ObservedRoadsideCautionSign key={sign.distanceMeters}")],

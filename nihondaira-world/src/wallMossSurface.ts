@@ -1,6 +1,13 @@
 import { DataTexture, LinearFilter, LinearMipMapLinearFilter, RGBAFormat } from 'three'
 
 const size = 128
+// 回転した苔の模様が壁の上下端からはみ出さないようにする。
+export const fitWallMossPatch = (wallHeight: number, width: number, height: number, roll: number, fraction: number) => {
+  const extent = 1.16 * Math.hypot(width * Math.sin(roll), height * Math.cos(roll))
+  const scale = Math.min(1, Math.max(0, wallHeight / 2 - 0.01) / extent)
+  const margin = extent * scale + 0.01
+  return { width: width * scale, height: height * scale, center: margin + fraction * (wallHeight - 2 * margin) }
+}
 const hash = (x: number, y: number) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + 19.3) * 43758.5453
   return n - Math.floor(n)

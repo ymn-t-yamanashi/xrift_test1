@@ -32,8 +32,8 @@ import { getLandUseTint } from './landUseTint'
 import { createDrainageGeometry } from './terrainShoulder'
 import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
-import { createRetainingWallGeometry } from './retainingWallGeometry'
-import { createWallMossTexture } from './wallMossSurface'
+import { createRetainingWallColliders, createRetainingWallGeometry, getRetainingWallFrame, RETAINING_WALLS } from './retainingWallGeometry'
+import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
@@ -1840,73 +1840,26 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const vineMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 1 }), [])
   const wallTexture = useMemo(createRetainingWallTexture, [])
   const mossTexture = useMemo(createWallMossTexture, [])
-  const mainWall = useMemo(() => createRetainingWallGeometry(points), [points])
+  const wallMeshes = useMemo(() => RETAINING_WALLS.map((wall) => createRetainingWallGeometry(points, [wall])), [points])
+  const wallColliders = useMemo(() => createRetainingWallColliders(points), [points])
   const wallMaterial = useMemo(() => new MeshStandardMaterial({
     map: wallTexture, vertexColors: true, roughness: 0.96, side: DoubleSide,
   }), [wallTexture])
+  const wallCoreMaterial = useMemo(() => new MeshStandardMaterial({
+    color: '#625e56', roughness: 1, side: DoubleSide,
+  }), [])
   const mossMaterial = useMemo(
     () => new MeshStandardMaterial({ map: mossTexture, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
     [mossTexture],
   )
   const wallData = useMemo(() => {
-    const instances: BoxInstance[] = []
-    const collisionBoxes: Array<{ position: [number, number, number]; yaw: number; halfExtents: [number, number, number] }> = []
     const mossInstances: Array<{ position: [number, number, number]; rotation: Quaternion; scale: [number, number, number]; color: Color }> = []
     const vineMatrices: Matrix4[] = []
-    const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters, retainingWallBlockSpacingMeters } = OBSERVED_CURVE_FIXTURE
+    const { fromDistanceMeters, toDistanceMeters, side, retainingWallCourseCount, retainingWallCourseHeightMeters } = OBSERVED_CURVE_FIXTURE
     const wallHeight = retainingWallCourseCount * retainingWallCourseHeightMeters
-    const lateralOffset = getRoadSurfaceWidthAtDistance(fromDistanceMeters) / 2 + OBSERVED_DRAINAGE_CHANNEL.widthMeters + 0.25
     const sample = (index: number, salt: number) => {
       const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
       return value - Math.floor(value)
-    }
-
-    for (let distanceMeters = fromDistanceMeters + retainingWallBlockSpacingMeters / 2; distanceMeters < toDistanceMeters; distanceMeters += retainingWallBlockSpacingMeters) {
-      const frame = getRouteFrame(points, distanceMeters)
-      collisionBoxes.push({
-        position: [
-          frame.point.x + frame.normal.x * lateralOffset * side,
-          frame.point.y - 0.15 + wallHeight / 2,
-          frame.point.z + frame.normal.z * lateralOffset * side,
-        ],
-        yaw: frame.heading,
-        halfExtents: [0.22, wallHeight / 2, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters / 2],
-      })
-    }
-
-    for (const lowWall of OBSERVED_LOW_RETAINING_WALLS) {
-      const lowWallHeight = lowWall.courseCount * lowWall.courseHeightMeters
-      for (let course = 0; course < lowWall.courseCount; course += 1) {
-        const staggerOffset = course % 2 === 0 ? 0 : lowWall.blockSpacingMeters / 2
-        for (let distanceMeters = lowWall.fromDistanceMeters + staggerOffset; distanceMeters <= lowWall.toDistanceMeters; distanceMeters += lowWall.blockSpacingMeters) {
-          const frame = getRouteFrame(points, distanceMeters)
-          const lateralOffset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + lowWall.centerOffsetFromRoadEdgeMeters
-          instances.push({
-            position: [
-              frame.point.x + frame.normal.x * lateralOffset * lowWall.side,
-              frame.point.y - 0.15 + (course + 0.5) * lowWall.courseHeightMeters,
-              frame.point.z + frame.normal.z * lateralOffset * lowWall.side,
-            ],
-            yaw: frame.heading,
-            scale: [1, lowWall.courseHeightMeters / OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, lowWall.blockLengthMeters / OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters],
-            color: new Color().setRGB(0.98 + sample(instances.length, 19) * 0.04, 0.98 + sample(instances.length, 20) * 0.04, 0.98 + sample(instances.length, 21) * 0.04),
-          })
-        }
-      }
-
-      for (let distanceMeters = lowWall.fromDistanceMeters + lowWall.blockSpacingMeters / 2; distanceMeters < lowWall.toDistanceMeters; distanceMeters += lowWall.blockSpacingMeters) {
-        const frame = getRouteFrame(points, distanceMeters)
-        const lateralOffset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + lowWall.centerOffsetFromRoadEdgeMeters
-        collisionBoxes.push({
-          position: [
-            frame.point.x + frame.normal.x * lateralOffset * lowWall.side,
-            frame.point.y - 0.15 + lowWallHeight / 2,
-            frame.point.z + frame.normal.z * lateralOffset * lowWall.side,
-          ],
-          yaw: frame.heading,
-          halfExtents: [0.22, lowWallHeight / 2, lowWall.blockLengthMeters / 2],
-        })
-      }
     }
 
     // 旧歩道橋付近の低い壁にも、道路側へ疎らな苔を置く。
@@ -1918,7 +1871,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
           const i = cluster * 4 + plant
           const fraction = (cluster + 0.18 + plant * 0.12 + sample(i, 40) * 0.07) / 6
           const distance = wall.fromDistanceMeters + fraction * (wall.toDistanceMeters - wall.fromDistanceMeters)
-          const frame = getRouteFrame(points, distance)
+          const frame = getRetainingWallFrame(points, distance)
           const offset = getRoadSurfaceWidthAtDistance(distance) / 2 + wall.centerOffsetFromRoadEdgeMeters - 0.24
           const position = new Vector3(frame.point.x + frame.normal.x * offset * wall.side,
             frame.point.y - 0.15 + wall.courseCount * wall.courseHeightMeters, frame.point.z + frame.normal.z * offset * wall.side)
@@ -1930,17 +1883,20 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       }
       for (let i = 0; i < 72; i += 1) {
         const distanceMeters = wall.fromDistanceMeters + (i + sample(i, 30)) / 72 * (wall.toDistanceMeters - wall.fromDistanceMeters)
-        const frame = getRouteFrame(points, distanceMeters)
+        const frame = getRetainingWallFrame(points, distanceMeters)
         const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + wall.centerOffsetFromRoadEdgeMeters - 0.228
+        const roll = (sample(i, 31) - 0.5) * Math.PI
+        const patch = fitWallMossPatch(wall.courseCount * wall.courseHeightMeters,
+          0.16 + sample(i, 33) * 0.22, 0.035 + sample(i, 34) * 0.07, roll, sample(i, 32))
         const rotation = new Quaternion().setFromEuler(new Euler(0, frame.heading + wall.side * Math.PI / 2, 0))
-          .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (sample(i, 31) - 0.5) * Math.PI))
+          .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll))
         mossInstances.push({
           position: [
             frame.point.x + frame.normal.x * offset * wall.side,
-            frame.point.y - 0.10 + sample(i, 32) * (wall.courseCount * wall.courseHeightMeters - 0.16),
+            frame.point.y - 0.15 + patch.center,
             frame.point.z + frame.normal.z * offset * wall.side,
           ],
-          rotation, scale: [0.16 + sample(i, 33) * 0.22, 0.035 + sample(i, 34) * 0.07, 1],
+          rotation, scale: [patch.width, patch.height, 1],
           color: new Color().setHSL(0.24, 0.36, 0.26 + sample(i, 35) * 0.08),
         })
       }
@@ -1949,29 +1905,31 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     const mossPatchCount = 128
     for (let index = 0; index < mossPatchCount; index += 1) {
       const distanceMeters = fromDistanceMeters + (index + sample(index, 1)) / mossPatchCount * (toDistanceMeters - fromDistanceMeters)
-      const frame = getRouteFrame(points, distanceMeters)
+      const frame = getRetainingWallFrame(points, distanceMeters)
+      const lateralOffset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + OBSERVED_DRAINAGE_CHANNEL.widthMeters + 0.25
       const faceOffset = lateralOffset - 0.22 - 0.008
       const faceNormalYaw = frame.heading + side * Math.PI / 2
       const roll = (sample(index, 2) - 0.5) * Math.PI
       const wallFacing = new Quaternion().setFromEuler(new Euler(0, faceNormalYaw, 0))
       const patchRoll = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), roll)
       wallFacing.multiply(patchRoll)
-      const patchHalfHeight = 0.055 + sample(index, 5) * 0.075
+      const patch = fitWallMossPatch(wallHeight, 0.14 + sample(index, 4) * 0.20,
+        (0.055 + sample(index, 5) * 0.075) * 0.72, roll, sample(index, 3) ** 2)
       const wallBottom = frame.point.y - 0.15
       const position: [number, number, number] = [
         frame.point.x + frame.normal.x * faceOffset * side,
-        wallBottom + patchHalfHeight + sample(index, 3) ** 2 * (wallHeight - patchHalfHeight * 2),
+        wallBottom + patch.center,
         frame.point.z + frame.normal.z * faceOffset * side,
       ]
       mossInstances.push({
         position,
         rotation: wallFacing,
-        scale: [0.14 + sample(index, 4) * 0.20, patchHalfHeight * 0.72, 1],
+        scale: [patch.width, patch.height, 1],
         color: new Color().setHSL(0.23 + sample(index, 6) * 0.05, 0.28 + sample(index, 7) * 0.16, 0.27 + sample(index, 8) * 0.09),
       })
     }
 
-    return { instances, collisionBoxes, mossInstances, vineMatrices }
+    return { mossInstances, vineMatrices }
   }, [points])
 
   useLayoutEffect(() => {
@@ -2001,28 +1959,23 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
     wallTexture.dispose()
     mossTexture.dispose()
     mossMaterial.dispose()
-    mainWall.blocks.dispose()
-    mainWall.backing.dispose()
+    wallMeshes.forEach(({ blocks, backing }) => { blocks.dispose(); backing.dispose() })
     wallMaterial.dispose()
-  }, [mossGeometry, mossMaterial, mossTexture, vineGeometry, vineMaterial, wallTexture, mainWall, wallMaterial])
+    wallCoreMaterial.dispose()
+  }, [mossGeometry, mossMaterial, mossTexture, vineGeometry, vineMaterial, wallTexture, wallMeshes, wallMaterial, wallCoreMaterial])
 
   return (
     <group>
-      <mesh geometry={mainWall.backing} receiveShadow>
-        <meshStandardMaterial color="#625e56" roughness={1} side={DoubleSide} />
-      </mesh>
-      <mesh geometry={mainWall.blocks} material={wallMaterial} receiveShadow />
-      <InstancedBoxes
-        instances={wallData.instances}
-        dimensions={[0.44, OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters]}
-        color="#ffffff"
-        roughness={0.96}
-        map={wallTexture}
-      />
+      {wallMeshes.map(({ blocks, backing }, index) => (
+        <group key={index}>
+          <mesh geometry={backing} material={wallCoreMaterial} receiveShadow />
+          <mesh geometry={blocks} material={wallMaterial} receiveShadow />
+        </group>
+      ))}
       <instancedMesh ref={mossRef} args={[mossGeometry, mossMaterial, wallData.mossInstances.length]} />
       <instancedMesh ref={vineRef} args={[vineGeometry, vineMaterial, wallData.vineMatrices.length]} receiveShadow />
       <RigidBody type="fixed" colliders={false}>
-        {wallData.collisionBoxes.map((box, index) => (
+        {wallColliders.map((box, index) => (
           <CuboidCollider
             key={`retaining-wall-collider-${index}`}
             args={box.halfExtents}
