@@ -20,6 +20,7 @@ import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createWoodlandTrees } from './woodland'
+import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { partitionIndexedGeometry } from './spatialGeometry'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances } from './roadsideThicket'
@@ -27,7 +28,7 @@ import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
-import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
 import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices } from './guardrailGeometry'
@@ -2001,88 +2002,40 @@ const HillsideStoneWall = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const UtilityWire = ({
-  from,
-  to,
-}: {
-  from: [number, number, number]
-  to: [number, number, number]
-}) => {
-  const dx = to[0] - from[0]
-  const dy = to[1] - from[1]
-  const dz = to[2] - from[2]
-  const horizontalLength = Math.hypot(dx, dz) || 1
-  const length = Math.hypot(horizontalLength, dy)
-  const yaw = Math.atan2(dx, dz)
-  const pitch = Math.atan2(horizontalLength, dy)
-
-  return (
-    <mesh
-      position={[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2]}
-      rotation={[pitch, yaw, 0]}
-    >
-      <cylinderGeometry args={[0.025, 0.025, length, 5]} />
-      <meshStandardMaterial color="#303735" roughness={0.75} metalness={0.15} />
-    </mesh>
-  )
-}
+const createUtilityPoleGeometry = () => new CylinderGeometry(0.10, 0.14, UTILITY_POLE_HEIGHT, 8)
 
 const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
-  const poles = useMemo(
-    () => [100, 500, 900, 1300, 1700, 2100]
-      .map((oldRouteDistance) => {
-        const distanceMeters = PREVIOUS_ROUTE_START_OFFSET_METERS + oldRouteDistance
-        const frame = getRouteFrame(points, distanceMeters)
-        const point = { ...frame.point, distanceMeters }
-        const normal = frame.normal
-        const heading = frame.heading
-        const side = 1
-        const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 3.2
-        const base: [number, number, number] = [
-          point.x + normal.x * offset * side,
-          point.y - 0.35,
-          point.z + normal.z * offset * side,
-        ]
-        const crossarmHalfWidth = 0.7
-        const leftTop: [number, number, number] = [
-          base[0] + normal.x * crossarmHalfWidth,
-          base[1] + 8.2,
-          base[2] + normal.z * crossarmHalfWidth,
-        ]
-        const rightTop: [number, number, number] = [
-          base[0] - normal.x * crossarmHalfWidth,
-          base[1] + 8.2,
-          base[2] - normal.z * crossarmHalfWidth,
-        ]
-        return { point, base, leftTop, rightTop, heading }
-      }),
-    [points],
-  )
-
+  const layout = useMemo(() => {
+    const index = createRouteSegmentIndex(points)
+    return createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, index).height)
+  }, [points])
+  const wireGeometry = useMemo(() => createUtilityWireGeometry(layout.spans), [layout])
+  const wireCells = useMemo(() => partitionIndexedGeometry(wireGeometry), [wireGeometry])
+  const wireMaterial = useMemo(() => new MeshStandardMaterial({ color: '#303735', roughness: 0.85 }), [])
+  const parts = useMemo(() => {
+    const poles: BoxInstance[] = [], arms: BoxInstance[] = [], insulators: BoxInstance[] = []
+    for (const pole of layout.poles) {
+      const [x, y, z] = pole.base
+      poles.push({ position: [x, y + UTILITY_POLE_HEIGHT / 2, z] })
+      arms.push({ position: [x, y + 7.7, z], yaw: pole.heading })
+      for (const top of [pole.leftTop, pole.rightTop]) {
+        insulators.push({ position: [top[0], y + 7.94, top[2]] })
+      }
+    }
+    return { poles, arms, insulators }
+  }, [layout])
+  useEffect(() => () => {
+    wireCells.forEach(({ geometry }) => geometry.dispose())
+    wireGeometry.dispose()
+    wireMaterial.dispose()
+  }, [wireCells, wireGeometry, wireMaterial])
   return (
     <group>
-      {poles.map((pole, index) => (
-        <group key={`utility-pole-${pole.point.distanceMeters}`}>
-          <mesh position={[pole.base[0], pole.base[1] + 4.1, pole.base[2]]} castShadow>
-            <cylinderGeometry args={[0.1, 0.14, 8.2, 7]} />
-            <meshStandardMaterial color="#5b5148" roughness={0.9} />
-          </mesh>
-          <mesh
-            position={[pole.base[0], pole.base[1] + 7.7, pole.base[2]]}
-            rotation={[0, pole.heading, 0]}
-            castShadow
-          >
-            <boxGeometry args={[1.65, 0.12, 0.12]} />
-            <meshStandardMaterial color="#5b5148" roughness={0.9} />
-          </mesh>
-          {index > 0 && (
-            <>
-              <UtilityWire from={poles[index - 1].leftTop} to={pole.leftTop} />
-              <UtilityWire from={poles[index - 1].rightTop} to={pole.rightTop} />
-            </>
-          )}
-        </group>
-      ))}
+      <InstancedBoxes instances={parts.poles} dimensions={[0.2, UTILITY_POLE_HEIGHT, 0.2]}
+        color="#5b5148" roughness={0.9} createGeometry={createUtilityPoleGeometry} />
+      <InstancedBoxes instances={parts.arms} dimensions={[1.65, 0.12, 0.12]} color="#5b5148" roughness={0.9} />
+      <InstancedCylinders instances={parts.insulators} radius={0.085} height={0.32} color="#d3c9af" />
+      {wireCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={wireMaterial} dispose={null} />)}
     </group>
   )
 }
@@ -2806,6 +2759,7 @@ const CanopyInstances = ({ instances, nearGeometry, farGeometry, material }: {
 const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
+    const utilityLayout = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, routeSegmentIndex).height)
     const parkingLayout = getSummitParkingLayout(points)
     const museumSign = OBSERVED_THEATRE_MUSEUM_SIGN
     const museumFrame = getRouteFrame(points, museumSign.distanceMeters)
@@ -2846,7 +2800,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
           // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
           if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
-            && isClearOfMuseumSign(x, z, scale * 1.2)) {
+            && isClearOfMuseumSign(x, z, scale * 1.2)
+            && isTreeClearOfUtilityLines(x, ground.height, z, scale, utilityLayout)) {
             trees.push({
               position: [x, ground.height, z],
               scale,
@@ -2903,6 +2858,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         && isClearOfMuseumSign(x, z, scale * 1.2))
     for (const tree of woodland) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
+      if (!isTreeClearOfUtilityLines(tree.x, ground.height, tree.z, tree.scale, utilityLayout)) continue
       trees.push({ position: [tree.x, ground.height, tree.z], scale: tree.scale, species: tree.species, woodland: true,
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }

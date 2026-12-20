@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './utilityLines'
+      export { ROAD_RENDER_POINTS } from './roadGeometry'
+      export * from './routeSpatialIndex'
+      export { getTerrainHeight } from './terrainHeight'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const points = data.ROAD_RENDER_POINTS, index = data.createRouteSegmentIndex(points)
+const ground = (x, z) => data.getTerrainHeight(x, z, points, index).height
+const { poles, spans } = data.createUtilityLayout(points, ground)
+assert.equal(poles.length, spans.length + 1)
+assert.ok(spans.length > 30)
+for (const pole of poles) {
+  const [x, y, z] = pole.base
+  assert.ok(Math.abs(ground(x, z) - y - 0.3) < 1e-6, '電柱の根元が接地していません')
+  assert.ok(Math.abs(Math.hypot(pole.leftTop[0] - pole.rightTop[0], pole.leftTop[2] - pole.rightTop[2]) - 1.4) < 1e-6)
+  assert.equal(data.isTreeClearOfUtilityLines(x, y, z, 2, { poles, spans }), false, '電柱と樹木が重なっています')
+}
+assert.equal(data.isTreeClearOfUtilityLines(1e6, 0, 1e6, 2, { poles, spans }), true)
+let shortest = Infinity, longest = 0, minimumClearance = Infinity
+for (const span of spans) {
+  const length = Math.hypot(span.to.base[0] - span.from.base[0], span.to.base[2] - span.from.base[2])
+  shortest = Math.min(shortest, length)
+  longest = Math.max(longest, length)
+  assert.ok(span.sag > 0 && span.sag <= 1.25)
+  for (const side of ['leftTop', 'rightTop']) {
+    const start = data.getUtilityWirePoint(span, side, 0), end = data.getUtilityWirePoint(span, side, 1)
+    assert.deepEqual(start, span.from[side])
+    assert.ok(end.every((value, i) => Math.abs(value - span.to[side][i]) < 1e-8))
+    const midpoint = data.getUtilityWirePoint(span, side, 0.5)
+    assert.ok(Math.abs((start[1] + end[1]) / 2 - midpoint[1] - span.sag) < 1e-8)
+    for (let i = 0; i <= 8; i += 1) {
+      const [x, y, z] = data.getUtilityWirePoint(span, side, i / 8)
+      minimumClearance = Math.min(minimumClearance, y - ground(x, z))
+    }
+  }
+}
+assert.ok(shortest > 25 && longest < 65, `電柱間隔が範囲外です ${shortest}〜${longest}m`)
+assert.ok(minimumClearance > 5, `架空線が地形に接近しすぎています ${minimumClearance}m`)
+const geometry = data.createUtilityWireGeometry(spans)
+const positions = geometry.getAttribute('position'), normals = geometry.getAttribute('normal')
+assert.ok([...positions.array, ...normals.array].every(Number.isFinite))
+assert.equal(positions.count, spans.length * 2 * (data.UTILITY_WIRE_SEGMENTS + 1) * 5)
+assert.equal(geometry.index.count / 3, spans.length * 2 * data.UTILITY_WIRE_SEGMENTS * 5 * 2)
+let vertex = 0
+for (const span of spans) for (const side of ['leftTop', 'rightTop']) {
+  for (let segment = 0; segment <= data.UTILITY_WIRE_SEGMENTS; segment += 1) {
+    const center = data.getUtilityWirePoint(span, side, segment / data.UTILITY_WIRE_SEGMENTS)
+    for (let ring = 0; ring < 5; ring += 1, vertex += 1) {
+      const radial = [positions.getX(vertex) - center[0], positions.getY(vertex) - center[1], positions.getZ(vertex) - center[2]]
+      const radius = Math.hypot(...radial)
+      const dot = radial[0] * normals.getX(vertex) + radial[1] * normals.getY(vertex) + radial[2] * normals.getZ(vertex)
+      assert.ok(Math.abs(radius - data.UTILITY_WIRE_RADIUS) < 1e-4 && dot / radius > 0.75, '架空線の面向きが不正です')
+    }
+  }
+}
+geometry.dispose()
+console.log(`架空線検証成功: ${poles.length}本 / 間隔${shortest.toFixed(1)}〜${longest.toFixed(1)}m / 地表余裕最小${minimumClearance.toFixed(2)}m`)
