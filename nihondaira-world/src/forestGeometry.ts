@@ -271,7 +271,13 @@ export const createDistantBroadleafCanopyGeometry = () => {
       const rough = 1 + Math.sin(x * 7 + z * 5 + seed) * 0.12 + Math.sin(y * 6 - z * 4 + seed) * 0.08
       positions.setXYZ(i, x * rough, y * rough, z * rough)
     }
-    geometry.computeVertexNormals()
+    // 遠景の葉群を面ごとの角張った陰影にせず、葉群全体の法線を使う。
+    const normals = geometry.getAttribute('normal')
+    const direction = new Vector3()
+    for (let i = 0; i < positions.count; i += 1) {
+      direction.set(positions.getX(i), positions.getY(i), positions.getZ(i)).normalize()
+      normals.setXYZ(i, direction.x, direction.y, direction.z)
+    }
     geometry.scale(scale[0], scale[1], scale[2])
     geometry.rotateY(seed * 1.37)
     geometry.translate(position[0], position[1], position[2])

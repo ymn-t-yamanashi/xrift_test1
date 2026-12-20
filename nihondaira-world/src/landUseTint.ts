@@ -55,3 +55,14 @@ export const getWoodlandLandUseWeight = (x: number, z: number): number => {
   return (weight(r, c) * (1 - u) + weight(r, c + 1) * u) * (1 - v)
     + (weight(r + 1, c) * (1 - u) + weight(r + 1, c + 1) * u) * v
 }
+
+// 森林区分の中心間を補間する。対象外の区画は森林として扱わない。
+export const getForestLandUseCoverage = (x: number, z: number): number => {
+  const row = (ORIGIN_LAT - z / 111320) * 1200 - 0.5
+  const col = (ORIGIN_LON + x / LONGITUDE_SCALE - 100) * 800 - 0.5
+  const r = Math.floor(row), c = Math.floor(col)
+  const u = smooth(col - c), v = smooth(row - r)
+  const forest = (rr: number, cc: number) => LAND_USE_ROWS[rr - LAND_USE_ROW_START]?.[cc - LAND_USE_COL_START] === 'F' ? 1 : 0
+  return (forest(r, c) * (1 - u) + forest(r, c + 1) * u) * (1 - v)
+    + (forest(r + 1, c) * (1 - u) + forest(r + 1, c + 1) * u) * v
+}

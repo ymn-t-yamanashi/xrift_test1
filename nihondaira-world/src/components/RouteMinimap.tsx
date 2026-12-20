@@ -312,6 +312,14 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
               style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY 4.0</a>
             （加工）
           </span>
+          <span>
+            <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-2021.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 国土数値情報 土地利用細分メッシュ（2021年）</a>
+            {' · '}
+            <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY 4.0</a>
+            （加工）
+          </span>
           <span>縦断勾配は推定値</span>
         </footer>
       </aside>

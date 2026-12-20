@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './forestInfill'
+      export { getForestLandUseCoverage } from './landUseTint'
+      export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+      export { ROAD_RENDER_POINTS } from './roadGeometry'
+      export { getTerrainHeight } from './terrainHeight'
+      export { getTerrainPlacementHeight } from './terrainPlacement'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
+const trees = d.createForestInfill(points, index, [])
+assert.ok(trees.some((t) => t.near) && trees.some((t) => !t.near))
+assert.ok(trees.length > 1000 && trees.length < 30000, `遠景樹木数が不正です ${trees.length}`)
+const occupied = new Map()
+for (const tree of trees) {
+  assert.ok(d.getForestLandUseCoverage(tree.x, tree.z) >= 0.72)
+  const p = d.getNearestRouteProjection(tree.x, tree.z, points, index)
+  assert.ok(p.nearestDistance >= d.FOREST_INFILL_MIN_DISTANCE && p.nearestDistance <= d.FOREST_INFILL_MAX_DISTANCE)
+  const cx = Math.floor(tree.x / 6), cz = Math.floor(tree.z / 6)
+  for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) {
+    for (const other of occupied.get(`${a}:${b}`) ?? []) assert.ok(Math.hypot(tree.x - other.x, tree.z - other.z) >= 6 - 1e-8)
+  }
+  const key = `${cx}:${cz}`
+  if (!occupied.has(key)) occupied.set(key, [])
+  occupied.get(key).push(tree)
+}
+for (const tree of trees.filter((_, i) => i % 101 === 0)) {
+  const ground = d.getTerrainHeight(tree.x, tree.z, points, index)
+  const expected = d.getTerrainPlacementHeight(tree.x, tree.z, points, index, ground)
+  assert.ok(Math.abs(tree.y - expected) < 1e-8, '遠景樹木の根元が地形から離れています')
+}
+for (const species of ['broadleaf', 'conifer']) {
+  assert.ok(trees.some((t) => t.species === species))
+  const geometry = d.createDistantWoodlandGeometry(species)
+  for (const name of ['position', 'normal', 'color', 'uv']) {
+    assert.ok([...geometry.getAttribute(name).array].every(Number.isFinite), name)
+  }
+  assert.ok(geometry.getAttribute('position').count / 3 < 250, '遠景樹木の三角形数が過大です')
+  geometry.dispose()
+}
+const texture = d.createDistantWoodlandTexture()
+assert.equal(texture.image.data.length, 128 * 128 * 4)
+const shades = new Set()
+for (let i = 0; i < texture.image.data.length; i += 4) {
+  shades.add(texture.image.data[i])
+  assert.equal(texture.image.data[i + 3], 255)
+}
+assert.ok(shades.size > 20, '遠景樹冠の色差が不足しています')
+texture.dispose()
+console.log(`遠景樹林検証成功: ${trees.length}本 / 森林区分・道路離隔・樹木間隔・接地・共有形状`)
