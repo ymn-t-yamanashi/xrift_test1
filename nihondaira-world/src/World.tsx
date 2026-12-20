@@ -72,6 +72,7 @@ import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitPa
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBroadleafSurfaceTexture } from './broadleafSurface'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -3083,6 +3084,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
+  const broadleafSurface = useMemo(createBroadleafSurfaceTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
   const coniferSprayTexture = useMemo(createConiferSprayTexture, [])
   const needleTexture = useMemo(createNeedleTexture, [])
@@ -3119,7 +3121,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestGrassGeometry = useMemo(() => createForestGrassGeometry(), [])
   const distantForestGrassGeometry = useMemo(() => createForestGrassGeometry(true), [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
-  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, vertexColors: true, roughness: 1, side: DoubleSide }), [foliageTexture])
+  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({
+    map: broadleafSurface, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.42,
+  }), [broadleafSurface])
   const detailedBroadleafMaterial = useMemo(() => new MeshStandardMaterial({
     map: broadleafSprayTexture, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.42,
   }), [broadleafSprayTexture])
@@ -3237,6 +3241,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     distantWoodlandTexture.dispose()
     barkTexture.dispose()
     foliageTexture.dispose()
+    broadleafSurface.dispose()
     broadleafSprayTexture.dispose()
     coniferSprayTexture.dispose()
     needleTexture.dispose()
@@ -3271,7 +3276,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>

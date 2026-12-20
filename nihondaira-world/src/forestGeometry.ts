@@ -1,9 +1,17 @@
 import { BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, SphereGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { BROADLEAF_LEAF_UV } from './broadleafSurface'
 
 const variation = (seed: number) => {
   const value = Math.sin(seed * 12.9898 + 4.23) * 43758.5453
   return value - Math.floor(value)
+}
+
+// 葉群ごとに模様の位置を変え、球面の継ぎ目は周期境界で合わせる。
+const shiftBroadleafUvs = (geometry: BufferGeometry, seed: number) => {
+  const uv = geometry.getAttribute('uv')
+  const u = variation(seed + 153), v = variation(seed + 271)
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (seed % 2 ? 1 : -1) + u, uv.getY(i) + v)
 }
 
 // 葉群の下側を暗くし、同じ材質でも枝の重なりを読み取りやすくする。
@@ -161,7 +169,9 @@ export const createConiferCanopyGeometry = (woodland = false) => {
 
 export const createBroadleafCanopyGeometry = (woodland = false) => {
   const parts: BufferGeometry[] = []
+  const leafAnchors: Array<{ position: number[]; scale: number[]; seed: number }> = []
   const addLobe = (position: number[], scale: number[], seed: number, small: boolean) => {
+    if (!small) leafAnchors.push({ position, scale, seed })
     const geometry = small ? new IcosahedronGeometry(1, 0) : new SphereGeometry(1, woodland ? 5 : 6, woodland ? 3 : 4)
     const positions = geometry.getAttribute('position')
     for (let i = 0; i < positions.count; i += 1) {
@@ -170,6 +180,7 @@ export const createBroadleafCanopyGeometry = (woodland = false) => {
       positions.setXYZ(i, x * rough, y * rough, z * rough)
     }
     geometry.computeVertexNormals()
+    shiftBroadleafUvs(geometry, seed)
     geometry.scale(scale[0], scale[1], scale[2])
     geometry.rotateY(seed * 1.37)
     geometry.translate(position[0], position[1], position[2])
@@ -194,13 +205,19 @@ export const createBroadleafCanopyGeometry = (woodland = false) => {
       [0.20 + variation(i + 29) * 0.12, 0.18, 0.23], i + 20, true)
   }
   const leafVertices: number[] = [], leafUvs: number[] = []
-  const addLeafVertex = (v: Vector3, u: number, w: number) => {
-    leafVertices.push(v.x, v.y, v.z); leafUvs.push(u, w)
+  const addLeafVertex = (v: Vector3) => {
+    leafVertices.push(v.x, v.y, v.z); leafUvs.push(BROADLEAF_LEAF_UV, BROADLEAF_LEAF_UV)
   }
   for (let cluster = 0; cluster < (woodland ? 7 : 16); cluster += 1) {
-    const angle = cluster * 2.39996
-    const radius = 0.76 + variation(cluster + 71) * 0.30
-    const center = new Vector3(Math.cos(angle) * radius, 2.02 + variation(cluster + 81) * 1.15, Math.sin(angle) * radius)
+    const anchor = leafAnchors[cluster % leafAnchors.length]
+    const origin = new Vector3(...anchor.position)
+    const angle = Math.atan2(origin.z, origin.x) + (variation(cluster + 71) - 0.5) * 1.1
+    const direction = new Vector3(Math.cos(angle), 0.35 + variation(cluster + 81) * 0.9, Math.sin(angle)).normalize()
+    if (cluster === 0) direction.set(0.1, 1, 0.1).normalize()
+    const local = direction.clone().applyAxisAngle(new Vector3(0, 1, 0), -anchor.seed * 1.37)
+    const radius = 1 / Math.hypot(local.x / anchor.scale[0], local.y / anchor.scale[1], local.z / anchor.scale[2])
+    // 葉の付け根を葉群の内側に置き、輪郭で葉だけが浮くのを防ぐ。
+    const center = origin.addScaledVector(direction, radius * (0.66 + variation(cluster + 87) * 0.10))
     for (let leaf = 0; leaf < 3; leaf += 1) {
       const direction = angle + (leaf - 1) * 0.8
       const forward = new Vector3(Math.cos(direction), 0.22 + variation(cluster * 3 + leaf + 91) * 0.5, Math.sin(direction)).normalize()
@@ -212,7 +229,7 @@ export const createBroadleafCanopyGeometry = (woodland = false) => {
       const right = middle.clone().addScaledVector(across, -0.055)
       const ridge = middle.clone().add(new Vector3(0, 0.025, 0))
       for (const [a, b, c] of [[base, left, ridge], [left, tip, ridge], [tip, right, ridge], [right, base, ridge]]) {
-        addLeafVertex(a, 0, 0); addLeafVertex(b, 1, 0); addLeafVertex(c, 0.5, 1)
+        addLeafVertex(a); addLeafVertex(b); addLeafVertex(c)
       }
     }
   }
@@ -288,6 +305,7 @@ export const createDistantBroadleafCanopyGeometry = () => {
       direction.set(positions.getX(i), positions.getY(i), positions.getZ(i)).normalize()
       normals.setXYZ(i, direction.x, direction.y, direction.z)
     }
+    shiftBroadleafUvs(geometry, seed)
     geometry.scale(scale[0], scale[1], scale[2])
     geometry.rotateY(seed * 1.37)
     geometry.translate(position[0], position[1], position[2])
