@@ -66,9 +66,13 @@ for (const [near, far] of pairs) {
     return lod.getCurrentLevel()
   }
   assert.equal(select(100), 0)
-  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS + 1), 1)
-  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS - 1), 1)
-  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS * (1 - data.CANOPY_LOD_HYSTERESIS) - 1), 0)
+  const radius = Math.max(...entries.map(({ matrix }) => new data.Vector3().setFromMatrixPosition(matrix).distanceTo(lod.position)))
+  const threshold = data.CANOPY_LOD_DISTANCE_METERS + radius
+  assert.equal(lod.levels[1].distance, threshold)
+  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS - 1), 0)
+  assert.equal(select(threshold + 1), 1)
+  assert.equal(select(threshold - 1), 1)
+  assert.equal(select(threshold * (1 - data.CANOPY_LOD_HYSTERESIS) - 1), 0)
   assert.throws(() => data.createCanopyLodCell([], near, far, material), RangeError)
   data.disposeCanopyLodCell(lod)
   near.dispose()

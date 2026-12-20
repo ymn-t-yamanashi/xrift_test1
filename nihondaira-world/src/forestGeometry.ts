@@ -107,6 +107,25 @@ export const createConiferCanopyGeometry = () => {
           indices.push(a, b, a + 4, b, b + 4, a + 4)
         }
       }
+      // 枝先に向かって広がる細い葉群を重ね、輪郭に隙間を作る。
+      for (const spread of [-0.65, 0, 0.65]) {
+        const direction = angle + spread
+        const fx = Math.cos(direction), fz = Math.sin(direction)
+        const baseX = dx * reach * 0.70, baseZ = dz * reach * 0.70
+        const baseY = branchY - reach * 0.12
+        const length = reach * (0.38 + variation(seed * 3 + Math.round((spread + 1) * 10)) * 0.09)
+        const tipY = baseY - reach * (0.03 + Math.abs(spread) * 0.05)
+        const middleX = baseX + fx * length * 0.50, middleZ = baseZ + fz * length * 0.50
+        const middleY = (baseY + tipY) / 2 + reach * 0.045
+        const width = reach * 0.065, start = vertices.length / 3
+        addVertex(baseX, baseY, baseZ, 0, 0.5)
+        addVertex(middleX - fz * width, middleY, middleZ + fx * width, 0.5, 0)
+        addVertex(middleX, middleY + reach * 0.035, middleZ, 0.5, 0.5)
+        addVertex(middleX + fz * width, middleY, middleZ - fx * width, 0.5, 1)
+        addVertex(baseX + fx * length, tipY, baseZ + fz * length, 1, 0.5)
+        indices.push(start, start + 1, start + 2, start + 1, start + 4, start + 2,
+          start + 4, start + 3, start + 2, start + 3, start, start + 2)
+      }
     }
   })
   // 枝の付け根を不規則な葉群でつなぐ。
@@ -120,7 +139,7 @@ export const createConiferCanopyGeometry = () => {
     for (let segment = 0; segment <= segments; segment += 1) {
       const angle = segment / segments * Math.PI * 2
       const wave = Math.sin(angle * 3 + ring * 0.8)
-      const r = radius * (1 + wave * 0.15 + Math.sin(angle * 5 - ring) * 0.06)
+      const r = radius * 0.82 * (1 + wave * 0.15 + Math.sin(angle * 5 - ring) * 0.06)
       addVertex(Math.cos(angle) * r, height + wave * radius * 0.07,
         Math.sin(angle) * r, segment / segments, height / 4.08)
     }

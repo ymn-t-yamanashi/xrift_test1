@@ -1,8 +1,8 @@
 import { InstancedMesh, LOD, Matrix4, Vector3, type BufferGeometry, type Material } from 'three'
 import type { SpatialInstance } from './spatialInstances'
 
-export const CANOPY_CELL_SIZE_METERS = 240
-export const CANOPY_LOD_DISTANCE_METERS = 180
+export const CANOPY_CELL_SIZE_METERS = 160
+export const CANOPY_LOD_DISTANCE_METERS = 90
 export const CANOPY_LOD_HYSTERESIS = 0.12
 
 // 区画の中心を基準に、同じ配置と色を近距離・遠距離の両方で使用する。
@@ -13,6 +13,13 @@ export const createCanopyLodCell = (
   const center = new Vector3()
   for (const { matrix } of entries) center.add(new Vector3().setFromMatrixPosition(matrix))
   center.divideScalar(entries.length)
+  // 区画の端にある木も、カメラに近い間は近距離形状を保つ。
+  let radius = 0
+  const position = new Vector3()
+  for (const { matrix } of entries) {
+    position.setFromMatrixPosition(matrix)
+    radius = Math.max(radius, position.distanceTo(center))
+  }
   const near = new InstancedMesh(nearGeometry, material, entries.length)
   const far = new InstancedMesh(farGeometry, material, entries.length)
   const relative = new Matrix4()
@@ -37,7 +44,7 @@ export const createCanopyLodCell = (
   const lod = new LOD()
   lod.position.copy(center)
   lod.addLevel(near, 0)
-  lod.addLevel(far, CANOPY_LOD_DISTANCE_METERS, CANOPY_LOD_HYSTERESIS)
+  lod.addLevel(far, CANOPY_LOD_DISTANCE_METERS + radius, CANOPY_LOD_HYSTERESIS)
   return lod
 }
 
