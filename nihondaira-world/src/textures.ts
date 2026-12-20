@@ -1,4 +1,5 @@
-import { CanvasTexture, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
+import { CanvasTexture, ClampToEdgeWrapping, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
+import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -39,6 +40,19 @@ const fillWrappedEllipse = (
       context.fill()
     }
   }
+}
+
+export const createRoadPaintTexture = (hex: string) => {
+  const rgb = Number.parseInt(hex.slice(1), 16)
+  const base: [number, number, number] = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255]
+  const texture = createTexture(ROAD_PAINT_WIDTH, ROAD_PAINT_HEIGHT, (context, width, height) => {
+    const image = context.createImageData(width, height)
+    image.data.set(createRoadPaintPixels(base))
+    context.putImageData(image, 0, 0)
+  })
+  texture.wrapS = ClampToEdgeWrapping
+  texture.anisotropy = 4
+  return texture
 }
 
 export const createRoadTexture = () => createTexture(512, 512, (context, width, height) => {

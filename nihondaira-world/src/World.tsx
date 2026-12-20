@@ -12,6 +12,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
+import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createRoadsideThicket, createThicketGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createDistantRidgeGeometry, DISTANT_RIDGES } from './distantRidges'
@@ -23,7 +24,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailSampleIndices 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
-import { createBarkTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBarkTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -242,6 +243,7 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
+  const uvs: number[] = []
 
   for (const side of [-1, 1]) {
     const sideStart = vertices.length / 3
@@ -253,9 +255,11 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const halfWidth = 0.08 / 2
       vertices.push(
-        centerX - miter.x / normalLength * halfWidth, point.y + 0.06, centerZ - miter.z / normalLength * halfWidth,
-        centerX + miter.x / normalLength * halfWidth, point.y + 0.06, centerZ + miter.z / normalLength * halfWidth,
+        centerX - miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + 0.004, centerZ - miter.z / normalLength * halfWidth,
+        centerX + miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + 0.004, centerZ + miter.z / normalLength * halfWidth,
       )
+      const along = point.distanceMeters / ROAD_PAINT_PERIOD_METERS + (side < 0 ? 0.37 : 0)
+      uvs.push(0, along, 1, along)
     })
 
     for (let index = 0; index < points.length - 1; index += 1) {
@@ -266,6 +270,7 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[]) => {
   }
 
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
@@ -371,9 +376,9 @@ const createTerrainGeometry = (
   return { terrain: geometry, drainage: drainageGeometry }
 }
 
-const RoadMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
+const RoadMarkings = ({ points, paint }: { points: readonly RoadPoint[]; paint: CanvasTexture }) => {
   const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points), [points])
-  const edgeMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadLine, roughness: 0.8, side: DoubleSide }), [])
+  const edgeMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.8, side: DoubleSide }), [paint])
   useEffect(() => () => {
     edgeGeometry.dispose()
     edgeMaterial.dispose()
@@ -389,6 +394,7 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const indices: number[] = []
+  const uvs: number[] = []
   const whiteCenterline = OBSERVED_WHITE_DASHED_CENTERLINE
   const lineWidth = whiteCenterline.widthMeters
   const verticalOffset = ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS
@@ -415,18 +421,22 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[]) => {
       end.x + endNormal.x * endHalfWidth, end.y + verticalOffset, end.z + endNormal.z * endHalfWidth,
       end.x - endNormal.x * endHalfWidth, end.y + verticalOffset, end.z - endNormal.z * endHalfWidth,
     )
+    const startV = start.distanceMeters / ROAD_PAINT_PERIOD_METERS + 0.23
+    const endV = end.distanceMeters / ROAD_PAINT_PERIOD_METERS + 0.23
+    uvs.push(0, startV, 1, startV, 0, endV, 1, endV)
     indices.push(firstVertex, firstVertex + 2, firstVertex + 1, firstVertex + 1, firstVertex + 2, firstVertex + 3)
   }
 
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
 }
 
-const CenterLineMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
+const CenterLineMarkings = ({ points, paint }: { points: readonly RoadPoint[]; paint: CanvasTexture }) => {
   const whiteDashedGeometry = useMemo(() => createWhiteCenterLineGeometry(points), [points])
-  const whiteMaterial = useMemo(() => new MeshStandardMaterial({ color: '#e8e7e0', roughness: 0.88, side: DoubleSide }), [])
+  const whiteMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.88, side: DoubleSide }), [paint])
   useEffect(() => () => {
     whiteDashedGeometry.dispose()
     whiteMaterial.dispose()
@@ -1897,7 +1907,16 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
-  const orangeCenterLineMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadCenterLine, roughness: 0.84 }), [])
+  const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
+  const orangePaint = useMemo(() => {
+    const texture = createRoadPaintTexture(COLORS.roadCenterLine)
+    // 道路UVの中央付近を塗装幅へ展開する。幅員差はクランプで吸収する。
+    texture.repeat.x = 7.5 / ORANGE_CENTER_LINE_WIDTH_METERS
+    texture.offset.x = 0.5 - 0.5 * texture.repeat.x
+    texture.offset.y = 0.11
+    return texture
+  }, [])
+  const orangeCenterLineMaterial = useMemo(() => new MeshStandardMaterial({ map: orangePaint, roughness: 0.84 }), [orangePaint])
 
   useEffect(() => () => {
     roadGeometry.dispose()
@@ -1905,15 +1924,17 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     roadRoughnessTexture.dispose()
     roadMaterial.dispose()
     orangeCenterLineMaterial.dispose()
-  }, [roadGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial])
+    whitePaint.dispose()
+    orangePaint.dispose()
+  }, [roadGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
 
   return (
     <>
       <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
         <mesh geometry={roadGeometry} material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow />
       </RigidBody>
-      <RoadMarkings points={points} />
-      <CenterLineMarkings points={points} />
+      <RoadMarkings points={points} paint={whitePaint} />
+      <CenterLineMarkings points={points} paint={whitePaint} />
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
       <ObservedPavementChevrons points={points} />
