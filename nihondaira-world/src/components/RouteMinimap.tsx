@@ -9,6 +9,7 @@ import { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_TOLL
 import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from '../routeMap'
 import { getHorizontalMovementSpeedMetersPerSecond, getRouteProgress, MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND } from '../routeProgress'
 import { getRoadRenderPointAtDistance, getRoadRenderSlice } from '../roadGeometry'
+import { dismissCourseArrival, getCourseArrivalState, INITIAL_COURSE_ARRIVAL } from '../courseArrival'
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
@@ -29,6 +30,8 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
   const previousMovementPosition = useRef<{ x: number; z: number } | null>(null)
   const smoothedMovementSpeed = useRef(0)
   const [confirmReturnToStart, setConfirmReturnToStart] = useState(false)
+  const arrivalRef = useRef(INITIAL_COURSE_ARRIVAL)
+  const [showArrival, setShowArrival] = useState(false)
   const { teleport } = useTeleport()
   const spawnPoint = useMemo(() => getRoadRenderPointAtDistance(SPAWN_DISTANCE_METERS), [])
   const routePolyline = useMemo(
@@ -74,6 +77,8 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
       position: [destination.x, destination.y, destination.z],
       yaw: spawnPoint.heading * 180 / Math.PI + 180,
     })
+    arrivalRef.current = dismissCourseArrival(arrivalRef.current)
+    setShowArrival(false)
     setConfirmReturnToStart(false)
   }
 
@@ -96,6 +101,11 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
     worldRoot.updateWorldMatrix(true, false)
     cameraLocalPosition.current ??= new Vector3()
     const playerPosition = worldRoot.worldToLocal(cameraLocalPosition.current.copy(cameraWorldPosition.current))
+    const arrival = getCourseArrivalState(arrivalRef.current, playerPosition, courseEndWorld)
+    if (arrival !== arrivalRef.current) {
+      arrivalRef.current = arrival
+      setShowArrival(arrival.visible)
+    }
     const previousPosition = previousMovementPosition.current
     if (previousPosition) {
       const movementDistance = Math.hypot(playerPosition.x - previousPosition.x, playerPosition.z - previousPosition.z)
@@ -243,6 +253,33 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
           </div>
           <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂側旧料金所跡です。</small>
         </div>
+        {showArrival && (
+          <div
+            role="status"
+            style={{
+              marginTop: '7px', padding: '8px', borderRadius: '6px',
+              background: '#e5f3eb', color: '#20583a', fontSize: '11px', lineHeight: 1.4,
+            }}
+          >
+            <strong>代表コースの終点付近です</strong>
+            <div>周辺の探索を続けることもできます。</div>
+            <button
+              type="button"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                arrivalRef.current = dismissCourseArrival(arrivalRef.current)
+                setShowArrival(false)
+              }}
+              style={{
+                marginTop: '5px', border: '1px solid #397451', borderRadius: '5px',
+                padding: '4px 7px', background: '#fff', color: '#20583a', fontSize: '10px', pointerEvents: 'auto',
+              }}
+            >
+              閉じる
+            </button>
+          </div>
+        )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', paddingTop: '7px', pointerEvents: 'auto' }}>
           {!confirmReturnToStart ? (
             <button

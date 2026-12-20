@@ -327,6 +327,7 @@ console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.l
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
+node "${repo_root}/scripts/verify-course-arrival.mjs"
 node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-tint.mjs"
 node "${repo_root}/scripts/verify-terrain-surface.mjs"
