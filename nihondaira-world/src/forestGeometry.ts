@@ -8,28 +8,36 @@ const variation = (seed: number) => {
 
 export const createTreeWoodGeometry = (includeBranches = true) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
-  const addWood = (from: number[], to: number[], base: number, tip: number) => {
+  const addWood = (from: number[], to: number[], base: number, tip: number, rootFlare = false) => {
     const start = new Vector3(...from), end = new Vector3(...to)
     const direction = end.clone().sub(start).normalize()
     const across = new Vector3(1, 0, 0).cross(direction).normalize()
     const other = direction.clone().cross(across).normalize()
     const first = vertices.length / 3, sides = 5
-    for (let ring = 0; ring < 2; ring += 1) {
-      const center = ring ? end : start, radius = ring ? tip : base
+    const rings = rootFlare ? [0, 0.43, 1] : [0, 1]
+    for (const t of rings) {
+      const center = start.clone().lerp(end, t)
       for (let side = 0; side <= sides; side += 1) {
+        const rootVariation = variation(side % sides + 41)
+        const radius = rootFlare && t === 0 ? base * (1.55 + rootVariation * 0.55)
+          : rootFlare && t < 1 ? base * (0.95 + rootVariation * 0.25)
+            : base + (tip - base) * t
         const angle = side / sides * Math.PI * 2
         const point = center.clone().addScaledVector(across, Math.cos(angle) * radius)
           .addScaledVector(other, Math.sin(angle) * radius)
         vertices.push(point.x, point.y, point.z)
-        uvs.push(side / sides, ring)
+        uvs.push(side / sides, t)
       }
     }
-    for (let side = 0; side < sides; side += 1) {
-      const a = first + side, b = a + sides + 1
-      indices.push(a, a + 1, b, a + 1, b + 1, b)
+    for (let ring = 0; ring < rings.length - 1; ring += 1) {
+      for (let side = 0; side < sides; side += 1) {
+        const a = first + ring * (sides + 1) + side, b = a + sides + 1
+        indices.push(a, a + 1, b, a + 1, b + 1, b)
+      }
     }
   }
-  addWood([0, -0.12, 0], [0.025, 0.42, -0.01], 0.20, 0.14)
+  // 根元を地中へ広げ、幹へ滑らかにつなぐ。
+  addWood([0, -0.22, 0], [0.025, 0.42, -0.01], 0.20, 0.14, true)
   addWood([0.025, 0.42, -0.01], [0.03, 1.65, 0.025], 0.14, 0.09)
   addWood([0.03, 1.65, 0.025], [-0.04, 2.7, 0.02], 0.09, 0.045)
   addWood([-0.04, 2.7, 0.02], [0.04, 3.05, 0], 0.045, 0.012)

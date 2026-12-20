@@ -30,11 +30,17 @@ for (const [name, geometry] of geometries) {
   assert.ok(Number.isInteger(triangles) && triangles > 0, name)
   geometry.computeBoundingBox()
   const box = geometry.boundingBox
-  assert.ok(box.min.y >= -0.13 && box.max.y <= 4.1, `${name}の高さが範囲外です`)
+  assert.ok(box.min.y >= -0.25 && box.max.y <= 4.1, `${name}の高さが範囲外です`)
   assert.ok(box.min.x >= -1.6 && box.max.x <= 1.6 && box.min.z >= -1.6 && box.max.z <= 1.6, name)
   counts.push(triangles)
   geometry.dispose()
 }
 assert.ok(counts[1] > counts[0], '広葉樹の枝がありません')
+assert.ok(counts[0] <= 50 && counts[1] <= 170, '幹の三角形数が予算を超えています')
+const root = forest.createTreeWoodGeometry(false)
+const rootPositions = root.getAttribute('position')
+const radii = Array.from({ length: 5 }, (_, i) => Math.hypot(rootPositions.getX(i), rootPositions.getZ(i)))
+assert.ok(Math.min(...radii) > 0.30 && Math.max(...radii) - Math.min(...radii) > 0.02, '根元の張り出しが不足しています')
+root.dispose()
 assert.ok(counts[2] <= 700 && counts[3] <= 700, '樹冠の三角形数が予算を超えています')
 console.log(`樹木形状検証成功: ${geometries.map(([name], i) => `${name}${counts[i]}三角形`).join(' / ')}`)
