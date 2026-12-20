@@ -10,6 +10,7 @@ const bundle = await build({
       export * from './shizuokaTerrain'
       export * from './terrainHillside'
       export { getSummitTerrainHeight } from './summitTerrain'
+      export { getFoldedTerrainHeight } from './foldedTerrain'
       export { getTerrainReferenceHeight } from './terrainReferenceHeight'
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export * from './routeSpatialIndex'
@@ -60,7 +61,9 @@ for (const { station, offset, height } of baseline.samples) {
   const newReference = d.getTerrainReferenceHeight(x, z, points, projection.nearestHeight, projection.nearestDistance, halfWidth)
   const oldReference = d.getTerrainReferenceHeight(x, z, legacyPoints, oldProjection.nearestHeight, oldProjection.nearestDistance, halfWidth)
   const previousHeight = height + relief + hillsideCorrection + newReference - oldReference
-  const expected = d.getSummitTerrainHeight(x, z, points, projection.nearestDistance, halfWidth, previousHeight)
+  const folded = d.getFoldedTerrainHeight(x, z, points, projection.nearestDistance, projection.nearestDistanceMeters,
+    projection.nearestHeight, halfWidth, previousHeight)
+  const expected = d.getSummitTerrainHeight(x, z, points, projection.nearestDistance, halfWidth, folded)
   const error = Math.abs(actual - expected)
   maxError = Math.max(maxError, error)
   assert.ok(error <= 0.01, `公開標高の加算前の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)

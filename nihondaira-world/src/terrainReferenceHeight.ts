@@ -3,6 +3,10 @@ import { WORLD_CONFIG } from './constants'
 
 interface HeightRoute { points: readonly RouteSegmentPoint[]; index: RouteSegmentIndexNode }
 const routes = new WeakMap<readonly RouteSegmentPoint[], HeightRoute>()
+const smooth = (value: number) => {
+  const t = Math.max(0, Math.min(1, value))
+  return t * t * (3 - 2 * t)
+}
 
 const getHeightRoute = (points: readonly RouteSegmentPoint[]) => {
   const cached = routes.get(points)
@@ -34,7 +38,7 @@ export const getTerrainReferenceHeight = (
   const route = getHeightRoute(points)
   const transition = Math.max(12, Math.min(80, nearestDistance * 0.25))
   const limitSquared = (nearestDistance + transition) ** 2
-  let weightedHeight = 0, totalWeight = 0
+  let weightedHeight = 0, weightedHeightSquared = 0, totalWeight = 0
   const visit = (node: RouteSegmentIndexNode) => {
     if (boundsDistanceSquared(x, z, node) >= limitSquared) return
     if (node.segmentIndices) {
@@ -48,7 +52,9 @@ export const getTerrainReferenceHeight = (
         if (distance < limitSquared) {
           const gap = Math.max(0, Math.sqrt(distance) - nearestDistance)
           const weight = Math.max(0, 1 - gap / transition) ** 4
-          weightedHeight += (a.y + (b.y - a.y) * t) * weight
+          const height = a.y + (b.y - a.y) * t
+          weightedHeight += height * weight
+          weightedHeightSquared += height * height * weight
           totalWeight += weight
         }
       }
@@ -59,6 +65,13 @@ export const getTerrainReferenceHeight = (
   }
   visit(route.index)
   if (totalWeight === 0) return nearestHeight
-  const protection = shoulderBlend * shoulderBlend * (3 - 2 * shoulderBlend)
-  return nearestHeight + (weightedHeight / totalWeight - nearestHeight) * protection
+  const originalProtection = shoulderBlend * shoulderBlend * (3 - 2 * shoulderBlend)
+  // 折返しで高低差のある道路が近接すると、最近傍の切替で地表に段差ができる。
+  // 路肩の外側だけで高さの分散に応じて補間を早める。
+  const mean = weightedHeight / totalWeight
+  const deviation = Math.sqrt(Math.max(0, weightedHeightSquared / totalWeight - mean * mean))
+  const fold = smooth((deviation - 0.75) / 1.75)
+    * smooth((nearestDistance - roadHalfWidth - WORLD_CONFIG.terrainRoadCutMargin) / 2)
+  const protection = originalProtection + (1 - originalProtection) * fold
+  return nearestHeight + (mean - nearestHeight) * protection
 }

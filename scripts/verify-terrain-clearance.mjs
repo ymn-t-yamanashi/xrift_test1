@@ -44,8 +44,8 @@ assert(roadWidthProfile.length === 2 && roadWidthProfile[0].width === 6
   && roadWidthProfile[1].from === 5719.113 && roadWidthProfile[1].width === 7,
 '道路交通センサスの幅員プロファイルがありません')
 assert(worldSource.includes('const appendTerrainTriangle')
-  && worldSource.includes('roadDistances[current] >= roadCutDistances[current]')
-  && worldSource.includes('getClippedEdgeVertex(current, next)'), '地形が道路回廊でクリップされていません')
+  && worldSource.includes('roadDistances[i] - roadCutDistances[i]')
+  && worldSource.includes('getClippedEdgeVertex(a, b, level)'), '地形が道路回廊でクリップされていません')
 const shoulderSource = fs.readFileSync(new URL('../nihondaira-world/src/terrainShoulder.ts', import.meta.url), 'utf8')
 assert(worldSource.includes('appendTerrainShoulderSurface(points, routeSegmentIndex')
   && fs.readFileSync(new URL('../nihondaira-world/src/terrainShoulderSurface.ts', import.meta.url), 'utf8').includes('appendTerrainShoulder(points, side')

@@ -6,6 +6,7 @@ import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight, getShizuokaRe
 import { getTunnelTerrainHeight, isTunnelTerrainInfluence } from './tunnelTerrain'
 import { getNearestRouteProjection, type createRouteSegmentIndex } from './routeSpatialIndex'
 import { getSummitTerrainHeight } from './summitTerrain'
+import { getFoldedTerrainHeight } from './foldedTerrain'
 
 export const getTerrainHeight = (
   x: number,
@@ -33,6 +34,7 @@ export const getTerrainHeight = (
     const ground = getShizuokaRoadsideGroundHeight(x, z) ?? getShizuokaGroundHeight(x, z)
     height = getTunnelTerrainHeight(height, nearestHeight, nearestDistanceMeters, nearestDistance, ground)
   }
+  height = getFoldedTerrainHeight(x, z, points, nearestDistance, nearestDistanceMeters, nearestHeight, roadHalfWidth, height)
   height = getSummitTerrainHeight(x, z, points, nearestDistance, roadHalfWidth, height)
   return {
     height,

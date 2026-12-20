@@ -331,10 +331,10 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     return vertex
   }
 
-  const getClippedEdgeVertex = (firstIndex: number, secondIndex: number) => {
+  const getClippedEdgeVertex = (firstIndex: number, secondIndex: number, level: number) => {
     const lowIndex = Math.min(firstIndex, secondIndex)
     const highIndex = Math.max(firstIndex, secondIndex)
-    const key = `${lowIndex}:${highIndex}`
+    const key = `${lowIndex}:${highIndex}:${level}`
     const existingIndex = clippedEdgeVertices.get(key)
     if (existingIndex !== undefined) return existingIndex
 
@@ -342,7 +342,7 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     const highOffset = highIndex * 3
     const lowClearance = roadDistances[lowIndex] - roadCutDistances[lowIndex]
     const highClearance = roadDistances[highIndex] - roadCutDistances[highIndex]
-    const fraction = getTerrainCutFraction(lowClearance, highClearance)
+    const fraction = getTerrainCutFraction(lowClearance - level, highClearance - level)
     const clippedIndex = vertices.length / 3
     const x = vertices[lowOffset] + (vertices[highOffset] - vertices[lowOffset]) * fraction
     const z = vertices[lowOffset + 2] + (vertices[highOffset + 2] - vertices[lowOffset + 2]) * fraction
@@ -350,29 +350,35 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
     const y = getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, ground)
     vertices.push(x, y, z)
+    roadDistances[clippedIndex] = level
+    roadCutDistances[clippedIndex] = 0
     clippedEdgeVertices.set(key, clippedIndex)
     return clippedIndex
   }
 
   const appendTerrainTriangle = (triangle: [number, number, number]) => {
-    const clippedPolygon: number[] = []
-    for (let index = 0; index < triangle.length; index += 1) {
-      const current = triangle[index]
-      const next = triangle[(index + 1) % triangle.length]
-      const currentInside = roadDistances[current] >= roadCutDistances[current]
-      const nextInside = roadDistances[next] >= roadCutDistances[next]
-
-      if (currentInside && nextInside) {
-        clippedPolygon.push(next)
-      } else if (currentInside) {
-        clippedPolygon.push(getClippedEdgeVertex(current, next))
-      } else if (nextInside) {
-        clippedPolygon.push(getClippedEdgeVertex(current, next), next)
-      }
+    const clearance = (i: number) => roadDistances[i] - roadCutDistances[i]
+    if (triangle.every(i => clearance(i) >= WORLD_CONFIG.terrainRoadCutOverlap)) {
+      indices.push(...triangle)
+      return
     }
-
-    for (let index = 1; index < clippedPolygon.length - 1; index += 1) {
-      indices.push(clippedPolygon[0], clippedPolygon[index], clippedPolygon[index + 1])
+    if (triangle.every(i => clearance(i) < 0)) return
+    const clip = (polygon: number[], level: number, above: boolean) => {
+      const result: number[] = []
+      for (let i = 0; i < polygon.length; i++) {
+        const a = polygon[i], b = polygon[(i + 1) % polygon.length]
+        const insideA = above ? clearance(a) >= level : clearance(a) <= level
+        const insideB = above ? clearance(b) >= level : clearance(b) <= level
+        if (insideA !== insideB) result.push(getClippedEdgeVertex(a, b, level))
+        if (insideB) result.push(b)
+      }
+      return result
+    }
+    const clipped = clip(triangle, 0, true)
+    // 路肩との重なりを外端で分割し、急斜面の三角形が路肩へ突き出すのを防ぐ。
+    const level = WORLD_CONFIG.terrainRoadCutOverlap
+    for (const polygon of [clip(clipped, level, false), clip(clipped, level, true)]) {
+      for (let i = 1; i < polygon.length - 1; i++) indices.push(polygon[0], polygon[i], polygon[i + 1])
     }
   }
 

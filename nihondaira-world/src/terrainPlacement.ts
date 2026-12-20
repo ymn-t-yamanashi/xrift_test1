@@ -134,25 +134,33 @@ export const getClippedTerrainCellTriangles = (
     cache.set(key, result)
     return result
   }
-  const intersection = (a: CutVertex, b: CutVertex): CutVertex => {
-    const t = getTerrainCutFraction(a.clearance, b.clearance)
+  const intersection = (a: CutVertex, b: CutVertex, level: number): CutVertex => {
+    const t = getTerrainCutFraction(a.clearance - level, b.clearance - level)
     const vx = a.x + (b.x - a.x) * t, vz = a.z + (b.z - a.z) * t
     const ground = getTerrainHeight(vx, vz, points, index)
-    return { x: vx, y: getTerrainMeshVertexHeight(vx, vz, points, index, ground), z: vz, clearance: 0 }
+    return { x: vx, y: getTerrainMeshVertexHeight(vx, vz, points, index, ground), z: vz, clearance: level }
+  }
+  const clip = (polygon: CutVertex[], level: number, above: boolean) => {
+    const result: CutVertex[] = []
+    for (let i = 0; i < polygon.length; i++) {
+      const a = polygon[i], b = polygon[(i + 1) % polygon.length]
+      const insideA = above ? a.clearance >= level : a.clearance <= level
+      const insideB = above ? b.clearance >= level : b.clearance <= level
+      if (insideA !== insideB) result.push(intersection(a, b, level))
+      if (insideB) result.push(b)
+    }
+    return result
   }
   const result: TerrainSurfaceTriangle[] = []
   for (const triangle of getTerrainCellTriangles(grid, col, row, points, index)) {
     const corners = triangle.map(vertex)
     // 元の三角形の外側では切り抜き境界の再計算は不要。
     if (testPoint && getTerrainTriangleHeight(testPoint.x, testPoint.z, [corners[0], corners[1], corners[2]]) === null) continue
-    const polygon: CutVertex[] = []
-    for (let i = 0; i < 3; i++) {
-      const a = corners[i], b = corners[(i + 1) % 3]
-      if (a.clearance >= 0 && b.clearance >= 0) polygon.push(b)
-      else if (a.clearance >= 0) polygon.push(intersection(a, b))
-      else if (b.clearance >= 0) polygon.push(intersection(a, b), b)
-    }
-    for (let i = 1; i < polygon.length - 1; i++) {
+    const level = WORLD_CONFIG.terrainRoadCutOverlap
+    const clipped = clip(corners, 0, true)
+    const polygons = corners.every(p => p.clearance >= level) ? [corners]
+      : [clip(clipped, level, false), clip(clipped, level, true)]
+    for (const polygon of polygons) for (let i = 1; i < polygon.length - 1; i++) {
       result.push([polygon[0], polygon[i], polygon[i + 1]])
     }
   }

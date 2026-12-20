@@ -57,7 +57,7 @@ const shoulderHeight = (x, z) => {
   return height
 }
 
-let checked = 0, missing = 0, worst = 0, worstAt = '', overlapRise = 0
+let checked = 0, missing = 0, worst = 0, worstAt = '', overlapRise = 0, overlapAt = ''
 for (let station = 5; station < points.at(-1).distanceMeters - 5; station += 5) {
   const frame = d.getRoadRenderPointAtDistance(station, points)
   const half = d.getRoadSurfaceWidthAtDistance(station) / 2
@@ -79,7 +79,10 @@ for (let station = 5; station < points.at(-1).distanceMeters - 5; station += 5) 
       continue
     }
     if (shoulder !== null && terrainHeight !== null && ground.distanceToRoad < half + 3) {
-      overlapRise = Math.max(overlapRise, terrainHeight - shoulder)
+      if (terrainHeight - shoulder > overlapRise) {
+        overlapRise = terrainHeight - shoulder
+        overlapAt = `${station}m / ${side} / ${offset}m / (${x.toFixed(2)}, ${z.toFixed(2)})`
+      }
     }
     const expected = Math.max(...surfaces)
     const actual = d.getTerrainPlacementHeight(x, z, points, index, ground)
@@ -93,6 +96,6 @@ for (let station = 5; station < points.at(-1).distanceMeters - 5; station += 5) 
 }
 assert.ok(checked > 40000, `照合点が不足しています: ${checked}`)
 assert.equal(missing, 0, `路肩と地形の接続に隙間があります: ${missing}点`)
-assert.ok(overlapRise < 0.15, `重なり部分の地形段差が大きすぎます: ${overlapRise.toFixed(3)}m`)
+assert.ok(overlapRise < 0.15, `重なり部分の地形段差が大きすぎます: ${overlapRise.toFixed(3)}m / ${overlapAt}`)
 assert.ok(worst < 0.05, `描画面との最大差 ${worst.toFixed(3)}m (${worstAt})`)
 console.log(`路肩・地形の描画面照合成功: ${checked}点 / 最大差${worst.toFixed(3)}m / 重なり部分の地形上昇${overlapRise.toFixed(3)}m`)

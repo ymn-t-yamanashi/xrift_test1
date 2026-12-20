@@ -39,17 +39,34 @@ export const referenceClippedTerrainHeight = (d, grid, points, index, x, z) => {
         + d.WORLD_CONFIG.terrainRoadCutOverlap }
     })
     const polygon = []
-    for (let i = 1; i <= 3; i++) {
-      const a = corners[(i + 2) % 3], b = corners[i % 3]
+    for (let i = 0; i < 3; i++) {
+      const a = corners[i], b = corners[(i + 1) % 3]
       if ((a.distance < 0) !== (b.distance < 0)) {
         const t = a.distance / (a.distance - b.distance)
         const px = a.x * (1 - t) + b.x * t, pz = a.z * (1 - t) + b.z * t
-        polygon.push({ x: px, z: pz, y: surfaceHeight(px, pz, d.getTerrainHeight(px, pz, points, index)) })
+        polygon.push({ x: px, z: pz, y: surfaceHeight(px, pz, d.getTerrainHeight(px, pz, points, index)), distance: 0 })
       }
       if (b.distance >= 0) polygon.push(b)
     }
-    for (let i = 1; i < polygon.length - 1; i++) {
-      const [a, b, c] = [polygon[0], polygon[i], polygon[i + 1]]
+    const level = d.WORLD_CONFIG.terrainRoadCutOverlap
+    const split = (vertices, above) => {
+      const result = []
+      for (let i = 0; i < vertices.length; i++) {
+        const a = vertices[i], b = vertices[(i + 1) % vertices.length]
+        const insideA = above ? a.distance >= level : a.distance <= level
+        const insideB = above ? b.distance >= level : b.distance <= level
+        if (insideA !== insideB) {
+          const t = (level - a.distance) / (b.distance - a.distance)
+          const px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t
+          result.push({ x: px, z: pz, y: surfaceHeight(px, pz, d.getTerrainHeight(px, pz, points, index)), distance: level })
+        }
+        if (insideB) result.push(b)
+      }
+      return result
+    }
+    const polygons = corners.every(p => p.distance >= level) ? [corners] : [split(polygon, false), split(polygon, true)]
+    for (const face of polygons) for (let i = 1; i < face.length - 1; i++) {
+      const [a, b, c] = [face[0], face[i], face[i + 1]]
       const area = cross(a, b, c.x, c.z)
       if (Math.abs(area) < 1e-12) continue
       const weights = [cross(b, c, x, z) / area, cross(c, a, x, z) / area, cross(a, b, x, z) / area]
