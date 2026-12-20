@@ -11,6 +11,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getBuildingRoofLayout } from './buildingRoof'
 import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
+import { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 
 type XY = readonly [number, number]
@@ -118,6 +119,13 @@ type Vertex = readonly [number, number, number]
 // 急斜面で外形の補間が地表を上回る箇所にも基礎を届かせる。
 export const BUILDING_FOUNDATION_DEPTH_METERS = 4.5
 
+// 用途が分かる商業・公共施設と、用途不明の大規模建物に控えめな外壁仕上げを使う。
+export const usesBuildingFacadeSurface = (site: Pick<BuildingSite, 'source' | 'usages' | 'area' | 'heightMeters'>) =>
+  site.source === 'plateau' && (
+    (site.usages.length > 0 && site.usages.every(usage => ['401', '402', '403', '404', '421', '422'].includes(usage)))
+    || (site.usages.length === 1 && site.usages[0] === '461' && site.area >= 350 && site.heightMeters >= 6.5)
+  )
+
 // 道路縦断と同じ基準へ変換し、斜面上側では最大半階分だけ地中への重なりを許す。
 export const getMappedBuildingBaseHeight = (
   site: BuildingSite, highest: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
@@ -136,20 +144,23 @@ export const getMappedBuildingBaseHeight = (
 export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
   const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
-  const face = (target: typeof body, vertices: readonly Vertex[], color: Color, triangles: readonly number[][]) => {
+  const facadeIndices: number[] = []
+  const face = (target: typeof body, vertices: readonly Vertex[], color: Color, triangles: readonly number[][],
+    indices = target.indices, coordinates?: readonly XY[]) => {
     const first = target.positions.length / 3
     const [a, b, c] = vertices
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
     const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
     const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
     const horizontal = Math.abs(normal[1]) > Math.max(Math.abs(normal[0]), Math.abs(normal[2]))
-    for (const p of vertices) {
+    for (const [i, p] of vertices.entries()) {
       target.positions.push(...p); target.colors.push(color.r, color.g, color.b)
       const scale = BUILDING_SURFACE_PERIOD_METERS
-      target.uvs.push((horizontal || Math.abs(normal[2]) >= Math.abs(normal[0]) ? p[0] : p[2]) / scale,
+      if (coordinates) target.uvs.push(...coordinates[i])
+      else target.uvs.push((horizontal || Math.abs(normal[2]) >= Math.abs(normal[0]) ? p[0] : p[2]) / scale,
         (horizontal ? p[2] : p[1]) / scale)
     }
-    for (const tri of triangles) target.indices.push(...tri.map((i) => first + i))
+    for (const tri of triangles) indices.push(...tri.map((i) => first + i))
   }
   const quad = (target: typeof body, vertices: readonly Vertex[], color: Color) =>
     face(target, vertices, color, [[0, 1, 2], [0, 2, 3]])
@@ -221,7 +232,13 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         const x0 = a[0] + dx * length * t0, z0 = a[1] + dz * length * t0
         const x1 = a[0] + dx * length * t1, z1 = a[1] + dz * length * t1
         quad(body, [[x0, bottom[j], z0], [x1, bottom[j + 1], z1], [x1, base, z1], [x0, base, z0]], foundationColor)
-        quad(body, [[x0, base, z0], [x1, base, z1], [x1, eave, z1], [x0, eave, z0]], wall)
+        const wallVertices: readonly Vertex[] = [[x0, base, z0], [x1, base, z1], [x1, eave, z1], [x0, eave, z0]]
+        if (usesBuildingFacadeSurface(site)) {
+          const scale = BUILDING_FACADE_SURFACE_PERIOD_METERS, phase = (site.id % 7) / 7
+          const u0 = phase + length * t0 / scale, u1 = phase + length * t1 / scale, v1 = (eave - base) / scale
+          face(body, wallVertices, wall, [[0, 1, 2], [0, 2, 3]], facadeIndices,
+            [[u0, 0], [u1, 0], [u1, v1], [u0, v1]])
+        } else quad(body, wallVertices, wall)
       }
       const edge = (t: number, y: number, inset: number): Vertex => [a[0] + dx * t - nx * inset, y, a[1] + dz * t - nz * inset]
       if (!layout) {
@@ -289,5 +306,10 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
     result.setIndex(data.indices); result.computeVertexNormals()
     return result
   }
-  return { body: geometry(body), glass: geometry(glass) }
+  const facadeStart = body.indices.length
+  body.indices.push(...facadeIndices)
+  const bodyGeometry = geometry(body)
+  bodyGeometry.addGroup(0, facadeStart, 0)
+  if (facadeIndices.length) bodyGeometry.addGroup(facadeStart, facadeIndices.length, 1)
+  return { body: bodyGeometry, glass: geometry(glass) }
 }

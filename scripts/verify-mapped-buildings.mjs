@@ -7,6 +7,7 @@ const bundle = await build({
       export * from './mappedBuildings'
       export * from './buildingRoof'
       export * from './buildingSurface'
+      export { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
       export { OSM_BUILDING_FOOTPRINTS } from './osmBuildingData'
       export { PLATEAU_BUILDINGS } from './plateauBuildingData'
       export { ROAD_CENTERLINE_POINTS } from './route'
@@ -51,6 +52,26 @@ for (const site of sites) {
 }
 assert.equal(d.isNearMappedBuilding(-100000, -100000, 5), false)
 const { body, glass } = d.createMappedBuildingGeometry(points, index)
+const facadeSites = sites.filter(d.usesBuildingFacadeSurface)
+assert.ok(facadeSites.length >= 5, '外壁仕上げの対象が不足しています')
+for (const site of sites.filter(s => s.usages.some(u => ['411', '412', '413', '414', '415'].includes(u)) || s.source === 'osm')) {
+  assert.equal(d.usesBuildingFacadeSurface(site), false, '住宅や出典のない建物に外壁仕上げを適用しています')
+}
+const groups = body.groups, bodyIndex = body.getIndex(), bodyPosition = body.getAttribute('position'), bodyUv = body.getAttribute('uv')
+assert.equal(groups.length, 2)
+assert.equal(groups[0].start, 0)
+assert.equal(groups[0].count, groups[1].start)
+assert.equal(groups[1].start + groups[1].count, bodyIndex.count)
+assert.equal(groups[1].materialIndex, 1)
+assert.equal(groups[1].count % 6, 0)
+for (let i = groups[1].start; i < bodyIndex.count; i += 6) {
+  const a = bodyIndex.getX(i), b = bodyIndex.getX(i + 1), c = bodyIndex.getX(i + 2)
+  const length = Math.hypot(bodyPosition.getX(a) - bodyPosition.getX(b), bodyPosition.getZ(a) - bodyPosition.getZ(b))
+  assert.ok(Math.abs((bodyUv.getX(b) - bodyUv.getX(a)) * d.BUILDING_FACADE_SURFACE_PERIOD_METERS - length) < 0.002,
+    '外壁の横方向の模様が伸びています')
+  assert.ok(Math.abs((bodyUv.getY(c) - bodyUv.getY(b)) * d.BUILDING_FACADE_SURFACE_PERIOD_METERS
+    - (bodyPosition.getY(c) - bodyPosition.getY(b))) < 0.002, '外壁の縦方向の模様が伸びています')
+}
 const groundAt = (x, z) => {
   const ground = d.getTerrainHeight(x, z, points, index)
   return d.getTerrainPlacementHeight(x, z, points, index, ground)

@@ -50,6 +50,7 @@ import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionS
 import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createBuildingSurfaceTexture } from './buildingSurface'
+import { createBuildingFacadeSurfaceTexture } from './buildingFacadeSurface'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
@@ -2668,15 +2669,17 @@ const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) 
 const MappedBuildings = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createMappedBuildingGeometry(points, createRouteSegmentIndex(points)), [points])
   const surface = useMemo(createBuildingSurfaceTexture, [])
+  const facade = useMemo(createBuildingFacadeSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: surface, vertexColors: true, roughness: 0.93, side: DoubleSide }), [surface])
+  const facadeMaterial = useMemo(() => new MeshStandardMaterial({ map: facade, vertexColors: true, roughness: 0.94, side: DoubleSide }), [facade])
   const glassMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.08, side: DoubleSide }), [])
   const collider = useMemo(() => [Float32Array.from(geometry.body.getAttribute('position').array),
     Uint32Array.from(geometry.body.getIndex()!.array)] as [Float32Array, Uint32Array], [geometry])
-  useEffect(() => () => { geometry.body.dispose(); geometry.glass.dispose(); material.dispose(); glassMaterial.dispose(); surface.dispose() },
-    [geometry, material, glassMaterial, surface])
+  useEffect(() => () => { geometry.body.dispose(); geometry.glass.dispose(); material.dispose(); facadeMaterial.dispose(); glassMaterial.dispose(); surface.dispose(); facade.dispose() },
+    [geometry, material, facadeMaterial, glassMaterial, surface, facade])
   return <>
     <RigidBody type="fixed" colliders={false} friction={1} restitution={0}><TrimeshCollider args={collider} /></RigidBody>
-    <mesh geometry={geometry.body} material={material} castShadow receiveShadow />
+    <mesh geometry={geometry.body} material={[material, facadeMaterial]} castShadow receiveShadow />
     <mesh geometry={geometry.glass} material={glassMaterial} receiveShadow />
   </>
 }
