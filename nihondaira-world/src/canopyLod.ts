@@ -11,6 +11,7 @@ export const CANOPY_DETAIL_DISTANCE_METERS = 18
 export const createCanopyLodCell = (
   entries: readonly SpatialInstance[], nearGeometry: BufferGeometry, farGeometry: BufferGeometry, material: Material,
   detailedGeometry?: BufferGeometry, detailedMaterial?: Material, farMaterial?: Material,
+  castShadow = true, nearDistance = CANOPY_LOD_DISTANCE_METERS,
 ) => {
   if (entries.length === 0) throw new RangeError('樹冠区画には配置が必要です')
   const center = new Vector3()
@@ -41,7 +42,7 @@ export const createCanopyLodCell = (
   for (const mesh of meshes) {
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    mesh.castShadow = true
+    mesh.castShadow = castShadow
     mesh.receiveShadow = true
     mesh.computeBoundingSphere()
   }
@@ -55,7 +56,7 @@ export const createCanopyLodCell = (
   } else {
     lod.addLevel(near, 0)
   }
-  lod.addLevel(far, CANOPY_LOD_DISTANCE_METERS + radius, CANOPY_LOD_HYSTERESIS)
+  lod.addLevel(far, nearDistance + radius, CANOPY_LOD_HYSTERESIS)
   return lod
 }
 

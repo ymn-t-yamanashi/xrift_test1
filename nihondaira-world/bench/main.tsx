@@ -15,10 +15,11 @@ import { WalkingProbe } from './walking'
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
 const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
-const stations = vegetation ? [696, 3400, 6641.735]
+const orchard = new URLSearchParams(location.search).get('orchard') === '1'
+const stations = orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
-const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99] }
+const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 const plantTarget = (distance: number, fallback: Vector3) => {
   const target = plantTargets[distance]
@@ -34,7 +35,7 @@ const views = stations.map((distance) => {
   const ahead = getRoadRenderPointAtDistance(distance + 18)
   return {
     position: new Vector3(point.x, point.y + 1.65, point.z),
-    target: vegetation ? plantTarget(distance, new Vector3(ahead.x, ahead.y + 1.4, ahead.z)) : new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
+    target: vegetation || orchard ? plantTarget(distance, new Vector3(ahead.x, ahead.y + 1.4, ahead.z)) : new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
   }
 })
 
@@ -59,11 +60,15 @@ const summarize = (samples: Sample[]) => {
 
 function VegetationPreview() {
   useFrame(({ camera, gl, scene }) => {
-    const distance = preview === 'bamboo' ? 6641.735 : 696
+    const distance = preview?.startsWith('orchard') ? 2294 : preview === 'bamboo' ? 6641.735 : 696
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (preview === 'tea-field' || preview === 'bamboo-field') {
+    if (preview === 'orchard-field') {
+      const x = 870, z = 1404, y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
+      position.set(x, y + 2.1, z)
+      target.set(883, 131, 1414)
+    } else if (preview === 'tea-field' || preview === 'bamboo-field') {
       const [x, z] = preview === 'tea-field' ? [579, -109] : [2598, 508]
       const y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
       position.set(x, y + (preview === 'bamboo-field' ? 1.7 : 8), z)

@@ -1,4 +1,4 @@
-import { Color, CylinderGeometry, IcosahedronGeometry, BufferGeometry, Float32BufferAttribute, DataTexture, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, Vector3, Quaternion } from 'three'
+import { Color, CylinderGeometry, IcosahedronGeometry, SphereGeometry, BufferGeometry, Float32BufferAttribute, DataTexture, RGBAFormat, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, Vector3, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -9,7 +9,7 @@ import type { RoadPoint } from './route'
 
 export interface CultivatedPlant {
   x: number; y: number; z: number; angle: number; slope: number; shade: number
-  kind: 'tea' | 'bamboo' | 'shrub'
+  kind: 'tea' | 'bamboo' | 'shrub' | 'orchard'; scale: number
 }
 
 const random = (x: number, z: number, seed: number) => {
@@ -18,7 +18,7 @@ const random = (x: number, z: number, seed: number) => {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296
 }
 
-// 植生図の区画内に茶畝と竹林の候補を置く。畝の向きと間隔は推定。
+// 植生図の区画内に茶畝・竹林・低木・果樹の候補を置く。配置間隔は推定。
 export const createCultivatedPlants = (
   points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   canPlace: (x: number, y: number, z: number, radius: number) => boolean,
@@ -28,7 +28,7 @@ export const createCultivatedPlants = (
   const maxX = grid.minX + grid.cellsX * grid.stepX, maxZ = grid.minZ + grid.cellsZ * grid.stepZ
   for (const area of VEGETATION_AREAS) {
     const [kind, , angle] = area.polygon
-    if (kind !== 'T' && kind !== 'B' && kind !== 'S') continue
+    if (kind !== 'T' && kind !== 'B' && kind !== 'S' && kind !== 'O') continue
     const c = Math.cos(angle), s = Math.sin(angle)
     const x0 = Math.max(grid.minX + 2, area.minX), x1 = Math.min(maxX - 2, area.maxX)
     const z0 = Math.max(grid.minZ + 2, area.minZ), z1 = Math.min(maxZ - 2, area.maxZ)
@@ -36,15 +36,15 @@ export const createCultivatedPlants = (
     const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]]
     const us = corners.map(([x, z]) => x * c + z * s)
     const vs = corners.map(([x, z]) => -x * s + z * c)
-    const du = kind === 'T' ? 2.15 : kind === 'B' ? 3.6 : 2.8
-    const dv = kind === 'T' ? 1.9 : kind === 'B' ? 3.6 : 2.8
+    const du = kind === 'T' ? 2.15 : kind === 'B' ? 3.6 : kind === 'O' ? 5.5 : 2.8
+    const dv = kind === 'T' ? 1.9 : kind === 'B' ? 3.6 : kind === 'O' ? 5 : 2.8
     for (let i = Math.ceil(Math.min(...us) / du); i <= Math.floor(Math.max(...us) / du); i++) {
       for (let j = Math.ceil(Math.min(...vs) / dv); j <= Math.floor(Math.max(...vs) / dv); j++) {
         const u = i * du + (kind !== 'T' ? (random(i, j, 7) - 0.5) * 1.1 : 0)
         const v = j * dv + (kind !== 'T' ? (random(i, j, 8) - 0.5) * 1.1 : 0)
         const x = u * c - v * s, z = u * s + v * c
         if (x < grid.minX + 2 || x > maxX - 2 || z < grid.minZ + 2 || z > maxZ - 2) continue
-        const radius = kind === 'T' ? 1.18 : kind === 'B' ? 1.3 : 0.85
+        const radius = kind === 'T' ? 1.18 : kind === 'B' ? 1.3 : kind === 'O' ? 1.75 : 0.85
         if (!isInsideVegetationArea(x, z, area, radius + 1)) continue
         // 茶畝の両端も区画内に収める。
         if (kind === 'T' && (!isInsideVegetationArea(x + c, z + s, area, 0.6)
@@ -64,7 +64,8 @@ export const createCultivatedPlants = (
           slope = Math.atan2(at(x + c, z + s) - at(x - c, z - s), 2)
         }
         plants.push({ x, y: y - 0.06, z, angle: kind === 'T' ? angle : random(i, j, 9) * Math.PI * 2,
-          slope, shade: 0.83 + random(i, j, 10) * 0.17, kind: kind === 'T' ? 'tea' : kind === 'B' ? 'bamboo' : 'shrub' })
+          slope, shade: 0.83 + random(i, j, 10) * 0.17, scale: kind === 'O' ? 0.88 + random(i, j, 11) * 0.2 : 1,
+          kind: kind === 'T' ? 'tea' : kind === 'B' ? 'bamboo' : kind === 'O' ? 'orchard' : 'shrub' })
       }
     }
   }
@@ -140,6 +141,78 @@ export const createTeaLeafTexture = () => {
   texture.generateMipmaps = true
   texture.needsUpdate = true
   return texture
+}
+
+// 果樹の種類は植生図から確定できないため、剪定した樹冠を概形で表す。
+export const createOrchardTreeGeometry = (distant = false) => {
+  const parts: BufferGeometry[] = []
+  const branch = (a: Vector3, b: Vector3, radius: number) => {
+    const direction = b.clone().sub(a)
+    const wood = new CylinderGeometry(radius * 0.64, radius, direction.length(), distant ? 4 : 6, 1, true)
+    wood.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize()))
+    wood.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+    parts.push(colored(wood, '#65513a'))
+  }
+  branch(new Vector3(0, -0.15, 0), new Vector3(0.06, 1.35, 0), 0.16)
+  const foliage = (x: number, y: number, z: number, sx: number, sy: number, sz: number, seed: number, detail: number) => {
+    const leaf = distant ? new IcosahedronGeometry(1, 0) : new SphereGeometry(1, detail ? 10 : 5, detail ? 6 : 3)
+    const pos = leaf.getAttribute('position')
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i)
+      const r = 1 + Math.sin(vx * 9 + vz * 7 + seed) * 0.13 + Math.sin(vy * 8 - vz * 6 + seed) * 0.09
+      pos.setXYZ(i, vx * r, vy * r, vz * r)
+    }
+    leaf.scale(sx, sy, sz)
+    leaf.rotateY(seed * 1.37)
+    leaf.translate(x, y, z)
+    const g = colored(leaf, ['#587333', '#68813b', '#4e6c30'][seed % 3])
+    const colors = g.getAttribute('color'), vertices = g.getAttribute('position')
+    for (let i = 0; i < colors.count; i++) {
+      const brightness = Math.max(0.62, Math.min(1.18, 0.90 + (vertices.getY(i) - y) / sy * 0.23))
+      colors.setXYZ(i, colors.getX(i) * brightness, colors.getY(i) * brightness, colors.getZ(i) * brightness)
+    }
+    parts.push(g)
+  }
+  const clusters = distant ? 3 : 5
+  for (let i = 0; i < clusters; i++) {
+    const angle = i * Math.PI * 2 / clusters + 0.25
+    const x = Math.cos(angle) * 0.73, z = Math.sin(angle) * 0.73
+    const y = 1.85 + (i % 3) * 0.12
+    if (!distant) branch(new Vector3(0.04, 0.82 + (i % 2) * 0.18, 0), new Vector3(x, y, z), 0.075)
+    foliage(x, y, z, 0.84 + (i % 2) * 0.12, 0.76 + (i % 3) * 0.08, 0.84, i, distant ? 0 : 1)
+
+  }
+  if (!distant) {
+    const positions: number[] = [], colors: number[] = [], uv: number[] = []
+    const palette = [new Color('#637d37'), new Color('#758943'), new Color('#526e30')]
+    for (let cluster = 0; cluster < 28; cluster++) {
+      const angle = cluster * 2.39996, radius = 0.90 + 0.19 * Math.sin(cluster * 3.7)
+      const center = new Vector3(Math.cos(angle) * radius, 1.7 + (cluster % 7) * 0.15, Math.sin(angle) * radius)
+      for (let j = 0; j < 4; j++) {
+        const heading = angle + (j - 1.5) * 0.72
+        const forward = new Vector3(Math.cos(heading), 0.18 + (j % 2) * 0.32, Math.sin(heading))
+        const side = new Vector3(-Math.sin(heading), 0, Math.cos(heading))
+        const tip = center.clone().addScaledVector(forward, 0.18 + (j % 3) * 0.035)
+        const mid = center.clone().lerp(tip, 0.47)
+        const left = mid.clone().addScaledVector(side, 0.045), right = mid.clone().addScaledVector(side, -0.045)
+        const ridge = mid.clone().add(new Vector3(0, 0.022, 0))
+        const color = palette[(cluster + j) % palette.length]
+        for (const v of [center, left, ridge, left, tip, ridge, tip, right, ridge, right, center, ridge]) {
+          positions.push(v.x, v.y, v.z); colors.push(color.r, color.g, color.b); uv.push(0.5, 0.5)
+        }
+      }
+    }
+    const leaves = new BufferGeometry()
+    leaves.setAttribute('position', new Float32BufferAttribute(positions, 3))
+    leaves.setAttribute('color', new Float32BufferAttribute(colors, 3))
+    leaves.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+    leaves.computeVertexNormals()
+    parts.push(leaves)
+  }
+  const merged = mergeGeometries(parts)
+  parts.forEach(g => g.dispose())
+  if (!merged) throw new Error('果樹の形状を結合できません')
+  return merged
 }
 
 export const createMappedShrubGeometry = () => {

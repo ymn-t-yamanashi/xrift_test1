@@ -18,18 +18,19 @@ const bundle = await build({
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const plants = d.createCultivatedPlants(points, index, () => true)
-const counts = { tea: 0, bamboo: 0, shrub: 0 }
+const counts = { tea: 0, bamboo: 0, shrub: 0, orchard: 0 }
 const grid = d.getTerrainPlacementGrid(points)
 for (const plant of plants) {
   counts[plant.kind]++
   assert.ok(plant.x > grid.minX && plant.x < grid.minX + grid.cellsX * grid.stepX
     && plant.z > grid.minZ && plant.z < grid.minZ + grid.cellsZ * grid.stepZ, '地形外の植生')
-  assert.equal(d.getVegetationKind(plant.x, plant.z, 0), plant.kind === 'tea' ? 'T' : plant.kind === 'bamboo' ? 'B' : 'S')
+  assert.equal(d.getVegetationKind(plant.x, plant.z, 0), plant.kind === 'tea' ? 'T' : plant.kind === 'bamboo' ? 'B' : plant.kind === 'orchard' ? 'O' : 'S')
   const p = d.getNearestRouteProjection(plant.x, plant.z, points, index)
   assert.ok(p.nearestDistance < 300 && p.nearestDistance > 5)
   assert.ok(Number.isFinite(plant.y) && Number.isFinite(plant.slope))
+  assert.ok(plant.kind === 'orchard' ? plant.scale >= 0.88 && plant.scale <= 1.08 : plant.scale === 1)
 }
-assert.ok(counts.tea > 100 && counts.bamboo > 30 && counts.shrub > 30, JSON.stringify(counts))
+assert.ok(counts.tea > 100 && counts.bamboo > 30 && counts.shrub > 30 && counts.orchard > 30, JSON.stringify(counts))
 assert.equal(d.createCultivatedPlants(points, index, () => false).length, 0)
 for (const plant of plants.filter((_, i) => i % 127 === 0)) {
   const ground = d.getTerrainHeight(plant.x, plant.z, points, index)
@@ -47,4 +48,14 @@ const texture = d.createTeaLeafTexture()
 assert.equal(texture.image.data.length, 256 * 256 * 4)
 assert.ok(new Set(texture.image.data).size > 20 && texture.generateMipmaps)
 texture.dispose()
-console.log(`植生図・茶畝・竹林検証成功: 茶畝${counts.tea}区間 / 竹林${counts.bamboo}群 / 低木${counts.shrub}群 / 区画・接地・離隔・共有形状`)
+const orchard = d.createOrchardTreeGeometry(), farOrchard = d.createOrchardTreeGeometry(true)
+for (const geometry of [orchard, farOrchard]) {
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    assert.ok([...geometry.getAttribute(name).array].every(Number.isFinite), name)
+  }
+  geometry.computeBoundingBox()
+}
+assert.ok(farOrchard.getAttribute('position').count < orchard.getAttribute('position').count * 0.4)
+assert.ok(Math.abs(orchard.boundingBox.max.y - farOrchard.boundingBox.max.y) < 0.3)
+orchard.dispose(); farOrchard.dispose()
+console.log(`植生図・茶畝・竹林検証成功: 茶畝${counts.tea}区間 / 竹林${counts.bamboo}群 / 低木${counts.shrub}群 / 果樹${counts.orchard}本 / 区画・接地・離隔・共有形状`)
