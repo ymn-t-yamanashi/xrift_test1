@@ -2909,8 +2909,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
   const groundCoverGeometry = useMemo(createGroundCoverGeometry, [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({ map: barkTexture, roughness: 1 }), [barkTexture])
-  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, side: DoubleSide }), [foliageTexture])
-  const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, roughness: 1 }), [needleTexture])
+  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({ map: foliageTexture, vertexColors: true, roughness: 1, side: DoubleSide }), [foliageTexture])
+  const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, vertexColors: true, roughness: 1 }), [needleTexture])
   const shrubMaterial = useMemo(
     () => new MeshStandardMaterial({ map: foliageTexture, roughness: 1, flatShading: true }),
     [foliageTexture],

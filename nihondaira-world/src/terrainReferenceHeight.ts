@@ -1,69 +1,64 @@
-import { getNearestRouteProjection, type RouteSegmentIndexNode, type RouteSegmentPoint } from './routeSpatialIndex'
+import { createRouteSegmentIndex, type RouteSegmentIndexNode, type RouteSegmentPoint } from './routeSpatialIndex'
 import { WORLD_CONFIG } from './constants'
 
-const GRID_STEP = 20
-const GRID_PADDING = 240
-const BLUR_RADIUS = 15
-const BLUR_SIGMA = 5
-interface HeightGrid { x: number; z: number; width: number; depth: number; values: Float64Array }
-const grids = new WeakMap<readonly RouteSegmentPoint[], HeightGrid>()
+interface HeightRoute { points: readonly RouteSegmentPoint[]; index: RouteSegmentIndexNode }
+const routes = new WeakMap<readonly RouteSegmentPoint[], HeightRoute>()
 
-// 道路が折り返して近づく場所では、最寄り区間の切替が地表に崖を作る。
-// 道路の外側で使う基準高さを格子上で平滑化する。
-const createHeightGrid = (points: readonly RouteSegmentPoint[], index: RouteSegmentIndexNode): HeightGrid => {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+const getHeightRoute = (points: readonly RouteSegmentPoint[]) => {
+  const cached = routes.get(points)
+  if (cached) return cached
+  const sampled = [points[0]]
   for (const point of points) {
-    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x)
-    minZ = Math.min(minZ, point.z); maxZ = Math.max(maxZ, point.z)
+    if (point.distanceMeters - sampled[sampled.length - 1].distanceMeters >= 5) sampled.push(point)
   }
-  const x = Math.floor((minX - GRID_PADDING) / GRID_STEP) * GRID_STEP
-  const z = Math.floor((minZ - GRID_PADDING) / GRID_STEP) * GRID_STEP
-  const width = Math.ceil((maxX + GRID_PADDING - x) / GRID_STEP) + 1
-  const depth = Math.ceil((maxZ + GRID_PADDING - z) / GRID_STEP) + 1
-  const raw = new Float64Array(width * depth)
-  for (let row = 0; row < depth; row += 1) for (let col = 0; col < width; col += 1) {
-    raw[row * width + col] = getNearestRouteProjection(x + col * GRID_STEP, z + row * GRID_STEP, points, index).nearestHeight
-  }
-  const weights = Array.from({ length: BLUR_RADIUS * 2 + 1 }, (_, i) =>
-    Math.exp(-((i - BLUR_RADIUS) ** 2) / (2 * BLUR_SIGMA ** 2)))
-  const total = weights.reduce((sum, weight) => sum + weight, 0)
-  const horizontal = new Float64Array(raw.length), values = new Float64Array(raw.length)
-  for (let row = 0; row < depth; row += 1) for (let col = 0; col < width; col += 1) {
-    let sum = 0
-    for (let k = -BLUR_RADIUS; k <= BLUR_RADIUS; k += 1) {
-      sum += raw[row * width + Math.max(0, Math.min(width - 1, col + k))] * weights[k + BLUR_RADIUS]
-    }
-    horizontal[row * width + col] = sum / total
-  }
-  for (let row = 0; row < depth; row += 1) for (let col = 0; col < width; col += 1) {
-    let sum = 0
-    for (let k = -BLUR_RADIUS; k <= BLUR_RADIUS; k += 1) {
-      sum += horizontal[Math.max(0, Math.min(depth - 1, row + k)) * width + col] * weights[k + BLUR_RADIUS]
-    }
-    values[row * width + col] = sum / total
-  }
-  return { x, z, width, depth, values }
+  if (sampled[sampled.length - 1] !== points[points.length - 1]) sampled.push(points[points.length - 1])
+  const route = { points: sampled, index: createRouteSegmentIndex(sampled) }
+  routes.set(points, route)
+  return route
 }
 
+const boundsDistanceSquared = (x: number, z: number, node: RouteSegmentIndexNode) => {
+  const dx = Math.max(node.minX - x, 0, x - node.maxX)
+  const dz = Math.max(node.minZ - z, 0, z - node.maxZ)
+  return dx * dx + dz * dz
+}
+
+// 道路から離れた地点では近い区間の高さを距離に応じて連続的に補間する。
 export const getTerrainReferenceHeight = (
-  x: number, z: number, points: readonly RouteSegmentPoint[], index: RouteSegmentIndexNode,
+  x: number, z: number, points: readonly RouteSegmentPoint[],
   nearestHeight: number, nearestDistance: number, roadHalfWidth: number,
 ) => {
-  const blend = Math.max(0, Math.min(1,
-    (nearestDistance - roadHalfWidth - WORLD_CONFIG.terrainRoadCutMargin) / 60))
-  if (blend === 0) return nearestHeight
-  let grid = grids.get(points)
-  if (!grid) {
-    grid = createHeightGrid(points, index)
-    grids.set(points, grid)
+  const shoulderBlend = Math.max(0, Math.min(1,
+    (nearestDistance - roadHalfWidth - WORLD_CONFIG.terrainRoadCutMargin) / 10))
+  if (shoulderBlend === 0) return nearestHeight
+  const route = getHeightRoute(points)
+  const transition = Math.max(12, Math.min(80, nearestDistance * 0.25))
+  const limitSquared = (nearestDistance + transition) ** 2
+  let weightedHeight = 0, totalWeight = 0
+  const visit = (node: RouteSegmentIndexNode) => {
+    if (boundsDistanceSquared(x, z, node) >= limitSquared) return
+    if (node.segmentIndices) {
+      for (const i of node.segmentIndices) {
+        const a = route.points[i], b = route.points[i + 1]
+        const dx = b.x - a.x, dz = b.z - a.z
+        const length = dx * dx + dz * dz
+        const t = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / length)) : 0
+        const ex = x - a.x - dx * t, ez = z - a.z - dz * t
+        const distance = ex * ex + ez * ez
+        if (distance < limitSquared) {
+          const gap = Math.max(0, Math.sqrt(distance) - nearestDistance)
+          const weight = Math.max(0, 1 - gap / transition) ** 4
+          weightedHeight += (a.y + (b.y - a.y) * t) * weight
+          totalWeight += weight
+        }
+      }
+    } else {
+      if (node.left) visit(node.left)
+      if (node.right) visit(node.right)
+    }
   }
-  const gx = Math.max(0, Math.min(grid.width - 1, (x - grid.x) / GRID_STEP))
-  const gz = Math.max(0, Math.min(grid.depth - 1, (z - grid.z) / GRID_STEP))
-  const col = Math.min(grid.width - 2, Math.floor(gx)), row = Math.min(grid.depth - 2, Math.floor(gz))
-  const u = gx - col, v = gz - row, offset = row * grid.width + col
-  const a = grid.values[offset] * (1 - u) + grid.values[offset + 1] * u
-  const b = grid.values[offset + grid.width] * (1 - u) + grid.values[offset + grid.width + 1] * u
-  const smoothed = a * (1 - v) + b * v
-  const weight = blend * blend * (3 - 2 * blend)
-  return nearestHeight + (smoothed - nearestHeight) * weight
+  visit(route.index)
+  if (totalWeight === 0) return nearestHeight
+  const protection = shoulderBlend * shoulderBlend * (3 - 2 * shoulderBlend)
+  return nearestHeight + (weightedHeight / totalWeight - nearestHeight) * protection
 }

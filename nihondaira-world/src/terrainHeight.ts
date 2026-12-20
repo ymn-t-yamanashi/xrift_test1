@@ -18,7 +18,7 @@ export const getTerrainHeight = (
   const rolling = (Math.sin(x * 0.012) * 0.35 + Math.cos(z * 0.016) * 0.3)
     * Math.min(roadEdgeDistance / 8, 1)
   return {
-    height: getTerrainReferenceHeight(x, z, points, routeSegmentIndex, nearestHeight, nearestDistance, roadHalfWidth) - 0.08 - falloff + rolling
+    height: getTerrainReferenceHeight(x, z, points, nearestHeight, nearestDistance, roadHalfWidth) - 0.08 - falloff + rolling
       + getHillsideTerrainRise(x, z, points, nearestDistance, roadHalfWidth),
     distanceToRoad: nearestDistance,
     distanceMeters: nearestDistanceMeters,

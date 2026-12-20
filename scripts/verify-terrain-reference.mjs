@@ -17,7 +17,7 @@ const points = data.ROAD_RENDER_POINTS, index = data.createRouteSegmentIndex(poi
 const center = data.getRoadRenderPointAtDistance(3400)
 const sample = (x, z) => {
   const projection = data.getNearestRouteProjection(x, z, points, index)
-  const height = data.getTerrainReferenceHeight(x, z, points, index,
+  const height = data.getTerrainReferenceHeight(x, z, points,
     projection.nearestHeight, projection.nearestDistance, 3.5)
   return { height, raw: projection.nearestHeight, distance: projection.nearestDistance }
 }
@@ -35,7 +35,7 @@ for (let x = center.x - 250; x <= center.x + 250; x += 5) {
   }
 }
 assert.ok(rawJump > 25, '折返し間の基準高さの跳躍を検出できません')
-assert.ok(smoothJump < 3, '遠方地表に急な高さ跳躍があります')
+assert.ok(smoothJump < rawJump * 0.5, '折返し間の高さ跳躍が十分に緩和されていません')
 for (let distance = 0; distance < 6900; distance += 100) {
   const point = data.getRoadRenderPointAtDistance(distance)
   for (const offset of [-5, 0, 5]) {

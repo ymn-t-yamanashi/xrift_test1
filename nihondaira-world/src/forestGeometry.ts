@@ -6,6 +6,21 @@ const variation = (seed: number) => {
   return value - Math.floor(value)
 }
 
+// 葉群の下側を暗くし、同じ材質でも枝の重なりを読み取りやすくする。
+const shadeCanopy = (geometry: BufferGeometry) => {
+  const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
+  const colors: number[] = []
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    const up = Math.max(0, Math.min(1, normal.getY(i) * 0.5 + 0.5))
+    const grain = Math.sin(x * 13 + z * 9 + y * 7) * 0.035
+    const shade = 0.70 + up * 0.30 + grain
+    colors.push(shade * 1.01, shade, shade * 0.98)
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  return geometry
+}
+
 export const createTreeWoodGeometry = (includeBranches = true) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
   const addWood = (from: number[], to: number[], base: number, tip: number, rootFlare = false) => {
@@ -121,7 +136,7 @@ export const createConiferCanopyGeometry = () => {
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  return geometry
+  return shadeCanopy(geometry)
 }
 
 export const createBroadleafCanopyGeometry = () => {
@@ -162,15 +177,16 @@ export const createBroadleafCanopyGeometry = () => {
   const addLeafVertex = (v: Vector3, u: number, w: number) => {
     leafVertices.push(v.x, v.y, v.z); leafUvs.push(u, w)
   }
-  for (let cluster = 0; cluster < 8; cluster += 1) {
+  for (let cluster = 0; cluster < 16; cluster += 1) {
     const angle = cluster * 2.39996
-    const center = new Vector3(Math.cos(angle) * 1.03, 2.02 + variation(cluster + 81) * 0.95, Math.sin(angle) * 1.03)
+    const radius = 0.76 + variation(cluster + 71) * 0.30
+    const center = new Vector3(Math.cos(angle) * radius, 2.02 + variation(cluster + 81) * 1.15, Math.sin(angle) * radius)
     for (let leaf = 0; leaf < 3; leaf += 1) {
       const direction = angle + (leaf - 1) * 0.8
       const forward = new Vector3(Math.cos(direction), 0.22 + variation(cluster * 3 + leaf + 91) * 0.5, Math.sin(direction)).normalize()
       const across = new Vector3(-Math.sin(direction), 0, Math.cos(direction))
       const base = center.clone().addScaledVector(forward, 0.02)
-      const tip = center.clone().addScaledVector(forward, 0.19 + variation(cluster * 3 + leaf + 121) * 0.10)
+      const tip = center.clone().addScaledVector(forward, 0.13 + variation(cluster * 3 + leaf + 121) * 0.10)
       const middle = base.clone().lerp(tip, 0.52)
       const left = middle.clone().addScaledVector(across, 0.055)
       const right = middle.clone().addScaledVector(across, -0.055)
@@ -188,7 +204,7 @@ export const createBroadleafCanopyGeometry = () => {
   const geometry = mergeGeometries(parts)
   parts.forEach((part) => part.dispose())
   if (!geometry) throw new Error('広葉樹ジオメトリを結合できません')
-  return geometry
+  return shadeCanopy(geometry)
 }
 
 // 遠方では枝先を葉群の輪郭にまとめる。
@@ -222,7 +238,7 @@ export const createDistantConiferCanopyGeometry = () => {
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  return geometry
+  return shadeCanopy(geometry)
 }
 
 export const createDistantBroadleafCanopyGeometry = () => {
@@ -252,5 +268,5 @@ export const createDistantBroadleafCanopyGeometry = () => {
   const geometry = mergeGeometries(parts)
   parts.forEach((part) => part.dispose())
   if (!geometry) throw new Error('遠方の広葉樹冠を結合できません')
-  return geometry
+  return shadeCanopy(geometry)
 }
