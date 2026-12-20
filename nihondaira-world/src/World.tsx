@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh, Material } from 'three'
 import type { Group } from 'three'
@@ -3135,6 +3135,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
+  // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
+  const [showHistoricBridge, setShowHistoricBridge] = useState(false)
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
@@ -3173,13 +3175,14 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <KilometerPosts points={ROUTE_POINTS} />
         <Tunnel points={ROAD_RENDER_POINTS} />
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
-        <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />
+        {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}
 
         <group position={spawnPosition}>
           <SpawnPoint yaw={spawnYaw} />
         </group>
       </group>
-      <RouteMinimap worldRootRef={worldRootRef} />
+      <RouteMinimap worldRootRef={worldRootRef} showHistoricBridge={showHistoricBridge}
+        onToggleHistoricBridge={() => setShowHistoricBridge((visible) => !visible)} />
     </>
   )
 }

@@ -142,6 +142,7 @@ if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1
   throw new Error("1ワールド単位=1mの設定がありません");
 }
 const worldSource = ["src/World.tsx", "src/guardrailGeometry.ts", "src/roadMesh.ts"].map((file) => fs.readFileSync(file, "utf8")).join("\n");
+const minimapSource = fs.readFileSync("src/components/RouteMinimap.tsx", "utf8");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
   || shoulderWidthPerSide !== 0.5
@@ -287,8 +288,10 @@ if (!textureSource.includes("image.data.set(createRoadSurfacePixels())")
   || !textureSource.includes("createTexture(ROAD_SURFACE_TEXTURE_SIZE, ROAD_SURFACE_TEXTURE_SIZE")) {
   throw new Error("中立的な灰色の舗装テクスチャがありません");
 }
-if (!worldSource.includes("<HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />") || !routeSource.includes("HISTORIC_PEDESTRIAN_BRIDGE")) {
-  throw new Error("歴史的歩道橋の暫定再現がありません");
+if (!worldSource.includes("useState(false)") || !worldSource.includes("showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />")
+  || !worldSource.includes("onToggleHistoricBridge=") || !minimapSource.includes("aria-pressed={showHistoricBridge}")
+  || !minimapSource.includes("旧歩道橋を表示（2018年）") || !routeSource.includes("HISTORIC_PEDESTRIAN_BRIDGE")) {
+  throw new Error("旧歩道橋の現況表示と任意切替がありません");
 }
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");
@@ -302,7 +305,6 @@ if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnel
 if (!worldSource.includes("point.distanceMeters % 100 === 0") || worldSource.includes("ViewpointDeck") || worldSource.includes("<TeaField />")) {
   throw new Error("100m距離標または新しい区間終点に合わせた景観が不正です");
 }
-const minimapSource = fs.readFileSync("src/components/RouteMinimap.tsx", "utf8");
 const routeProgressSource = fs.readFileSync("src/routeProgress.ts", "utf8");
 const routeMapSource = fs.readFileSync("src/routeMap.ts", "utf8");
 const singleQuote = String.fromCharCode(39);

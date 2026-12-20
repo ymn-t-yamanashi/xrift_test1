@@ -12,9 +12,11 @@ import { getRoadRenderPointAtDistance, getRoadRenderSlice } from '../roadGeometr
 
 interface RouteMinimapProps {
   worldRootRef: RefObject<Group | null>
+  showHistoricBridge: boolean
+  onToggleHistoricBridge: () => void
 }
 
-export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
+export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistoricBridge }: RouteMinimapProps) => {
   const camera = useThree((state) => state.camera)
   const overlayAnchorRef = useRef<Group>(null)
   const markerRef = useRef<SVGCircleElement>(null)
@@ -269,6 +271,15 @@ export const RouteMinimap = ({ worldRootRef }: RouteMinimapProps) => {
               </button>
             </>
           )}
+          <button
+            type="button"
+            aria-pressed={showHistoricBridge}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => { event.stopPropagation(); onToggleHistoricBridge() }}
+            style={{ border: '1px solid #526577', borderRadius: '5px', padding: '6px 8px', background: showHistoricBridge ? '#34495e' : '#fff', color: showHistoricBridge ? '#fff' : '#24364a', fontSize: '10px' }}
+          >
+            旧歩道橋を表示（2018年）
+          </button>
         </div>
         <footer
           style={{
