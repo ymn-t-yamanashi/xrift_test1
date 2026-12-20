@@ -13,7 +13,7 @@
 | 約0.6〜0.7km | 画面左側は擁壁・斜面で金属柵が見えず、右側には金属柵が続く。 | [0.6km](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9815288,138.4440822&heading=118&pitch=0&fov=80) / [0.7km](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9813772,138.4451313&heading=139&pitch=0&fov=80) |
 | 約0.8km | カーブの両側に金属柵が見える。路端近くに白い斜線状の路面表示がある。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9807003,138.4457302&heading=139&pitch=0&fov=80) |
 | 約1.0km | 画面左側に金属柵、反対側は低木が路端まで迫る。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9798142,138.4474840&heading=124&pitch=0&fov=80) |
-| 約1.2km | 劇場ミュージアム「たぁとろん」の案内に「ここ左折」「入場無料」「休憩所あり」とトイレの表示が見える。施設への進入案内は確認できるが、道路との接続形状や待避所の幅はこの視点で確定できない。看板の意匠はワールドへ複製していない。 | [道路向き](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9780592,138.4474236&heading=196&pitch=0&fov=80) / [看板側](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9780592,138.4474236&heading=105&pitch=0&fov=80) |
+| 約1.2km | 劇場ミュージアム「てあとろん」の案内に「ここ左折」「入場無料」「休憩所あり」とトイレの表示が見える。施設への進入案内は確認できるが、道路との接続形状や待避所の幅はこの視点で確定できない。文字と矢印を簡略再現し、看板画像・ロゴは転用していない。 | [道路向き](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9780592,138.4474236&heading=196&pitch=0&fov=80) / [看板側](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9780592,138.4474236&heading=105&pitch=0&fov=80) |
 | 約1.3km | 両側にシダ類を含む濃い植生が迫り、金属柵は見えない。画面左側に側溝状の縁が見える。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9771877,138.4471584&heading=196&pitch=0&fov=80) |
 | 約1.5km | カーブ外側に金属柵が見え、路面端に白い斜線状の表示がある。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9754169,138.4473605&heading=169&pitch=0&fov=80) |
 | 約1.7km | 近景の両路端に金属柵は見えず、林と下草が続く。路面の白い線の用途・仕様は確認できない。 | [確認地点](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9737879,138.4479116&heading=180&pitch=0&fov=80) |
@@ -212,3 +212,7 @@ Google Street Viewの2026年5月画像で、静岡側の入口手前とトンネ
 - 現行区間の全線レビューと実キロポスト調査は未完了として、Issue #4・#20・#21に残す。
 - 現行の3地点レビューで、旧版レビュー地点を現行起点として誤記していた点を訂正した。
 - その後に追加した下草・樹冠、赤白の視線誘導標、簡略電柱・架空線は手続き生成である。電柱は高さ約8.2m、道路からの離隔約3.2m、約400m間隔の景観用近似で、測量データの代替ではない。
+
+### 1.2km付近の施設案内
+
+2026年5月の[Street View](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=34.9780592,138.4474236&heading=105&pitch=0&fov=80)で、劇場ミュージアム「てあとろん」の「ここ左折」「入場無料」「休憩所あり」案内を確認した。施設名と休憩所は[SPAC公式案内](https://spac.or.jp/facilities/mmtheatron)でも確認できる。モデル距離1,203.3m、進行方向左側から5.4m、幅3.1m・高さ1.45mとして簡略配置した。位置・向き・寸法は画像からの推定で、現地測量値ではない。分岐道路と待避所の形状は未確認。画像・ロゴは保存・同梱していない。

@@ -407,3 +407,7 @@ OSRM公式の[Demo server案内](https://github.com/Project-OSRM/osrm-backend/wi
 - Nominatim検索: `日本平パークウェイ 静岡県`、`日本平ホテル 静岡県`、`静岡県舞台芸術公園`
 - OSRM経路: `138.4478907,34.9670330;138.4653447,34.9802374`
 - OpenStreetMap系データの参照日: 2026-12-17
+
+### 2026-12-20 施設案内板の追加記録
+
+Issue #30の1.2km付近のStreet Viewで「てあとろん」の案内を確認した。[SPAC公式案内](https://spac.or.jp/facilities/mmtheatron)で施設名と休憩所の利用を確認。文字と矢印のみを手続き描画し、画像・ロゴは使用していない。推定位置1,203.3m、幅3.1m・高さ1.45m。道路端との余裕はローカル検証で1.12m。分岐形状・現地寸法・XRift実機表示は未確認。

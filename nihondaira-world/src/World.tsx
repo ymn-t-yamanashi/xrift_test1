@@ -10,10 +10,11 @@ import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
+import { makeTheatreMuseumSignTexture } from './museumSignTexture'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
 
@@ -864,6 +865,40 @@ const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
           ))}
         </group>
       ))}
+    </group>
+  )
+}
+
+const ObservedTheatreMuseumSign = ({ points }: { points: readonly RoadPoint[] }) => {
+  const sign = OBSERVED_THEATRE_MUSEUM_SIGN
+  const frame = useMemo(() => getRouteFrame(points, sign.distanceMeters), [points, sign.distanceMeters])
+  const position = useMemo<[number, number, number]>(() => {
+    const x = frame.point.x + frame.normal.x * sign.lateralOffsetMeters * sign.side
+    const z = frame.point.z + frame.normal.z * sign.lateralOffsetMeters * sign.side
+    const ground = getTerrainHeight(x, z, points, createRouteSegmentIndex(points))
+    return [x, ground.height, z]
+  }, [frame, points, sign.lateralOffsetMeters, sign.side])
+  const texture = useMemo(makeTheatreMuseumSignTexture, [])
+  useEffect(() => () => texture?.dispose(), [texture])
+
+  return (
+    <group position={position} rotation={[0, frame.heading + sign.faceYawOffsetRadians, 0]}>
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[side * 1.03, 1.15, 0]} castShadow>
+          <boxGeometry args={[0.085, 3.0, 0.085]} />
+          <meshStandardMaterial color="#a6a79a" roughness={0.82} metalness={0.18} />
+        </mesh>
+      ))}
+      <mesh position={[0, sign.centerHeightMeters, 0]} castShadow>
+        <boxGeometry args={[sign.widthMeters, sign.heightMeters, 0.075]} />
+        <meshStandardMaterial color="#65806a" roughness={0.86} metalness={0.12} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, sign.centerHeightMeters, 0.039]}>
+          <planeGeometry args={[sign.widthMeters * 0.99, sign.heightMeters * 0.98]} />
+          <meshBasicMaterial map={texture} side={FrontSide} toneMapped={false} />
+        </mesh>
+      )}
     </group>
   )
 }
@@ -2768,6 +2803,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
     const parkingLayout = getSummitParkingLayout(points)
+    const museumSign = OBSERVED_THEATRE_MUSEUM_SIGN
+    const museumFrame = getRouteFrame(points, museumSign.distanceMeters)
+    const museumX = museumFrame.point.x + museumFrame.normal.x * museumSign.lateralOffsetMeters * museumSign.side
+    const museumZ = museumFrame.point.z + museumFrame.normal.z * museumSign.lateralOffsetMeters * museumSign.side
+    const isClearOfMuseumSign = (x: number, z: number, radius: number) =>
+      Math.hypot(x - museumX, z - museumZ) > museumSign.widthMeters / 2 + radius
     const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const groundCover: Array<{ position: [number, number, number]; scale: [number, number, number]; yaw: number }> = []
@@ -2800,7 +2841,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             ? 1.6 + variation(point.distanceMeters, side, row, 3) * 0.9
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
           // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
-          if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)) {
+          if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
+            && isClearOfMuseumSign(x, z, scale * 1.2)) {
             trees.push({
               position: [x, ground.height, z],
               scale,
@@ -2840,7 +2882,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
-          if (!isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)) {
+          if (!isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
+            && isClearOfMuseumSign(x, z, scaleX)) {
             shrubs.push({
               position: [x, ground.height - 0.2, z],
               scale: [scaleX, 0.65 + variation(point.distanceMeters, side, shrubIndex, 8) * 0.45, 0.8 + variation(point.distanceMeters, side, shrubIndex, 9) * 0.6],
@@ -3006,6 +3049,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
         {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
         <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
+        <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
         <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
         <Forest points={ROAD_RENDER_POINTS} />

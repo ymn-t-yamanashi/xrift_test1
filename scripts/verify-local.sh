@@ -23,6 +23,7 @@ npm run build
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
 node "${repo_root}/scripts/verify-historic-bridge.mjs"
+node "${repo_root}/scripts/verify-museum-sign.mjs"
 npx --yes @xrift/cli@0.27.0 check
 
 node --input-type=module -e '

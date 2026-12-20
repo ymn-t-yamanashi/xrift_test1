@@ -410,6 +410,17 @@ export const OBSERVED_JUNCTION_PEDESTRIAN_FENCE = {
   railHeightsMeters: [0.42, 0.9],
 } as const
 
+// 2026年5月のStreet Viewで確認した施設案内。位置・寸法・向きは目視推定。
+export const OBSERVED_THEATRE_MUSEUM_SIGN = {
+  distanceMeters: 1203.3,
+  side: -1,
+  lateralOffsetMeters: 5.4,
+  faceYawOffsetRadians: -2.1,
+  widthMeters: 3.1,
+  heightMeters: 1.45,
+  centerHeightMeters: 2.2,
+} as const
+
 // 公式意匠を転用しない汎用注意表示。位置・寸法は推定値。
 export const OBSERVED_JUNCTION_PEDESTRIAN_SIGN = {
   distanceMeters: 6637,
