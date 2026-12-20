@@ -11,6 +11,7 @@ import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import config from '../xrift.json'
+import { WalkingProbe } from './walking'
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
 const stations = widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
@@ -49,7 +50,7 @@ function RenderProbe() {
   const { world, rapier } = useRapier()
   const { teleport } = useTeleport()
   const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
-    samples: [] as Sample[], playerViews: [] as Array<{ distance: number; positionError: number }>,
+    samples: [] as Sample[],
     collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
     breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
@@ -58,9 +59,6 @@ function RenderProbe() {
     if (current.done) return
     const view = views[current.station]
     if (current.frame === 0) teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
-    if (current.frame === warmupFrames) {
-      current.playerViews.push({ distance: stations[current.station], positionError: camera.position.distanceTo(view.position) })
-    }
     // 描画計測は物理プレイヤーの落下や移動に左右されない固定視点で行う。
     camera.position.copy(view.position)
     camera.lookAt(view.target)
@@ -148,7 +146,7 @@ function RenderProbe() {
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
-      shadowChecks: current.shadows, playerViews: current.playerViews,
+      shadowChecks: current.shadows,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
     }
     const endpoint = new URLSearchParams(location.search).get('report')
@@ -165,7 +163,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      <RenderProbe />
+      {new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

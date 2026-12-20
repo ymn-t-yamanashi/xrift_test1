@@ -42,6 +42,19 @@ const receiver = createServer((request, response) => {
     try {
       const report = JSON.parse(body)
       if (report.error) throw new Error(report.error)
+      if (process.argv.includes('--walking')) {
+        if (report.walkingChecks?.length !== 5 || report.walkingChecks.some((check) =>
+          !check.settled || ![check.groundError, check.walkedMeters, check.forwardMeters, check.stopDrift].every(Number.isFinite)
+          || check.groundError > 0.3 || check.walkedMeters < 4 || check.walkedMeters > 12
+          || check.forwardMeters < 2.5 || check.stopDrift > 3
+          || !check.groundedWhileStopped || !Number.isFinite(check.settleDetails?.horizontalError)
+          || check.settleDetails.horizontalError >= 0.75)) {
+          throw new Error('徒歩検証に失敗しました: ' + JSON.stringify(report.walkingChecks))
+        }
+        response.writeHead(200).end('ok')
+        acceptReport(report)
+        return
+      }
       if (!Array.isArray(report.results) || report.results.length !== 3
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
         || report.collisionChecks?.length !== 3 || report.collisionChecks.some(({ roadError, terrainError }) =>
@@ -91,7 +104,7 @@ try {
   }
   if (!ready) throw new Error('Viteの起動を確認できません')
   const endpoint = `http://127.0.0.1:${reportPort}/report/${token}`
-  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}`
+  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}`
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
