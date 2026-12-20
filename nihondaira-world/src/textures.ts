@@ -1,4 +1,4 @@
-import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three'
+import { CanvasTexture, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -106,6 +106,33 @@ export const createRoadTexture = () => createTexture(512, 512, (context, width, 
   }
 
 })
+
+export const createRoadRoughnessTexture = () => {
+  const texture = createTexture(256, 256, (context, width, height) => {
+    const image = context.createImageData(width, height)
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = y * width + x
+        const u = x / width
+        const leftTrack = Math.max(0, 1 - Math.abs(u - 0.36) / 0.035) * 0.05
+        const rightTrack = Math.max(0, 1 - Math.abs(u - 0.64) / 0.035) * 0.05
+        const polishedTracks = leftTrack + rightTrack
+        const roughness = Math.max(0.72, Math.min(0.98,
+          0.82 + sample(index + 1201) * 0.16 - polishedTracks + (sample(index + 1301) - 0.5) * 0.035,
+        ))
+        const value = Math.round(roughness * 255)
+        const pixel = index * 4
+        image.data[pixel] = value
+        image.data[pixel + 1] = value
+        image.data[pixel + 2] = value
+        image.data[pixel + 3] = 255
+      }
+    }
+    context.putImageData(image, 0, 0)
+  })
+  texture.colorSpace = NoColorSpace
+  return texture
+}
 
 export const createRetainingWallTexture = () => createTexture(512, 512, (context, width, height) => {
   context.fillStyle = '#96948e'

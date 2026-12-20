@@ -446,6 +446,28 @@ export const hasGuardrailAt = (distanceMeters: number, side: number) =>
     && distanceMeters >= gap.fromDistanceMeters
     && distanceMeters <= gap.toDistanceMeters)
 
+export const getGuardrailTerminalPostDistances = (routeLengthMeters: number, side: number) => {
+  const candidateDistances = new Set<number>([0, routeLengthMeters])
+  for (const gap of OBSERVED_GUARDRAIL_GAPS) {
+    if (!gap.sides.some((gapSide) => gapSide === side)) continue
+    candidateDistances.add(gap.fromDistanceMeters)
+    candidateDistances.add(gap.toDistanceMeters)
+  }
+  if (side === OBSERVED_CURVE_FIXTURE.side) {
+    candidateDistances.add(OBSERVED_CURVE_FIXTURE.fromDistanceMeters)
+    candidateDistances.add(OBSERVED_CURVE_FIXTURE.toDistanceMeters)
+  }
+
+  return [...candidateDistances]
+    .filter((distanceMeters) => distanceMeters >= 0 && distanceMeters <= routeLengthMeters)
+    .filter((distanceMeters) => {
+      const guardrailBefore = distanceMeters > 0 && hasGuardrailAt(distanceMeters - 0.01, side)
+      const guardrailAfter = distanceMeters < routeLengthMeters && hasGuardrailAt(distanceMeters + 0.01, side)
+      return guardrailBefore !== guardrailAfter
+    })
+    .sort((left, right) => left - right)
+}
+
 // 実物の柵がない区間は見た目だけ開け、コース逸脱防止の見えない衝突柵を残す。
 export const hasVirtualGuardrailAt = (distanceMeters: number, side: number) =>
   OBSERVED_GUARDRAIL_GAPS.some((gap) => !('virtualCollider' in gap && gap.virtualCollider === false)

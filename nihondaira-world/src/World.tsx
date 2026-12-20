@@ -9,11 +9,11 @@ import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
-import { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, PREVIOUS_ROUTE_START_OFFSET_METERS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
-import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
+import { createBarkTexture, createFoliageTexture, createNeedleTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createTerrainTexture } from './textures'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -728,17 +728,28 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     railMaterial.dispose()
   }, [railGeometry, railMaterial])
   const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
-  const posts = useMemo(() => getGuardrailPostDistances(ROUTE_LENGTH_METERS).flatMap((distanceMeters) => {
-    const pointIndex = pointIndexByDistance.get(distanceMeters)
-    if (pointIndex === undefined) return []
-    const point = points[pointIndex]
-    return [-1, 1].filter((side) => hasGuardrailAt(distanceMeters, side)).map((side) => {
-      const center = getGuardrailCenter(points, pointIndex, side)
-      return {
-        position: [center.x, point.y + GUARDRAIL_GEOMETRY.postHeightMeters / 2, center.z] as [number, number, number],
+  const posts = useMemo(() => {
+    const stations = new Map<string, { distanceMeters: number; side: number }>()
+    for (const distanceMeters of getGuardrailPostDistances(ROUTE_LENGTH_METERS)) {
+      for (const side of [-1, 1]) {
+        if (hasGuardrailAt(distanceMeters, side)) stations.set(`${side}:${distanceMeters}`, { distanceMeters, side })
       }
+    }
+    for (const side of [-1, 1]) {
+      for (const distanceMeters of getGuardrailTerminalPostDistances(ROUTE_LENGTH_METERS, side)) {
+        stations.set(`${side}:${distanceMeters}`, { distanceMeters, side })
+      }
+    }
+    return [...stations.values()].flatMap(({ distanceMeters, side }) => {
+      const pointIndex = pointIndexByDistance.get(distanceMeters)
+      if (pointIndex === undefined) return []
+      const point = points[pointIndex]
+      const center = getGuardrailCenter(points, pointIndex, side)
+      return [{
+        position: [center.x, point.y + GUARDRAIL_GEOMETRY.postHeightMeters / 2, center.z] as [number, number, number],
+      }]
     })
-  }), [points, pointIndexByDistance])
+  }, [points, pointIndexByDistance])
   const collisionSegments = useMemo(() => {
     return [-1, 1].flatMap((side) => {
       const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)
@@ -2134,15 +2145,17 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     [points],
   )
   const roadTexture = useMemo(createRoadTexture, [])
-  const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture])
+  const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
+  const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
   const orangeCenterLineMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.roadCenterLine, roughness: 0.84 }), [])
 
   useEffect(() => () => {
     roadGeometry.dispose()
     roadTexture.dispose()
+    roadRoughnessTexture.dispose()
     roadMaterial.dispose()
     orangeCenterLineMaterial.dispose()
-  }, [roadGeometry, roadTexture, roadMaterial, orangeCenterLineMaterial])
+  }, [roadGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial])
 
   return (
     <>

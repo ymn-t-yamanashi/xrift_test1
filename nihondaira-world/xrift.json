@@ -27,7 +27,7 @@
     "physics": {
       "gravity": 9.81,
       "allowInfiniteJump": false,
-      "allowFly": false,
+      "allowFly": true,
       "respawnThreshold": -60
     },
     "camera": {
