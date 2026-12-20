@@ -31,6 +31,7 @@ import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry } from './cultivatedPlants'
 import { getVegetationKind } from './vegetationMap'
+import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
@@ -352,7 +353,8 @@ const createTerrainGeometry = (points: readonly RoadPoint[]) => {
     uvs.push(vertices[index] / TERRAIN_TEXTURE_METERS, vertices[index + 2] / TERRAIN_TEXTURE_METERS)
     const tint = getTerrainTint(vertices[index], vertices[index + 2])
     const landUse = getLandUseTint(vertices[index], vertices[index + 2])
-    colors.push(tint[0] * landUse[0], tint[1] * landUse[1], tint[2] * landUse[2])
+    const vegetation = getVegetationGroundTint(vertices[index], vertices[index + 2])
+    colors.push(tint[0] * landUse[0] * vegetation[0], tint[1] * landUse[1] * vegetation[1], tint[2] * landUse[2] * vegetation[2])
   }
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))

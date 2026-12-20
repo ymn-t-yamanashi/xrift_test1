@@ -1,6 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { WORLD_CONFIG } from './constants'
 import { getLandUseTint } from './landUseTint'
+import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import { getTerrainHeight } from './terrainHeight'
@@ -70,7 +71,8 @@ export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
     positions.push(x, height, z)
     uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
     const tint = getTerrainTint(x, z), land = getLandUseTint(x, z)
-    colors.push(tint[0] * land[0], tint[1] * land[1], tint[2] * land[2])
+    const vegetation = getVegetationGroundTint(x, z)
+    colors.push(tint[0] * land[0] * vegetation[0], tint[1] * land[1] * vegetation[1], tint[2] * land[2] * vegetation[2])
     return { x, index }
   })
   const stitch = (a: ReturnType<typeof appendRow>, b: ReturnType<typeof appendRow>) => {
