@@ -1614,7 +1614,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       <InstancedBoxes
         instances={wallData.instances}
         dimensions={[0.44, OBSERVED_CURVE_FIXTURE.retainingWallCourseHeightMeters, OBSERVED_CURVE_FIXTURE.retainingWallBlockLengthMeters]}
-        color="#96948e"
+        color="#ffffff"
         roughness={0.96}
         map={wallTexture}
       />
