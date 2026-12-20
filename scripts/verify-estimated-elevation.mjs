@@ -7,7 +7,7 @@ const bundle = await build({
     contents: `
       export { getEstimatedRouteHeight } from './estimatedElevation'
       export { SHIZUOKA_ROAD_PROFILE } from './shizuokaRoadProfile'
-      export { ROAD_RENDER_POINTS } from './roadGeometry'
+      export { ROAD_RENDER_POINTS, createRoadRenderPoints } from './roadGeometry'
       export { ROAD_CENTERLINE_POINTS, ROUTE_POINTS, HISTORIC_TOLL_SITES, TUNNEL } from './route'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
@@ -26,7 +26,13 @@ let renderError = 0
 for (const p of d.ROAD_RENDER_POINTS) {
   renderError = Math.max(renderError, Math.abs(p.y - height(p.distanceMeters)))
 }
-assert.ok(renderError < 0.1, '描画道路が推定縦断から離れています')
+assert.ok(renderError <= 0.00000051, '描画道路が推定縦断から離れています')
+// 独自の道路点を渡した場合は、その高さの補間を維持する。
+const custom = d.createRoadRenderPoints([
+  { distanceMeters: 0, x: 0, y: 30, z: 0 },
+  { distanceMeters: 10, x: 10, y: 40, z: 0 },
+])
+for (const p of custom) assert.ok(Math.abs(p.y - (30 + p.distanceMeters)) < 1e-8)
 for (const [distance, value] of profile) {
   assert.ok(Math.abs(height(distance) - value) < 1e-8, '縦断の節点が一致しません')
   if (distance <= 0 || distance >= profile.at(-1)[0]) continue

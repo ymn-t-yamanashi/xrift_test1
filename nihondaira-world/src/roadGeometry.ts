@@ -1,4 +1,5 @@
 import { ROAD_WIDTH_PROFILE, ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS } from './constants'
+import { getEstimatedRouteHeight } from './estimatedElevation'
 import { OBSERVED_CURVE_FIXTURE, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL } from './roadFixtures'
 import {
   COURSE_END_DISTANCE_METERS,
@@ -93,7 +94,7 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
   distances.add(COURSE_END_DISTANCE_METERS)
   distances.add(HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters)
 
-  const sortedDistances = [...distances].sort((left, right) => left - right)
+  const sortedDistances = [...distances].filter(d => d >= routeStart && d <= routeEnd).sort((left, right) => left - right)
   let segmentIndex = 0
   return sortedDistances.map((distanceMeters): RoadPoint => {
     while (segmentIndex < sourcePoints.length - 2 && sourcePoints[segmentIndex + 1].distanceMeters < distanceMeters) {
@@ -108,7 +109,10 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
     return {
       distanceMeters,
       x: interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'x'),
-      y: interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'y'),
+      // 本線は縦断の補間を直接使い、水平線形用の接線による高さのずれを防ぐ。
+      y: sourcePoints === ROAD_CENTERLINE_POINTS
+        ? getEstimatedRouteHeight(distanceMeters)
+        : interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'y'),
       z: interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'z'),
     }
   })
