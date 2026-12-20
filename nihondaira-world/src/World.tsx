@@ -30,6 +30,7 @@ import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLo
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
+import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
@@ -2497,6 +2498,22 @@ const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) 
   )
 }
 
+// OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
+const MappedBuildings = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createMappedBuildingGeometry(points, createRouteSegmentIndex(points)), [points])
+  const material = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.93, side: DoubleSide }), [])
+  const glassMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.12, side: DoubleSide }), [])
+  const collider = useMemo(() => [Float32Array.from(geometry.body.getAttribute('position').array),
+    Uint32Array.from(geometry.body.getIndex()!.array)] as [Float32Array, Uint32Array], [geometry])
+  useEffect(() => () => { geometry.body.dispose(); geometry.glass.dispose(); material.dispose(); glassMaterial.dispose() },
+    [geometry, material, glassMaterial])
+  return <>
+    <RigidBody type="fixed" colliders={false} friction={1} restitution={0}><TrimeshCollider args={collider} /></RigidBody>
+    <mesh geometry={geometry.body} material={material} castShadow receiveShadow />
+    <mesh geometry={geometry.glass} material={glassMaterial} receiveShadow />
+  </>
+}
+
 const AmbientSound = () => {
   const { getContext, getDestination } = useWorldAudio()
 
@@ -2860,6 +2877,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
           // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
           if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
+            && !isNearMappedBuilding(x, z, scale * 1.2)
             && isClearOfMuseumSign(x, z, scale * 1.2)
             && isTreeClearOfUtilityLines(x, ground.height, z, scale, utilityLayout)) {
             trees.push({
@@ -2880,7 +2898,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const roadEdgeClearanceMeters = getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + 0.15
-          if (ground.distanceToRoad > roadEdgeClearanceMeters && !isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)
+          if (ground.distanceToRoad > roadEdgeClearanceMeters && !isNearMappedBuilding(x, z, 1.5)
+            && !isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)
             && !isInsideDigitalTowerSite(x, z, 1.5)) {
             groundCover.push({
               position: [x, getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground) + 0.015, z],
@@ -2902,7 +2921,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const z = point.z + normal.z * lateral * side + tangent.z * longitudinal
           const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
-          if (!isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
+          if (!isNearMappedBuilding(x, z, scaleX) && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
             shrubs.push({
@@ -2917,6 +2936,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const woodland = createWoodlandTrees(points, routeSegmentIndex,
       trees.map(({ position }) => ({ x: position[0], z: position[2] })),
       (x, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
+        && !isNearMappedBuilding(x, z, scale * 1.2)
         && isClearOfMuseumSign(x, z, scale * 1.2))
     for (const tree of woodland) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
@@ -2928,6 +2948,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const treePositions = trees.map(({ position }) => ({ x: position[0], z: position[2] }))
     const infill = createForestInfill(points, routeSegmentIndex, treePositions,
       (x, y, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
+        && !isNearMappedBuilding(x, z, scale * 1.2)
         && isTreeClearOfUtilityLines(x, y, z, scale, utilityLayout))
     const distantTrees = infill.filter((tree) => !tree.near)
     const nearTrees = infill.filter((tree) => tree.near)
@@ -2938,6 +2959,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const getUnderstoryGround = (x: number, z: number, scale: number) => {
       const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
       if (ground.distanceToRoad <= getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + scale * 0.75 + 0.2
+        || isNearMappedBuilding(x, z, scale)
         || isInsideSummitParkingFootprint(x, z, parkingLayout, scale)
         || isInsideDigitalTowerSite(x, z, scale)
         || !isClearOfMuseumSign(x, z, scale)) return null
@@ -3160,6 +3182,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <Road points={ROAD_RENDER_POINTS} />
         <SummitParking points={ROAD_RENDER_POINTS} />
         <DigitalTower points={ROAD_RENDER_POINTS} />
+        <MappedBuildings points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />
         <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
         {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
