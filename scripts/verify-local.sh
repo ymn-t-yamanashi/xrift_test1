@@ -184,7 +184,7 @@ const vegetationChecks = [
   ["separate conifer needle texture", foliageTextureSource.includes("export const createNeedleTexture") && worldSource.includes("map: needleTexture") && worldSource.includes("needleMaterial")],
   ["leaf-shaped broadleaf texture", foliageTextureSource.includes("export const createFoliageTexture") && foliageTextureSource.includes("0.9 + sample(index + 203) * 1.8") && foliageTextureSource.includes("fillWrappedEllipse")],
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, color)") && worldSource.includes("matrix: coniferCanopy, color: canopyColor") && worldSource.includes("matrix: broadleafCanopy, color: canopyColor")],
-  ["tree and shrub instances", ["coniferTrunks", "broadleafTrunks", "coniferCanopies", "broadleafCanopies"].every((name) => worldSource.includes(`<SpatialInstances instances={treeInstances.${name}}`)) && worldSource.includes("<SpatialInstances instances={shrubInstances}")],
+  ["tree and shrub instances", ["coniferTrunks", "broadleafTrunks"].every((name) => worldSource.includes(`<SpatialInstances instances={treeInstances.${name}}`)) && ["coniferCanopies", "broadleafCanopies"].every((name) => worldSource.includes(`<CanopyInstances instances={treeInstances.${name}}`)) && worldSource.includes("<SpatialInstances instances={shrubInstances}")],
   ["vegetation spacing", forestSpacing === 8 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
   ["tree species variation", worldSource.includes("species: variation(")],
   ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
@@ -333,6 +333,7 @@ node "${repo_root}/scripts/verify-drainage-shoulder.mjs"
 node "${repo_root}/scripts/verify-estimated-elevation.mjs"
 node "${repo_root}/scripts/verify-hillside.mjs"
 node "${repo_root}/scripts/verify-forest-geometry.mjs"
+node "${repo_root}/scripts/verify-canopy-lod.mjs"
 node "${repo_root}/scripts/verify-distant-ridges.mjs"
 node "${repo_root}/scripts/verify-road-leaf-litter.mjs"
 node "${repo_root}/scripts/verify-roadside-thicket.mjs"

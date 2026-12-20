@@ -190,3 +190,67 @@ export const createBroadleafCanopyGeometry = () => {
   if (!geometry) throw new Error('広葉樹ジオメトリを結合できません')
   return geometry
 }
+
+// 遠方では枝先を葉群の輪郭にまとめる。
+export const createDistantConiferCanopyGeometry = () => {
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = []
+  const tiers = [[1.05, 0.96], [1.67, 0.87], [2.30, 0.72], [2.94, 0.52], [3.56, 0.26]]
+  const segments = 8
+  tiers.forEach(([height, radius], tier) => {
+    const first = positions.length / 3
+    const rings = [[-0.16, 0.30], [0, 1], [0.44, 0.04]]
+    rings.forEach(([rise, fraction], ring) => {
+      for (let side = 0; side <= segments; side += 1) {
+        const index = side % segments
+        const angle = side / segments * Math.PI * 2 + tier * 1.71
+        const rough = variation(tier * 31 + index + 7)
+        const r = radius * fraction * (index % 2 ? 0.77 + rough * 0.12 : 0.93 + rough * 0.14)
+        const y = height + rise + (ring === 1 ? (rough - 0.5) * 0.15 : 0)
+        positions.push(Math.cos(angle) * r, y, Math.sin(angle) * r)
+        uvs.push(side / segments, (height + rise) / 4.08)
+      }
+    })
+    for (let ring = 0; ring < 2; ring += 1) {
+      for (let side = 0; side < segments; side += 1) {
+        const a = first + ring * (segments + 1) + side, b = a + segments + 1
+        indices.push(a, b, a + 1, b, b + 1, a + 1)
+      }
+    }
+  })
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+export const createDistantBroadleafCanopyGeometry = () => {
+  const parts: BufferGeometry[] = []
+  const addLobe = (position: number[], scale: number[], seed: number) => {
+    const geometry = new IcosahedronGeometry(1, 0)
+    const positions = geometry.getAttribute('position')
+    for (let i = 0; i < positions.count; i += 1) {
+      const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i)
+      const rough = 1 + Math.sin(x * 7 + z * 5 + seed) * 0.12 + Math.sin(y * 6 - z * 4 + seed) * 0.08
+      positions.setXYZ(i, x * rough, y * rough, z * rough)
+    }
+    geometry.computeVertexNormals()
+    geometry.scale(scale[0], scale[1], scale[2])
+    geometry.rotateY(seed * 1.37)
+    geometry.translate(position[0], position[1], position[2])
+    parts.push(geometry)
+  }
+  addLobe([0, 2.65, 0], [0.78, 0.56, 0.77], 1)
+  for (let i = 0; i < 8; i += 1) {
+    const angle = i * 2.39996
+    const radius = 0.70 + variation(i + 6) * 0.30
+    const y = 2.02 + i * 0.105
+    addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
+      [0.45 + variation(i + 9) * 0.17, 0.30 + variation(i + 11) * 0.16, 0.47], i + 3)
+  }
+  const geometry = mergeGeometries(parts)
+  parts.forEach((part) => part.dispose())
+  if (!geometry) throw new Error('遠方の広葉樹冠を結合できません')
+  return geometry
+}

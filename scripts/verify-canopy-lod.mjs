@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({
+  stdin: {
+    contents: `
+      export * from './forestGeometry'
+      export * from './canopyLod'
+      export { Matrix4, Color, MeshStandardMaterial, PerspectiveCamera, Vector3, Quaternion } from 'three'
+    `,
+    resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+})
+const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const pairs = [
+  [data.createConiferCanopyGeometry(), data.createDistantConiferCanopyGeometry()],
+  [data.createBroadleafCanopyGeometry(), data.createDistantBroadleafCanopyGeometry()],
+]
+const counts = []
+for (const [near, far] of pairs) {
+  const triangles = (g) => (g.index?.count ?? g.getAttribute('position').count) / 3
+  counts.push([triangles(near), triangles(far)])
+  assert.ok(triangles(far) < triangles(near) * 0.4)
+  for (const geometry of [near, far]) {
+    const position = geometry.getAttribute('position')
+    for (const name of ['position', 'normal', 'uv']) {
+      const attribute = geometry.getAttribute(name)
+      assert.equal(attribute.count, position.count)
+      assert.ok([...attribute.array].every(Number.isFinite))
+    }
+    geometry.computeBoundingBox()
+  }
+  // 遠距離形状は近距離の高さと輪郭から大きく外れない。
+  for (const axis of ['x', 'y', 'z']) {
+    assert.ok(Math.abs(near.boundingBox.min[axis] - far.boundingBox.min[axis]) < 0.4)
+    assert.ok(Math.abs(near.boundingBox.max[axis] - far.boundingBox.max[axis]) < 0.4)
+  }
+  const entries = [0, 15, 32].map((x, index) => ({
+    matrix: new data.Matrix4().compose(new data.Vector3(1000 + x, 20 + index, -3000),
+      new data.Quaternion(), new data.Vector3(1 + index / 3, 1 + index / 3, 1 + index / 3)),
+    color: new data.Color().setHSL(0.3, 0.4, 0.4 + index * 0.1),
+  }))
+  const material = new data.MeshStandardMaterial()
+  const lod = data.createCanopyLodCell(entries, near, far, material)
+  lod.updateMatrixWorld(true)
+  for (const { object } of lod.levels) {
+    assert.equal(object.count, entries.length)
+    assert.ok(object.boundingSphere && object.castShadow && object.receiveShadow)
+    entries.forEach(({ matrix, color }, index) => {
+      const actual = new data.Matrix4()
+      object.getMatrixAt(index, actual)
+      actual.premultiply(lod.matrixWorld)
+      assert.ok(actual.elements.every((value, i) => Math.abs(value - matrix.elements[i]) < 1e-4))
+      const actualColor = new data.Color()
+      object.getColorAt(index, actualColor)
+      assert.ok(Math.abs(actualColor.r - color.r) < 1e-6 && Math.abs(actualColor.g - color.g) < 1e-6
+        && Math.abs(actualColor.b - color.b) < 1e-6)
+    })
+  }
+  const camera = new data.PerspectiveCamera()
+  const select = (distance) => {
+    camera.position.copy(lod.position).add(new data.Vector3(distance, 0, 0))
+    camera.updateMatrixWorld(true)
+    lod.update(camera)
+    return lod.getCurrentLevel()
+  }
+  assert.equal(select(100), 0)
+  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS + 1), 1)
+  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS - 1), 1)
+  assert.equal(select(data.CANOPY_LOD_DISTANCE_METERS * (1 - data.CANOPY_LOD_HYSTERESIS) - 1), 0)
+  assert.throws(() => data.createCanopyLodCell([], near, far, material), RangeError)
+  data.disposeCanopyLodCell(lod)
+  near.dispose()
+  far.dispose()
+  material.dispose()
+}
+console.log(`樹冠遠距離検証成功: 針葉樹${counts[0].join('→')} / 広葉樹${counts[1].join('→')}三角形`)
