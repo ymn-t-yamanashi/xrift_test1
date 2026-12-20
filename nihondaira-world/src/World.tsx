@@ -15,8 +15,9 @@ import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
-import { getRoadWeatheringTint } from './roadSurface'
-import { getRoadMeshSampleIndices, hasOrangeCenterLineAt, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
+import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
+import { getRoadCrossfallHeight } from './roadCrossfall'
+import { getRoadMeshSampleIndices, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
@@ -206,63 +207,7 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
     }
   })
 
-const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
 const PAVEMENT_MARKING_THICKNESS_METERS = 0.001
-const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14
-const appendRoadQuadIndices = (indices: number[], leftCurrent: number, leftNext: number, rightCurrent: number, rightNext: number) => {
-  indices.push(leftCurrent, leftNext, rightCurrent, rightCurrent, leftNext, rightNext)
-}
-
-const createRoadGeometry = (points: readonly RoadPoint[], samples = points.map((_, index) => index)) => {
-  const vertices: number[] = []
-  const uvs: number[] = []
-  const colors: number[] = []
-  const asphaltIndices: number[] = []
-  const orangeCenterLineIndices: number[] = []
-
-  samples.forEach((pointIndex) => {
-    const point = points[pointIndex]
-    const normal = getRouteMiterNormal(points, pointIndex)
-    const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
-    const lineHalfWidth = ORANGE_CENTER_LINE_WIDTH_METERS / 2
-    const centerLineEdgeU = 0.5 - lineHalfWidth / (2 * halfWidth)
-    for (const lateralOffset of [halfWidth, lineHalfWidth, -lineHalfWidth, -halfWidth]) {
-      vertices.push(
-        point.x + normal.x * lateralOffset,
-        point.y + ROAD_SURFACE_Y_OFFSET_METERS,
-        point.z + normal.z * lateralOffset,
-      )
-    }
-    for (const lateral of [0, centerLineEdgeU, 1 - centerLineEdgeU, 1]) {
-      colors.push(...getRoadWeatheringTint(point.distanceMeters, lateral))
-    }
-    const textureV = point.distanceMeters / 12
-    uvs.push(0, textureV, centerLineEdgeU, textureV, 1 - centerLineEdgeU, textureV, 1, textureV)
-  })
-
-  for (let index = 0; index < samples.length - 1; index += 1) {
-    const current = index * 4
-    const next = current + 4
-    const midpointDistance = (points[samples[index]].distanceMeters + points[samples[index + 1]].distanceMeters) / 2
-    if (!hasOrangeCenterLineAt(midpointDistance)) {
-      appendRoadQuadIndices(asphaltIndices, current, next, current + 3, next + 3)
-      continue
-    }
-    appendRoadQuadIndices(asphaltIndices, current, next, current + 1, next + 1)
-    appendRoadQuadIndices(orangeCenterLineIndices, current + 1, next + 1, current + 2, next + 2)
-    appendRoadQuadIndices(asphaltIndices, current + 2, next + 2, current + 3, next + 3)
-  }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  geometry.setIndex([...asphaltIndices, ...orangeCenterLineIndices])
-  geometry.addGroup(0, asphaltIndices.length, 0)
-  if (orangeCenterLineIndices.length > 0) geometry.addGroup(asphaltIndices.length, orangeCenterLineIndices.length, 1)
-  geometry.computeVertexNormals()
-  return geometry
-}
 
 
 const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly number[]) => {
@@ -282,8 +227,8 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const halfWidth = 0.08 / 2
       vertices.push(
-        centerX - miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + 0.004, centerZ - miter.z / normalLength * halfWidth,
-        centerX + miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + 0.004, centerZ + miter.z / normalLength * halfWidth,
+        centerX - miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(offset - side * halfWidth / normalLength) + 0.004, centerZ - miter.z / normalLength * halfWidth,
+        centerX + miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(offset + side * halfWidth / normalLength) + 0.004, centerZ + miter.z / normalLength * halfWidth,
       )
       const along = point.distanceMeters / ROAD_PAINT_PERIOD_METERS + (side < 0 ? 0.37 : 0)
       uvs.push(0, along, 1, along)
@@ -1251,7 +1196,7 @@ const createPavementNumberGeometry = (points: readonly RoadPoint[], marking: typ
   const heightOffset = 0.045
   const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
     frame.point.x + frame.normal.x * lateralOffset,
-    frame.point.y + heightOffset,
+    frame.point.y + getRoadCrossfallHeight(lateralOffset) + heightOffset,
     frame.point.z + frame.normal.z * lateralOffset,
   ]
   const vertices = [
@@ -1290,7 +1235,7 @@ const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + 0.045,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + 0.045,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1350,7 +1295,7 @@ const createPavementChevronGeometry = (points: readonly RoadPoint[]) => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + 0.048,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + 0.048,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1418,17 +1363,16 @@ const createObservedCrosswalkGeometry = (points: readonly RoadPoint[]) => {
     const endFrame = getRouteFrame(points, centerDistance + crosswalk.stripeWidthMeters / 2)
     const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
       frame.point.x + frame.normal.x * lateralOffset,
-      frame.point.y + heightOffset,
+      frame.point.y + getRoadCrossfallHeight(lateralOffset) + heightOffset,
       frame.point.z + frame.normal.z * lateralOffset,
     ]
     const baseVertex = vertices.length / 3
     vertices.push(
-      ...positionAt(startFrame, -halfRoadWidth),
-      ...positionAt(startFrame, halfRoadWidth),
-      ...positionAt(endFrame, -halfRoadWidth),
-      ...positionAt(endFrame, halfRoadWidth),
+      ...positionAt(startFrame, -halfRoadWidth), ...positionAt(startFrame, 0), ...positionAt(startFrame, halfRoadWidth),
+      ...positionAt(endFrame, -halfRoadWidth), ...positionAt(endFrame, 0), ...positionAt(endFrame, halfRoadWidth),
     )
-    indices.push(baseVertex, baseVertex + 1, baseVertex + 2, baseVertex + 2, baseVertex + 1, baseVertex + 3)
+    indices.push(baseVertex, baseVertex + 1, baseVertex + 3, baseVertex + 3, baseVertex + 1, baseVertex + 4,
+      baseVertex + 1, baseVertex + 2, baseVertex + 4, baseVertex + 4, baseVertex + 2, baseVertex + 5)
   }
 
   const geometry = new BufferGeometry()
@@ -1457,7 +1401,7 @@ const createObservedPavementDirectionArrowGeometry = (points: readonly RoadPoint
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + heightOffset,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + heightOffset,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1518,7 +1462,7 @@ const createObservedJunctionChannelizingGeometry = (points: readonly RoadPoint[]
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + 0.055,
+      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters) + 0.055,
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -2070,14 +2014,10 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 const Road = ({ points }: { points: readonly RoadPoint[] }) => {
-  const roadGeometry = useMemo(
-    () => createRoadGeometry(points),
-    [points],
-  )
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
   const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
-  const roadCollider = useMemo(() => [roadGeometry.getAttribute('position').array, roadGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [roadGeometry])
+  const roadCollider = useMemo(() => [renderGeometry.getAttribute('position').array, renderGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [renderGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, roadRoughnessTexture])
@@ -2094,7 +2034,6 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
 
   useEffect(() => () => {
     roadCells.forEach(({ geometry }) => geometry.dispose())
-    roadGeometry.dispose()
     renderGeometry.dispose()
     roadTexture.dispose()
     roadRoughnessTexture.dispose()
@@ -2102,7 +2041,7 @@ const Road = ({ points }: { points: readonly RoadPoint[] }) => {
     orangeCenterLineMaterial.dispose()
     whitePaint.dispose()
     orangePaint.dispose()
-  }, [roadCells, roadGeometry, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
+  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
 
   return (
     <>
@@ -2689,8 +2628,9 @@ const RoadLeafLitter = ({ points }: { points: readonly RoadPoint[] }) => {
     const mesh = meshRef.current
     if (!mesh) return
     const up = new Vector3(0, 1, 0)
-    leaves.forEach(({ position, heading, grade, yaw, scale, color }, index) => {
-      const normal = new Vector3(-grade * Math.sin(heading), 1, -grade * Math.cos(heading)).normalize()
+    leaves.forEach(({ position, heading, grade, crossGrade, yaw, scale, color }, index) => {
+      const normal = new Vector3(-grade * Math.sin(heading) + crossGrade * Math.cos(heading), 1,
+        -grade * Math.cos(heading) - crossGrade * Math.sin(heading)).normalize()
       const rotation = new Quaternion().setFromUnitVectors(up, normal)
         .multiply(new Quaternion().setFromAxisAngle(up, yaw))
       mesh.setMatrixAt(index, new Matrix4().compose(new Vector3(...position), rotation, new Vector3(scale, scale, scale)))

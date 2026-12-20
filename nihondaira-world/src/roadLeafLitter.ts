@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
+import { getRoadCrossfallHeight, ROAD_CROSSFALL } from './roadCrossfall'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import type { RoadPoint } from './route'
 
@@ -41,7 +42,7 @@ export const createFallenLeafGeometry = () => {
 export const createRoadLeafLitter = (points: readonly RoadPoint[]) => {
   const leaves: Array<{
     position: [number, number, number]; distanceMeters: number; side: number
-    insetMeters: number; heading: number; grade: number; yaw: number; scale: number; color: string
+    insetMeters: number; heading: number; grade: number; crossGrade: number; yaw: number; scale: number; color: string
   }> = []
   const palette = ['#9b713b', '#87603a', '#b68a4e', '#785736', '#987b42', '#76804a']
   let state = 412719
@@ -65,11 +66,12 @@ export const createRoadLeafLitter = (points: readonly RoadPoint[]) => {
           leaves.push({
             position: [
               point.x - Math.cos(point.heading) * offset * side,
-              point.y + 0.023,
+              point.y + getRoadCrossfallHeight(offset) + 0.023,
               point.z + Math.sin(point.heading) * offset * side,
             ],
             distanceMeters, side, insetMeters, heading: point.heading,
             grade: (after.y - before.y) / 0.5,
+            crossGrade: -side * ROAD_CROSSFALL,
             yaw: random() * Math.PI * 2,
             scale: 0.65 + random() * 0.65,
             color: palette[Math.floor(random() * palette.length)],

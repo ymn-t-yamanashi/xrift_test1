@@ -1,5 +1,6 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRouteMiterNormal } from './roadGeometry'
+import { getRoadCrossfallHeight } from './roadCrossfall'
 import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
 import type { RoadPoint } from './route'
 
@@ -21,11 +22,12 @@ export const getRoadSegmentStyle = (distance: number) => {
 // 道路の両端を元の全点と照合し、塗装の切替点を残して描画用の断面を選ぶ。
 export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
   if (points.length < 2) return points.map((_, index) => index)
-  const edges = new Float64Array(points.length * 5)
+  const edges = new Float64Array(points.length * 7)
   for (let i = 0; i < points.length; i += 1) {
     const p = points[i], n = getRouteMiterNormal(points, i)
     const half = getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
-    edges.set([p.x + n.x * half, p.y, p.z + n.z * half, p.x - n.x * half, p.z - n.z * half], i * 5)
+    const edgeY = p.y + getRoadCrossfallHeight(half)
+    edges.set([p.x + n.x * half, edgeY, p.z + n.z * half, p.x - n.x * half, edgeY, p.z - n.z * half, p.y], i * 7)
   }
   const selected = [0]
   const append = (start: number, end: number) => {
@@ -33,8 +35,8 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
     const span = points[end].distanceMeters - points[start].distanceMeters
     for (let i = start + 1; i < end; i += 1) {
       const t = (points[i].distanceMeters - points[start].distanceMeters) / span
-      for (let axis = 0; axis < 5; axis += 1) {
-        const error = Math.abs(edges[i * 5 + axis] - (edges[start * 5 + axis] * (1 - t) + edges[end * 5 + axis] * t))
+      for (let axis = 0; axis < 7; axis += 1) {
+        const error = Math.abs(edges[i * 7 + axis] - (edges[start * 7 + axis] * (1 - t) + edges[end * 7 + axis] * t))
         if (error > worst) { worst = error; split = i }
       }
     }

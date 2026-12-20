@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './roadMeshSampling'
+      export { getRoadCrossfallHeight } from './roadCrossfall'
       export { ROAD_RENDER_POINTS, getRouteMiterNormal } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance } from './constants'
     `,
@@ -20,7 +21,7 @@ assert.ok(samples.length < points.length / 3, '描画断面の削減が不足し
 const edge = (index, side) => {
   const p = points[index], n = d.getRouteMiterNormal(points, index)
   const half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
-  return [p.x + n.x * half * side, p.y, p.z + n.z * half * side]
+  return [p.x + n.x * half * side, p.y + d.getRoadCrossfallHeight(half), p.z + n.z * half * side]
 }
 let maxError = 0, maxSpan = 0
 for (let j = 0; j < samples.length - 1; j += 1) {
@@ -34,6 +35,8 @@ for (let j = 0; j < samples.length - 1; j += 1) {
     const originalStyle = d.getRoadSegmentStyle((points[i].distanceMeters + points[i + 1].distanceMeters) / 2)
     assert.equal(originalStyle, style, '塗装の境界を飛ばしています')
     const t = (points[i].distanceMeters - points[a].distanceMeters) / span
+    const centerError = Math.abs(points[i].y - (points[a].y * (1 - t) + points[b].y * t))
+    assert.ok(centerError <= d.ROAD_MESH_MAX_ERROR_METERS + 1e-8, '道路中心高の描画誤差が上限を超えています')
     for (const side of [-1, 1]) {
       const start = edge(a, side), end = edge(b, side), actual = edge(i, side)
       const error = Math.hypot(...actual.map((v, axis) => v - (start[axis] * (1 - t) + end[axis] * t)))

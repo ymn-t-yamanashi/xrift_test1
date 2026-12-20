@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './junctionPaint'
+      export { getRoadCrossfallHeight } from './roadCrossfall'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export { getRoadWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
@@ -33,7 +34,7 @@ for (let vertex = 0; vertex < positions.count; vertex += 1) {
   const projection = data.getNearestRouteProjection(x, z, points, index)
   assert.ok(projection.nearestDistanceMeters >= 1185 && projection.nearestDistanceMeters <= 1215)
   assert.ok(Math.abs(projection.signedLateralDistance) < data.getRoadWidthAtDistance(projection.nearestDistanceMeters) / 2)
-  assert.ok(Math.abs(y - projection.nearestHeight - data.JUNCTION_OUTLINE_HEIGHT_METERS) < 0.005, '路面勾配から離れています')
+  assert.ok(Math.abs(y - projection.nearestHeight - data.getRoadCrossfallHeight(projection.signedLateralDistance) - data.JUNCTION_OUTLINE_HEIGHT_METERS) < 0.005, '路面勾配から離れています')
   minOffset = Math.min(minOffset, projection.signedLateralDistance)
   maxOffset = Math.max(maxOffset, projection.signedLateralDistance)
 }

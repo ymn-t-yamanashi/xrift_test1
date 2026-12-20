@@ -141,7 +141,7 @@ if (anchors.some((anchor) => {
 if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1")) {
   throw new Error("1ワールド単位=1mの設定がありません");
 }
-const worldSource = fs.readFileSync("src/World.tsx", "utf8") + "\n" + fs.readFileSync("src/guardrailGeometry.ts", "utf8");
+const worldSource = ["src/World.tsx", "src/guardrailGeometry.ts", "src/roadMesh.ts"].map((file) => fs.readFileSync(file, "utf8")).join("\n");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
   || shoulderWidthPerSide !== 0.5
@@ -266,8 +266,8 @@ if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("ed
 }
 if (!worldSource.includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
   || !worldSource.includes("orangeCenterLineIndices")
-  || !worldSource.includes("if (!hasOrangeCenterLineAt(midpointDistance))")
-  || !worldSource.includes("appendRoadQuadIndices(asphaltIndices, current, next, current + 3, next + 3)")
+  || !worldSource.includes("hasOrangeCenterLineAt(midpoint) ? orangeCenterLineIndices : asphaltIndices")
+  || !worldSource.includes("appendRoadQuadIndices(asphaltIndices, current + 3, next + 3, current + 4, next + 4)")
   || !worldSource.includes("geometry.addGroup(0, asphaltIndices.length, 0)")
   || !worldSource.includes("material={[roadMaterial, orangeCenterLineMaterial]}")
   || worldSource.includes("createCenterLineGeometry(points, 'orange')")
@@ -276,7 +276,7 @@ if (!worldSource.includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
 }
 const roadSurfaceYOffset = Number(worldSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
 const paintThickness = Number(worldSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
-if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS")
+if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset)")
   || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
   || !Number.isFinite(roadSurfaceYOffset)
   || !Number.isFinite(paintThickness)
@@ -358,6 +358,7 @@ node "${repo_root}/scripts/verify-road-leaf-litter.mjs"
 node "${repo_root}/scripts/verify-roadside-thicket.mjs"
 node "${repo_root}/scripts/verify-road-paint.mjs"
 node "${repo_root}/scripts/verify-road-surface.mjs"
+node "${repo_root}/scripts/verify-road-crossfall.mjs"
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &
 dev_pid=$!

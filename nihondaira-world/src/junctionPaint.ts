@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadWidthAtDistance } from './constants'
+import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import type { RoadPoint } from './route'
 
@@ -23,7 +24,7 @@ export const createTheatronJunctionOutlineGeometry = (points: readonly RoadPoint
     const point = getRoadRenderPointAtDistance(distance, points)
     vertices.push(
       point.x - Math.cos(point.heading) * offset,
-      point.y + JUNCTION_OUTLINE_HEIGHT_METERS,
+      point.y + getRoadCrossfallHeight(offset) + JUNCTION_OUTLINE_HEIGHT_METERS,
       point.z + Math.sin(point.heading) * offset,
     )
   }
