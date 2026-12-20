@@ -42,7 +42,7 @@ assert.ok(newError < oldError * 0.65, '公開地表の左右差への近似が�
 assert.ok(newHeightError < oldHeightError * 0.75, '横断面の高さの近似が改善していません')
 
 // 実ルートの道路メッシュと衝突用の面に使う頂点を左右で照合する。
-for (const station of [0, 696, 1200, 2288, 3200, 4560, 5700, 6640]) {
+for (const station of [0, 696, 1200, 2288, 3200, 4560, 5700, 6500]) {
   const points = d.ROAD_RENDER_POINTS.filter(p => p.distanceMeters >= station && p.distanceMeters <= station + 1)
   const geometry = d.createRoadGeometry(points)
   const positions = geometry.getAttribute('position')
@@ -65,8 +65,7 @@ for (const station of [0, 696, 1200, 2288, 3200, 4560, 5700, 6640]) {
     const hits = ray.intersectObject(mesh)
     assert.ok(hits.some(hit => Math.abs(hit.point.y - center.y) < 0.0001),
       `道路面への接地が一致しません ${station}m / 三角形${i / 3}`)
-    // 急な交差部では道路面同士が重なる。最上面との差も検査する。
-    assert.ok(Math.abs(hits[0].point.y - center.y) < (station === 6640 ? 0.02 : 0.0001),
+    assert.ok(Math.abs(hits[0].point.y - center.y) < 0.0001,
       `道路面の重なりが過大です ${station}m`)
   }
   material.dispose()

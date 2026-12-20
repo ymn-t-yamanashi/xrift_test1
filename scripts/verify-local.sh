@@ -259,7 +259,7 @@ if (!textureSource.includes("export const createTerrainTexture")
 if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("edgeCells.map(({ key, geometry }) => <mesh") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
   throw new Error("観察区間に応じた道路標示の色・破線表示がありません");
 }
-if (!worldSource.includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
+if (!fs.readFileSync("src/constants.ts", "utf8").includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
   || !worldSource.includes("orangeCenterLineIndices")
   || !worldSource.includes("hasOrangeCenterLineAt(midpoint) ? orangeCenterLineIndices : asphaltIndices")
   || !worldSource.includes("appendRoadQuadIndices(asphaltIndices, current + 3, next + 3, current + 4, next + 4)")
@@ -367,6 +367,7 @@ node "${repo_root}/scripts/verify-roadside-thicket.mjs"
 node "${repo_root}/scripts/verify-road-paint.mjs"
 node "${repo_root}/scripts/verify-road-surface.mjs"
 node "${repo_root}/scripts/verify-road-crossfall.mjs"
+node "${repo_root}/scripts/verify-summit-road-surface.mjs"
 node "${repo_root}/scripts/derive-road-crossfall.mjs" --check
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &

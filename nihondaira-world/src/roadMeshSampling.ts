@@ -1,6 +1,7 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRouteMiterNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
+import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
 import type { RoadPoint } from './route'
 
@@ -56,5 +57,10 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
     previousStyle = style
   }
   append(start, points.length - 1)
-  return selected
+  // 舗装面の接合断面を必ず描画断面に残す。
+  for (const distance of [SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO]) {
+    const index = points.findIndex(p => Math.abs(p.distanceMeters - distance) < 1e-7)
+    if (index >= 0 && !selected.includes(index)) selected.push(index)
+  }
+  return selected.sort((a, b) => a - b)
 }

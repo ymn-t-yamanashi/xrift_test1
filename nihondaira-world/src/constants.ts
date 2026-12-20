@@ -24,6 +24,7 @@ export const ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS = 20
 // 道路交通センサスの車道部幅員と車道幅員の差は代表断面で合計1m。
 // 左右各0.5mへの均等配分は地図上の実測ではなく、暫定的な路肩モデル。
 export const ROAD_SHOULDER_WIDTH_PER_SIDE_METERS = 0.5
+export const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14
 
 export const getRoadWidthAtDistance = (distanceMeters: number) => {
   let widthMeters: number = ROAD_WIDTH_PROFILE[0].widthMeters

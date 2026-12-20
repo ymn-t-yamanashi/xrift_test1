@@ -18,6 +18,9 @@ import { getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
+import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBoundary } from './summitRoadSurface'
+import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
+import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
 import { getRoadMeshSampleIndices, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
 import { appendTerrainShoulder, createDrainageGeometry } from './terrainShoulder'
@@ -91,6 +94,11 @@ const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => 
     normal: { x: -dz / horizontalLength, z: dx / horizontalLength },
   }
 }
+
+const getPaintSurfaceHeight = (points: readonly RoadPoint[], frame: ReturnType<typeof getRouteFrame>, offset: number, height: number) =>
+  getSummitPaintHeight(points, frame.point.distanceMeters,
+    frame.point.x + frame.normal.x * offset, frame.point.z + frame.normal.z * offset,
+    frame.point.y + getRoadCrossfallHeight(offset, frame.point.distanceMeters)) + height
 
 interface BoxInstance {
   position: [number, number, number]
@@ -228,9 +236,16 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
       const centerZ = point.z + miter.z * offset * side
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const halfWidth = 0.08 / 2
+      const edgeHeight = (direction: number) => {
+        const x = centerX + direction * miter.x / normalLength * halfWidth
+        const z = centerZ + direction * miter.z / normalLength * halfWidth
+        const lateral = side * offset + direction * halfWidth / normalLength
+        return getSummitPaintHeight(points, point.distanceMeters, x, z, point.y + getRoadCrossfallHeight(lateral, point.distanceMeters))
+          + ROAD_SURFACE_Y_OFFSET_METERS + 0.004
+      }
       vertices.push(
-        centerX - miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(side * offset - halfWidth / normalLength, point.distanceMeters) + 0.004, centerZ - miter.z / normalLength * halfWidth,
-        centerX + miter.x / normalLength * halfWidth, point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(side * offset + halfWidth / normalLength, point.distanceMeters) + 0.004, centerZ + miter.z / normalLength * halfWidth,
+        centerX - miter.x / normalLength * halfWidth, edgeHeight(-1), centerZ - miter.z / normalLength * halfWidth,
+        centerX + miter.x / normalLength * halfWidth, edgeHeight(1), centerZ + miter.z / normalLength * halfWidth,
       )
       const along = point.distanceMeters / ROAD_PAINT_PERIOD_METERS + (side < 0 ? 0.37 : 0)
       uvs.push(0, along, 1, along)
@@ -239,6 +254,12 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
     for (let index = 0; index < samples.length - 1; index += 1) {
       const current = sideStart + index * 2
       const next = current + 2
+      const station = (points[samples[index]].distanceMeters + points[samples[index + 1]].distanceMeters) / 2
+      if (station > SUMMIT_ROAD_FROM && station < SUMMIT_ROAD_TO) {
+        const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
+        const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
+        if (!isSummitRoadEdgeBoundary(x, z)) continue
+      }
       indices.push(current, next, current + 1, current + 1, next, next + 1)
     }
   }
@@ -1217,7 +1238,7 @@ const createPavementNumberGeometry = (points: readonly RoadPoint[], marking: typ
   const heightOffset = 0.045
   const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
     frame.point.x + frame.normal.x * lateralOffset,
-    frame.point.y + getRoadCrossfallHeight(lateralOffset, frame.point.distanceMeters) + heightOffset,
+    getPaintSurfaceHeight(points, frame, lateralOffset, heightOffset),
     frame.point.z + frame.normal.z * lateralOffset,
   ]
   const vertices = [
@@ -1256,7 +1277,7 @@ const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + 0.045,
+      getPaintSurfaceHeight(points, frame, lateralOffsetMeters, 0.045),
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1316,7 +1337,7 @@ const createPavementChevronGeometry = (points: readonly RoadPoint[]) => {
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + 0.048,
+      getPaintSurfaceHeight(points, frame, lateralOffsetMeters, 0.048),
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1384,7 +1405,7 @@ const createObservedCrosswalkGeometry = (points: readonly RoadPoint[]) => {
     const endFrame = getRouteFrame(points, centerDistance + crosswalk.stripeWidthMeters / 2)
     const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
       frame.point.x + frame.normal.x * lateralOffset,
-      frame.point.y + getRoadCrossfallHeight(lateralOffset, frame.point.distanceMeters) + heightOffset,
+      getPaintSurfaceHeight(points, frame, lateralOffset, heightOffset),
       frame.point.z + frame.normal.z * lateralOffset,
     ]
     const baseVertex = vertices.length / 3
@@ -1422,7 +1443,7 @@ const createObservedPavementDirectionArrowGeometry = (points: readonly RoadPoint
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + heightOffset,
+      getPaintSurfaceHeight(points, frame, lateralOffsetMeters, heightOffset),
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1483,7 +1504,7 @@ const createObservedJunctionChannelizingGeometry = (points: readonly RoadPoint[]
     const frame = getRouteFrame(points, distanceMeters)
     return [
       frame.point.x + frame.normal.x * lateralOffsetMeters,
-      frame.point.y + getRoadCrossfallHeight(lateralOffsetMeters, frame.point.distanceMeters) + 0.055,
+      getPaintSurfaceHeight(points, frame, lateralOffsetMeters, 0.055),
       frame.point.z + frame.normal.z * lateralOffsetMeters,
     ]
   }
@@ -1639,43 +1660,35 @@ const makeObservedJunctionPedestrianSignTexture = (text: string) => {
 const ObservedJunctionPedestrianDetails = ({ points }: { points: readonly RoadPoint[] }) => {
   const fence = OBSERVED_JUNCTION_PEDESTRIAN_FENCE
   const sign = OBSERVED_JUNCTION_PEDESTRIAN_SIGN
-  const postDistances = useMemo(() => {
-    const distances: number[] = []
-    for (let distance = fence.fromDistanceMeters; distance < fence.toDistanceMeters; distance += fence.postSpacingMeters) {
-      distances.push(distance)
-    }
-    if (distances[distances.length - 1] !== fence.toDistanceMeters) distances.push(fence.toDistanceMeters)
-    return distances
-  }, [])
-  const posts = useMemo(() => postDistances.map((distanceMeters) => {
-    const frame = getRouteFrame(points, distanceMeters)
+  const runs = useMemo(() => getJunctionPedestrianFenceRuns(points), [points])
+  const postPoints = useMemo(() => runs.flat(), [runs])
+  const baseAt = ([x, z]: readonly [number, number]) => [x, getSummitRoadGroundHeight(points, x, z), z] as const
+  const posts = useMemo(() => postPoints.map((point) => {
+    const [x, y, z] = baseAt(point)
     return {
       position: [
-        frame.point.x + frame.normal.x * fence.lateralOffsetMeters * fence.side,
-        frame.point.y + fence.heightMeters / 2,
-        frame.point.z + frame.normal.z * fence.lateralOffsetMeters * fence.side,
+        x, y + (fence.heightMeters - 0.25) / 2, z,
       ] as [number, number, number],
     }
-  }), [fence.heightMeters, fence.lateralOffsetMeters, fence.side, points, postDistances])
-  const rails = useMemo(() => postDistances.slice(0, -1).flatMap((fromDistanceMeters, index) => {
-    const toDistanceMeters = postDistances[index + 1]
-    const from = getRouteFrame(points, fromDistanceMeters)
-    const to = getRouteFrame(points, toDistanceMeters)
-    const dx = to.point.x - from.point.x
-    const dz = to.point.z - from.point.z
+  }), [fence.heightMeters, points, postPoints])
+  const rails = useMemo(() => runs.flatMap((run, runIndex) => run.slice(0, -1).flatMap((from, index) => {
+    const [fromX, fromY, fromZ] = baseAt(from)
+    const [toX, toY, toZ] = baseAt(run[index + 1])
+    const dx = toX - fromX
+    const dz = toZ - fromZ
     const length = Math.hypot(dx, dz)
     const center = [
-      (from.point.x + to.point.x) / 2 + from.normal.x * fence.lateralOffsetMeters * fence.side,
-      (from.point.y + to.point.y) / 2,
-      (from.point.z + to.point.z) / 2 + from.normal.z * fence.lateralOffsetMeters * fence.side,
+      (fromX + toX) / 2,
+      (fromY + toY) / 2,
+      (fromZ + toZ) / 2,
     ] as const
     return fence.railHeightsMeters.map((heightMeters, railIndex) => ({
-      key: `${fromDistanceMeters}-${railIndex}`,
+      key: `${runIndex}-${index}-${railIndex}`,
       position: [center[0], center[1] + heightMeters, center[2]] as [number, number, number],
       length,
       heading: Math.atan2(dx, dz),
     }))
-  }), [fence.lateralOffsetMeters, fence.railHeightsMeters, fence.side, points, postDistances])
+  })), [fence.lateralOffsetMeters, fence.railHeightsMeters, fence.side, points, runs])
   const signFrame = useMemo(() => getRouteFrame(points, sign.distanceMeters), [points, sign.distanceMeters])
   const signPosition: [number, number, number] = [
     signFrame.point.x + signFrame.normal.x * sign.lateralOffsetMeters * sign.side,
@@ -1695,10 +1708,10 @@ const ObservedJunctionPedestrianDetails = ({ points }: { points: readonly RoadPo
 
   return (
     <group>
-      <group>
+      <RigidBody type="fixed" colliders="cuboid">
         {posts.map((post, index) => (
           <mesh key={`junction-fence-post-${index}`} position={post.position} material={fenceMaterial} castShadow>
-            <boxGeometry args={[fence.postWidthMeters, fence.heightMeters, fence.postWidthMeters]} />
+            <boxGeometry args={[fence.postWidthMeters, fence.heightMeters + 0.25, fence.postWidthMeters]} />
           </mesh>
         ))}
         {rails.map((rail) => (
@@ -1706,7 +1719,7 @@ const ObservedJunctionPedestrianDetails = ({ points }: { points: readonly RoadPo
             <boxGeometry args={[fence.railThicknessMeters, fence.railThicknessMeters, rail.length]} />
           </mesh>
         ))}
-      </group>
+      </RigidBody>
       <group position={signPosition} rotation={[0, signHeading, 0]}>
         <mesh position={[0, sign.poleHeightMeters / 2, 0]} material={fenceMaterial} castShadow>
           <boxGeometry args={[0.08, sign.poleHeightMeters, 0.08]} />

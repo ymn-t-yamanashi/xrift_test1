@@ -129,3 +129,18 @@ node scripts/verify-road-crossfall.mjs
 ```
 
 元データを更新した場合は `node scripts/derive-road-crossfall.mjs` で再生成する。
+
+## 山頂進入交差部の舗装面
+
+6,630〜6,660mの急な折返しでは、従来の道路帯が平面上で重なる。道路帯の水平投影を統合し、舗装と中央線を重複しない三角形へ再分割した。中央部の高さは縦断上の3地点を通る平面で推定し、両端で従来の横断面へ接続する。中心線との差は検査点で最大約2.1cm。実際の交差部の測量値は未取得。
+
+舗装の内側に折り込まれた路端白線を除き、横断歩道の出入口には歩行者柵の開口を設けた。柵は統合した舗装外周から約0.35m外側へ沿わせ、横断歩道との余裕を検査する。支柱と横材には衝突形状を付ける。柵の開口位置と寸法は推定。
+
+```sh
+# 再生成には Shapely 2.1 以上が必要
+python3 scripts/derive-summit-road-surface.py
+python3 scripts/derive-summit-road-surface.py --check
+node scripts/verify-summit-road-surface.mjs
+```
+
+描画三角形の平面重複面積、接合断面、横断歩道の開口、Rapierの衝突面をローカル検査する。
