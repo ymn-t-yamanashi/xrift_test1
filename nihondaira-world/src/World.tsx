@@ -19,6 +19,7 @@ import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
+import { createWoodlandTrees } from './woodland'
 import { partitionIndexedGeometry } from './spatialGeometry'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances } from './roadsideThicket'
@@ -2812,7 +2813,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const museumZ = museumFrame.point.z + museumFrame.normal.z * museumSign.lateralOffsetMeters * museumSign.side
     const isClearOfMuseumSign = (x: number, z: number, radius: number) =>
       Math.hypot(x - museumX, z - museumZ) > museumSign.widthMeters / 2 + radius
-    const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number }> = []
+    const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; woodland?: boolean }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const groundCover: Array<{ position: [number, number, number]; scale: [number, number, number]; yaw: number }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
@@ -2896,6 +2897,15 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       }
     })
 
+    const woodland = createWoodlandTrees(points, routeSegmentIndex,
+      trees.map(({ position }) => ({ x: position[0], z: position[2] })),
+      (x, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
+        && isClearOfMuseumSign(x, z, scale * 1.2))
+    for (const tree of woodland) {
+      const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
+      trees.push({ position: [tree.x, ground.height, tree.z], scale: tree.scale, species: tree.species, woodland: true,
+        foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
+    }
     return { trees, shrubs, groundCover }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
@@ -2905,6 +2915,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const broadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true), [])
   const canopyGeometry = useMemo(createConiferCanopyGeometry, [])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
+  const woodlandCanopyGeometry = useMemo(() => createConiferCanopyGeometry(true), [])
+  const woodlandBroadleafGeometry = useMemo(() => createBroadleafCanopyGeometry(true), [])
   const distantCanopyGeometry = useMemo(createDistantConiferCanopyGeometry, [])
   const distantBroadleafGeometry = useMemo(createDistantBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.9, 1), [])
@@ -2920,7 +2932,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }),
     [],
   )
-  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness }) => {
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness, woodland }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
     // 幹と樹冠に同じ成長比率を使い、樹形の高さと横幅に個体差を付ける。
@@ -2942,6 +2954,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     )
     return {
       canopyColor,
+      woodland: !!woodland,
       trunk: treeMatrix,
       coniferCanopy: broadleaf ? null : treeMatrix,
       broadleafCanopy: broadleaf ? treeMatrix : null,
@@ -2950,8 +2963,10 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const treeInstances = useMemo(() => ({
     coniferTrunks: treeMatrices.flatMap(({ trunk, coniferCanopy }) => coniferCanopy ? [{ matrix: trunk }] : []),
     broadleafTrunks: treeMatrices.flatMap(({ trunk, broadleafCanopy }) => broadleafCanopy ? [{ matrix: trunk }] : []),
-    coniferCanopies: treeMatrices.flatMap(({ coniferCanopy, canopyColor }) => coniferCanopy ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
-    broadleafCanopies: treeMatrices.flatMap(({ broadleafCanopy, canopyColor }) => broadleafCanopy ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
+    coniferCanopies: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland }) => coniferCanopy && !woodland ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
+    broadleafCanopies: treeMatrices.flatMap(({ broadleafCanopy, canopyColor, woodland }) => broadleafCanopy && !woodland ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
+    woodlandConifers: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland }) => coniferCanopy && woodland ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
+    woodlandBroadleaves: treeMatrices.flatMap(({ broadleafCanopy, canopyColor, woodland }) => broadleafCanopy && woodland ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
   }), [treeMatrices])
   const shrubInstances = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) => ({
     matrix: new Matrix4().compose(new Vector3(...position), new Quaternion(), new Vector3(...scale)),
@@ -2968,6 +2983,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     broadleafWoodGeometry.dispose()
     canopyGeometry.dispose()
     broadleafGeometry.dispose()
+    woodlandCanopyGeometry.dispose()
+    woodlandBroadleafGeometry.dispose()
     distantCanopyGeometry.dispose()
     distantBroadleafGeometry.dispose()
     shrubGeometry.dispose()
@@ -2977,7 +2994,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     needleMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial, groundCoverMaterial])
+  }, [barkTexture, foliageTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, groundCoverGeometry, barkMaterial, broadleafMaterial, needleMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -2985,6 +3002,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       <SpatialInstances instances={treeInstances.broadleafTrunks} geometry={broadleafWoodGeometry} material={barkMaterial} />
       <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} />
       <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} />
+      <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} />
+      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} />
       <SpatialInstances instances={shrubInstances} geometry={shrubGeometry} material={shrubMaterial} />
       <SpatialInstances instances={groundCoverInstances} geometry={groundCoverGeometry} material={groundCoverMaterial} castShadow={false} />
     </>

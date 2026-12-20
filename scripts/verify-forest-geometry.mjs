@@ -43,4 +43,18 @@ const radii = Array.from({ length: 5 }, (_, i) => Math.hypot(rootPositions.getX(
 assert.ok(Math.min(...radii) > 0.30 && Math.max(...radii) - Math.min(...radii) > 0.02, '根元の張り出しが不足しています')
 root.dispose()
 assert.ok(counts[2] <= 1050 && counts[3] <= 700, '樹冠の三角形数が予算を超えています')
+for (const [create, fullCount] of [[forest.createConiferCanopyGeometry, counts[2]], [forest.createBroadleafCanopyGeometry, counts[3]]]) {
+  const geometry = create(true)
+  const position = geometry.getAttribute('position')
+  const triangles = (geometry.index?.count ?? position.count) / 3
+  assert.ok(triangles > 180 && triangles < fullCount * 0.75, '林内樹冠の三角形数が範囲外です')
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    const attribute = geometry.getAttribute(name)
+    assert.equal(attribute.count, position.count)
+    assert.ok([...attribute.array].every(Number.isFinite))
+  }
+  geometry.computeBoundingBox()
+  assert.ok(geometry.boundingBox.max.y >= 3 && geometry.boundingBox.max.y <= 4.1)
+  geometry.dispose()
+}
 console.log(`樹木形状検証成功: ${geometries.map(([name], i) => `${name}${counts[i]}三角形`).join(' / ')}`)

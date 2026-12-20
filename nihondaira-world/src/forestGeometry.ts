@@ -73,7 +73,7 @@ export const createTreeWoodGeometry = (includeBranches = true) => {
   return geometry
 }
 
-export const createConiferCanopyGeometry = () => {
+export const createConiferCanopyGeometry = (woodland = false) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
   const addVertex = (x: number, y: number, z: number, u: number, v: number) => {
     vertices.push(x, y, z); uvs.push(u, v)
@@ -83,7 +83,7 @@ export const createConiferCanopyGeometry = () => {
     [2.94, 0.52], [3.56, 0.26],
   ]
   tiers.forEach(([height, radius], tier) => {
-    const branchCount = tier < 4 ? 6 : 5
+    const branchCount = woodland ? 4 : tier < 4 ? 6 : 5
     for (let branch = 0; branch < branchCount; branch += 1) {
       const seed = tier * 31 + branch
       const angle = branch / branchCount * Math.PI * 2 + tier * 1.71 + variation(seed + 1) * 0.22
@@ -108,7 +108,7 @@ export const createConiferCanopyGeometry = () => {
         }
       }
       // 枝先に向かって広がる細い葉群を重ね、輪郭に隙間を作る。
-      for (const spread of [-0.65, 0, 0.65]) {
+      for (const spread of woodland ? [0] : [-0.65, 0, 0.65]) {
         const direction = angle + spread
         const fx = Math.cos(direction), fz = Math.sin(direction)
         const baseX = dx * reach * 0.70, baseZ = dz * reach * 0.70
@@ -129,12 +129,13 @@ export const createConiferCanopyGeometry = () => {
     }
   })
   // 枝の付け根を不規則な葉群でつなぐ。
-  const first = vertices.length / 3, segments = 10
-  const core = [
+  const first = vertices.length / 3, segments = woodland ? 8 : 10
+  const coreRings = [
     [1.10, 0.35], [1.36, 0.60], [1.62, 0.53], [1.91, 0.55],
     [2.20, 0.44], [2.50, 0.45], [2.79, 0.32], [3.10, 0.33],
     [3.40, 0.20], [3.67, 0.15], [4.08, 0.005],
   ]
+  const core = woodland ? coreRings.filter((_, index) => index % 2 === 0) : coreRings
   core.forEach(([height, radius], ring) => {
     for (let segment = 0; segment <= segments; segment += 1) {
       const angle = segment / segments * Math.PI * 2
@@ -158,10 +159,10 @@ export const createConiferCanopyGeometry = () => {
   return shadeCanopy(geometry)
 }
 
-export const createBroadleafCanopyGeometry = () => {
+export const createBroadleafCanopyGeometry = (woodland = false) => {
   const parts: BufferGeometry[] = []
   const addLobe = (position: number[], scale: number[], seed: number, small: boolean) => {
-    const geometry = small ? new IcosahedronGeometry(1, 0) : new SphereGeometry(1, 6, 4)
+    const geometry = small ? new IcosahedronGeometry(1, 0) : new SphereGeometry(1, woodland ? 5 : 6, woodland ? 3 : 4)
     const positions = geometry.getAttribute('position')
     for (let i = 0; i < positions.count; i += 1) {
       const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i)
@@ -178,14 +179,14 @@ export const createBroadleafCanopyGeometry = () => {
     parts.push(nonIndexed)
   }
   addLobe([0, 2.65, 0], [0.78, 0.56, 0.77], 1, false)
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < (woodland ? 6 : 8); i += 1) {
     const angle = i * 2.39996
     const radius = 0.62 + variation(i + 6) * 0.27
     const y = 2.02 + i * 0.105
     addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
       [0.45 + variation(i + 9) * 0.17, 0.30 + variation(i + 11) * 0.16, 0.47], i + 3, false)
   }
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < (woodland ? 4 : 8); i += 1) {
     const angle = i * 2.39996
     const radius = 0.87 + variation(i + 25) * 0.25
     const y = 1.94 + variation(i + 41) * 1.05
@@ -196,7 +197,7 @@ export const createBroadleafCanopyGeometry = () => {
   const addLeafVertex = (v: Vector3, u: number, w: number) => {
     leafVertices.push(v.x, v.y, v.z); leafUvs.push(u, w)
   }
-  for (let cluster = 0; cluster < 16; cluster += 1) {
+  for (let cluster = 0; cluster < (woodland ? 7 : 16); cluster += 1) {
     const angle = cluster * 2.39996
     const radius = 0.76 + variation(cluster + 71) * 0.30
     const center = new Vector3(Math.cos(angle) * radius, 2.02 + variation(cluster + 81) * 1.15, Math.sin(angle) * radius)
