@@ -6,6 +6,8 @@
 
 90件を抽出し、道路・塔・駐車場との干渉を除いた89件を表示する。重なるOSM外形を除き、PLATEAUで補えない11件を[OSM](osm-buildings.md)から使用する。窓、入口、色、屋上縁、基礎の目地と地形への接続は推定で生成する。建物の絶対標高は採用せず、既存地形に接地させる。OSM補完建物の高さは従来の推定値を使う。
 
+CityGMLの `usage` は[建物用途コード一覧](https://www.mlit.go.jp/plateaudocument01-01/Contents/%E3%82%B3%E3%83%BC%E3%83%89%E3%83%AA%E3%82%B9%E3%83%88/Building_usage.html)に対応する公開属性として保存する。用途が住宅（411）または店舗等併用住宅（413）で、矩形に近い小規模な建物に限り、切妻または寄棟の屋根を推定する。屋根形状は現地確認値ではない。頂部はLOD1の高さに合わせ、該当しない建物は従来の屋上形状を維持する。
+
 ```sh
 python3 scripts/extract-plateau-buildings.py
 # 取得済みの対象CityGMLを使う場合

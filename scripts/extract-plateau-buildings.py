@@ -133,8 +133,9 @@ def main():
             if not 1 <= floors <= 40: floors = max(1, round(height / 3.15))
             source_id = building.attrib.get("{http://www.opengis.net/gml}id", "")
             if not source_id: raise ValueError("建物IDがありません")
+            usages = sorted({e.text.strip() for e in children(building, "usage") if e.text and e.text.strip().isdigit()})
             results.append({"id": 1000000000000 + zlib.crc32(source_id.encode()), "sourceId": source_id,
-                            "heightMeters": round(height, 2), "floors": floors,
+                            "heightMeters": round(height, 2), "floors": floors, "usages": usages,
                             "outline": [[round(x, 2), round(z, 2)] for x, z in outline]})
             building.clear()
     if len({b["id"] for b in results}) != len(results): raise ValueError("建物IDが重複しています")

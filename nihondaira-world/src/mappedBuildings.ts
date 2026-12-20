@@ -9,10 +9,12 @@ import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIn
 import { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
+import { getBuildingRoofLayout } from './buildingRoof'
 
 type XY = readonly [number, number]
 interface BuildingSite {
   id: number; kind: string; outline: readonly XY[]; area: number; floors: number
+  usages: readonly string[]
   heightMeters: number; source: 'plateau' | 'osm'
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
 }
@@ -83,7 +85,8 @@ export const getMappedBuildingSites = () => {
     const floors = entry.source === 'plateau' ? entry.floors
       : entry.kind === 'train_station' || area > 600 ? 3 : entry.kind === 'retail' || area > 180 ? 2 : 1
     const heightMeters = entry.source === 'plateau' ? entry.heightMeters : floors * 3.15
-    const site: BuildingSite = { id: entry.id, kind: entry.kind, outline, area, floors, heightMeters, source: entry.source, bounds }
+    const usages = entry.source === 'plateau' ? entry.usages : []
+    const site: BuildingSite = { id: entry.id, kind: entry.kind, outline, area, floors, heightMeters, usages, source: entry.source, bounds }
     sites.push(site)
     for (let cx = Math.floor(bounds.minX / CELL); cx <= Math.floor(bounds.maxX / CELL); cx += 1) {
       for (let cz = Math.floor(bounds.minZ / CELL); cz <= Math.floor(bounds.maxZ / CELL); cz += 1) {
@@ -110,7 +113,7 @@ export const isNearMappedBuilding = (x: number, z: number, margin = 0) => {
 type Vertex = readonly [number, number, number]
 export const BUILDING_FOUNDATION_DEPTH_METERS = 1.5
 
-// PLATEAUのLOD1高さを優先し、未記録の窓・屋上縁は推定で生成する。
+// PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
 export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
   const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[] }
   const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[] }
@@ -143,6 +146,8 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       edges.push({ a, b, length, bottom })
     }
     const base = highest + 0.15, top = base + site.heightMeters
+    const layout = getBuildingRoofLayout(outline, site.usages, site.heightMeters, site.floors, site.id)
+    const eave = top - (layout?.rise ?? 0)
     const wall = new Color(wallColors[site.id % wallColors.length]), roof = new Color(roofColors[site.id % roofColors.length])
     const orientation = Math.sign(signedArea(outline))
     // 道路に近く、地表と一階の高さの差が小さい辺に推定入口を置く。
@@ -155,9 +160,28 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       const score = getNearestRouteProjection(x, z, points, index).nearestDistance + Math.max(0, gap) * 5
       if (score < entranceScore) { entranceScore = score; entranceEdge = i }
     })
-    const roofPoints = outline.map(([x, z]): Vertex => [x, top, z])
-    const triangles = ShapeUtils.triangulateShape(outline.map(([x, z]) => new Vector2(x, z)), [])
-    face(body, roofPoints, roof, triangles)
+    if (layout) {
+      const [a, b, c, d] = layout.corners.map(([x, z]): Vertex => [x, eave, z])
+      const [r, s] = layout.ridge.map(([x, z]): Vertex => [x, top, z])
+      // 屋根面の法線を上向きにそろえる。
+      const roofFace = (vertices: readonly Vertex[]) => {
+        const area = signedArea(vertices.map(([x, , z]): XY => [x, z]))
+        const triangles = vertices.length === 3 ? [[0, 1, 2]] : [[0, 1, 2], [0, 2, 3]]
+        face(body, vertices, roof, area > 0 ? triangles.map(t => [...t].reverse()) : triangles)
+      }
+      roofFace([a, d, s, r])
+      roofFace([b, c, s, r])
+      if (layout.kind === 'hip') {
+        roofFace([a, b, r]); roofFace([c, d, s])
+      } else {
+        face(body, [a, b, r], wall, [[0, 1, 2]])
+        face(body, [c, d, s], wall, [[0, 1, 2]])
+      }
+    } else {
+      const roofPoints = outline.map(([x, z]): Vertex => [x, top, z])
+      const triangles = ShapeUtils.triangulateShape(outline.map(([x, z]) => new Vector2(x, z)), [])
+      face(body, roofPoints, roof, triangles)
+    }
     for (const [edgeIndex, { a, b, length, bottom }] of edges.entries()) {
       if (length < 0.001) continue
       const dx = (b[0] - a[0]) / length, dz = (b[1] - a[1]) / length
@@ -167,12 +191,14 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         const x0 = a[0] + dx * length * t0, z0 = a[1] + dz * length * t0
         const x1 = a[0] + dx * length * t1, z1 = a[1] + dz * length * t1
         quad(body, [[x0, bottom[j], z0], [x1, bottom[j + 1], z1], [x1, base, z1], [x0, base, z0]], foundationColor)
-        quad(body, [[x0, base, z0], [x1, base, z1], [x1, top, z1], [x0, top, z0]], wall)
+        quad(body, [[x0, base, z0], [x1, base, z1], [x1, eave, z1], [x0, eave, z0]], wall)
       }
       const edge = (t: number, y: number, inset: number): Vertex => [a[0] + dx * t - nx * inset, y, a[1] + dz * t - nz * inset]
-      quad(body, [edge(0, top, 0), edge(length, top, 0), edge(length, top + 0.2, 0), edge(0, top + 0.2, 0)], roof)
-      quad(body, [edge(0, top + 0.2, 0), edge(length, top + 0.2, 0), edge(length, top + 0.2, 0.12), edge(0, top + 0.2, 0.12)], roof)
-      quad(body, [edge(0, top + 0.2, 0.12), edge(length, top + 0.2, 0.12), edge(length, top, 0.12), edge(0, top, 0.12)], roof)
+      if (!layout) {
+        quad(body, [edge(0, top, 0), edge(length, top, 0), edge(length, top + 0.2, 0), edge(0, top + 0.2, 0)], roof)
+        quad(body, [edge(0, top + 0.2, 0), edge(length, top + 0.2, 0), edge(length, top + 0.2, 0.12), edge(0, top + 0.2, 0.12)], roof)
+        quad(body, [edge(0, top + 0.2, 0.12), edge(length, top + 0.2, 0.12), edge(length, top, 0.12), edge(0, top, 0.12)], roof)
+      }
       // 斜面で露出する基礎に薄い水平目地を加える。
       for (let y = base - 1.2; y > Math.min(...bottom) + 0.15; y -= 1.2) {
         for (let j = 0; j < bottom.length - 1; j += 1) {
@@ -190,7 +216,7 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         quad(glass, [edge(mid - 0.39, base + 0.08, -0.04), edge(mid + 0.39, base + 0.08, -0.04),
           edge(mid + 0.39, base + 1.95, -0.04), edge(mid - 0.39, base + 1.95, -0.04)], windowColor)
       }
-      const floorHeight = site.heightMeters / site.floors
+      const floorHeight = (eave - base) / site.floors
       if (floorHeight < 2) continue
       for (let floor = 0; floor < site.floors; floor += 1) for (let j = 1; j <= count; j += 1) {
         const mid = length * j / (count + 1), low = base + floor * floorHeight + Math.min(1.05, floorHeight * 0.32)

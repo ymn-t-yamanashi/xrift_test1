@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './mappedBuildings'
+      export * from './buildingRoof'
       export { OSM_BUILDING_FOOTPRINTS } from './osmBuildingData'
       export { PLATEAU_BUILDINGS } from './plateauBuildingData'
       export { ROAD_CENTERLINE_POINTS } from './route'
@@ -67,6 +68,42 @@ for (const site of sites) for (let i = 0; i < site.outline.length; i++) {
   }
 }
 assert.ok(foundationChecks > 1000)
+// 用途が不明な建物や複雑な外形に推定屋根を適用しない。
+const rectangle = [[0, 0], [6, 0], [6, 10], [0, 10]]
+assert.equal(d.getBuildingRoofLayout(rectangle, ['461'], 6, 2, 1), null)
+assert.equal(d.getBuildingRoofLayout(rectangle, [], 6, 2, 1), null)
+assert.equal(d.getBuildingRoofLayout([...rectangle, [1, 1]], ['411'], 6, 2, 1), null)
+assert.equal(d.getBuildingRoofLayout(rectangle, ['411'], 3, 2, 1), null)
+for (const id of [1, 4]) {
+  const roof = d.getBuildingRoofLayout(rectangle, ['411'], 6, 2, id)
+  assert.equal(roof.kind, id === 4 ? 'hip' : 'gable')
+  assert.ok(roof.rise > 0 && roof.rise < 2)
+  assert.equal(d.getBuildingRoofLayout([...rectangle].reverse(), ['411'], 6, 2, id).kind, roof.kind)
+}
+const { Raycaster, Mesh, MeshBasicMaterial, DoubleSide, Vector3 } = await import('../nihondaira-world/node_modules/three/build/three.module.js')
+const roofMesh = new Mesh(body, new MeshBasicMaterial({ side: DoubleSide }))
+let roofChecks = 0
+for (const site of sites) {
+  const roof = d.getBuildingRoofLayout(site.outline, site.usages, site.heightMeters, site.floors, site.id)
+  if (!roof) continue
+  let highest = -Infinity
+  for (let i = 0; i < site.outline.length; i++) {
+    const [ax, az] = site.outline[i], [bx, bz] = site.outline[(i + 1) % site.outline.length]
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4))
+    for (let j = 0; j <= steps; j++) highest = Math.max(highest, groundAt(ax + (bx - ax) * j / steps, az + (bz - az) * j / steps))
+  }
+  const top = highest + 0.15 + site.heightMeters
+  const [r, s] = roof.ridge, [, b, c] = roof.corners
+  const hitAt = (x, z) => new Raycaster(new Vector3(x, top + 5, z), new Vector3(0, -1, 0)).intersectObject(roofMesh)[0]?.point.y
+  const rx = (r[0] + s[0]) / 2, rz = (r[1] + s[1]) / 2
+  assert.ok(Math.abs(hitAt(rx, rz) - top) < 0.02, '屋根の頂部が記録高さと一致しません')
+  const ex = (b[0] + c[0]) / 2, ez = (b[1] + c[1]) / 2
+  const slopeY = hitAt(rx * 0.5 + ex * 0.5, rz * 0.5 + ez * 0.5)
+  assert.ok(slopeY < top - roof.rise * 0.25, '屋根の傾斜が描画されていません')
+  roofChecks++
+}
+assert.ok(roofChecks >= 2, '住宅の推定屋根が不足しています')
+roofMesh.material.dispose()
 for (const geometry of [body, glass]) {
   for (const name of ['position', 'normal', 'color']) {
     const a = geometry.getAttribute(name)
@@ -95,7 +132,9 @@ for (const site of sites.filter(s => s.source === 'plateau')) {
     }
   }
   const [x, z] = site.outline[0], heights = cornerHeights.get(`${x.toFixed(2)}:${z.toFixed(2)}`) ?? []
-  assert.ok(heights.some(y => Math.abs(y - (highest + 0.15 + site.heightMeters + 0.2)) < 0.01),
+  const roof = d.getBuildingRoofLayout(site.outline, site.usages, site.heightMeters, site.floors, site.id)
+  const cornerHeight = highest + 0.15 + site.heightMeters + (roof ? -roof.rise : 0.2)
+  assert.ok(heights.some(y => Math.abs(y - cornerHeight) < 0.01),
     `公開LOD1の高さが屋上に反映されていません ${site.id}`)
 }
 let buried = 0, above = 0
