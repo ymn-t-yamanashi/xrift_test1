@@ -9,7 +9,9 @@ const bundle = await build({
       export * from './spatialGeometry'
       export * from './sunShadow'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
-      export { createGuardrailGeometry } from './guardrailGeometry'
+      export { createGuardrailGeometry, getGuardrailSampleIndices } from './guardrailGeometry'
+      export { getGuardrailTerminalPostDistances, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS } from './roadFixtures'
+      export { ROUTE_LENGTH_METERS } from './route'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
@@ -71,10 +73,21 @@ const moved = data.getSunShadowAnchor(camera.clone().addScaledVector(right, 1000
 assert.ok(moved.distanceTo(anchor) > 999)
 
 const rails = data.createGuardrailGeometry(data.ROAD_RENDER_POINTS)
+const pointIndices = new Map(data.ROAD_RENDER_POINTS.map((point, index) => [point.distanceMeters, index]))
+let terminalCount = 0
+for (const side of [-1, 1]) {
+  const samples = new Set(data.getGuardrailSampleIndices(data.ROAD_RENDER_POINTS, side, data.GUARDRAIL_BEAM_SAMPLE_SPACING_METERS))
+  for (const distance of data.getGuardrailTerminalPostDistances(data.ROUTE_LENGTH_METERS, side)) {
+    const index = pointIndices.get(distance)
+    assert.notEqual(index, undefined, `終端支柱の描画点がありません: ${side} / ${distance}m`)
+    assert.ok(samples.has(index), `終端支柱の梁断面がありません: ${side} / ${distance}m`)
+    terminalCount += 1
+  }
+}
 const railParts = data.partitionIndexedGeometry(rails.standard)
 assert.equal(railParts.reduce((sum, part) => sum + part.geometry.getIndex().count, 0), rails.standard.getIndex().count)
 assert.ok(railParts.length > 1)
 railParts.forEach(({ geometry }) => geometry.dispose())
 rails.standard.dispose()
 rails.weathered.dispose()
-console.log(`空間分割検証成功: 植生の全配置保持 / 柵${railParts.length}区画・全インデックス保持`)
+console.log(`空間分割検証成功: 植生の全配置保持 / 柵${railParts.length}区画・全インデックス保持 / 終端支柱${terminalCount}箇所`)

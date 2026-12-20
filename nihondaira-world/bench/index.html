@@ -10,4 +10,13 @@ const reportError = (message) => {
 window.addEventListener('error', (event) => reportError(event.error?.stack || event.message))
 window.addEventListener('unhandledrejection', (event) => reportError(event.reason?.stack || event.reason))
 </script></head>
-<body><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>
+<body><div id="root"></div><script type="module">
+import('./main.tsx').then(() => sessionStorage.removeItem('benchmark-load-retry')).catch((error) => {
+  if (!sessionStorage.getItem('benchmark-load-retry')) {
+    sessionStorage.setItem('benchmark-load-retry', '1')
+    location.reload()
+  } else {
+    reportError(error.stack || error.message)
+  }
+})
+</script></body></html>
