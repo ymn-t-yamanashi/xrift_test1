@@ -197,15 +197,9 @@ const failedVegetationChecks = vegetationChecks.filter(([, passed]) => !passed).
 if (failedVegetationChecks.length > 0) {
   throw new Error(`実景レビューの植生・視線誘導標チェックに失敗しました: ${failedVegetationChecks.join(", ")}`);
 }
-const groundCoverStations = Math.floor(routeLength / forestSpacing) + 1;
-const groundCoverCandidates = groundCoverStations * 2 * 3;
-if (groundCoverStations < 800 || groundCoverCandidates !== 5244
-  || worldSource.includes("GROUND_COVER_PROTOTYPE")
-  || !worldSource.includes("for (const clusterIndex of [0, 1, 2])")
-  || !worldSource.includes("ground.distanceToRoad > roadEdgeClearanceMeters")
-  || !worldSource.includes("isInsideSummitParkingFootprint(x, z, parkingLayout, 1.5)")
-  || !worldSource.includes("<SpatialInstances instances={groundCoverInstances} geometry={groundCoverGeometry} material={groundCoverMaterial} castShadow={false}")) {
-  throw new Error(`全線草地候補の間隔または配置数が想定外です: ${groundCoverStations}地点・${groundCoverCandidates}株`);
+if (!worldSource.includes("createRoadsideGrass(points, routeSegmentIndex")
+  || !worldSource.includes("<UnderstoryInstances instances={roadsideGrassInstances}")) {
+  throw new Error("道路脇の草の配置または距離切替がありません");
 }
 const nearestRoadsideCanopy = 8 - 1.05 * 2.5;
 const outerGuardrailEdge = (7 + shoulderWidthPerSide * 2) / 2 + 0.35 + 0.0023;
@@ -329,7 +323,7 @@ const unconfirmedNickname = "nickname: " + String.fromCharCode(39) + "通称未�
 if (!routeProgressSource.includes(unconfirmedNickname)) {
   throw new Error("未確認区間の通称表示が明示されていません");
 }
-console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / 路肩は暫定左右各${shoulderWidthPerSide}m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m・低木${shrubSpacing}m間隔 / 下草候補${groundCoverCandidates}株（駐車場内は除外） / 徒歩導線 / 車両コードなし`);
+console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.length}点 / 100m間隔 / 中心線${centerline.length}点 / 最大10m間隔 / 水平長${horizontalLength.toFixed(2)}m / 全長${routeLength.toFixed(2)}m / 1mスケール / 車道幅${widthProfile[0].width}m→${widthProfile[1].width}m（${widthProfile[1].distance}m） / 路肩は暫定左右各${shoulderWidthPerSide}m / トンネル${tunnelOfficialLength}m / 旧料金所跡2点 / 樹木${forestSpacing}m・低木${shrubSpacing}m間隔 / 徒歩導線 / 車両コードなし`);
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
@@ -360,6 +354,7 @@ node "${repo_root}/scripts/verify-canopy-lod.mjs"
 node "${repo_root}/scripts/verify-broadleaf-detail.mjs"
 node "${repo_root}/scripts/verify-conifer-detail.mjs"
 node "${repo_root}/scripts/verify-forest-understory.mjs"
+node "${repo_root}/scripts/verify-roadside-grass.mjs"
 node "${repo_root}/scripts/verify-shizuoka-horizon.mjs"
 node "${repo_root}/scripts/verify-fuji-landscape.mjs"
 node "${repo_root}/scripts/verify-road-leaf-litter.mjs"

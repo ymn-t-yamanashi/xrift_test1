@@ -154,8 +154,12 @@ export const createForestGrassPatches = (
 
 export const createUnderstoryLodCell = (
   entries: readonly SpatialInstance[], near: BufferGeometry, far: BufferGeometry, material: Material,
+  nearDistance = UNDERSTORY_NEAR_METERS, endDistance = UNDERSTORY_END_METERS,
 ) => {
   if (!entries.length) throw new RangeError('林床区画には配置が必要です')
+  if (!Number.isFinite(nearDistance) || !Number.isFinite(endDistance) || nearDistance <= 0 || endDistance <= nearDistance) {
+    throw new RangeError('林床の表示距離が不正です')
+  }
   const center = new Vector3()
   for (const { matrix } of entries) center.add(new Vector3().setFromMatrixPosition(matrix))
   center.divideScalar(entries.length)
@@ -180,8 +184,8 @@ export const createUnderstoryLodCell = (
   const lod = new LOD()
   lod.position.copy(center)
   lod.addLevel(meshes[0], 0)
-  lod.addLevel(meshes[1], UNDERSTORY_NEAR_METERS + radius, 0.12)
-  lod.addLevel(new Object3D(), UNDERSTORY_END_METERS + radius, 0.12)
+  lod.addLevel(meshes[1], nearDistance + radius, 0.12)
+  lod.addLevel(new Object3D(), endDistance + radius, 0.12)
   return lod
 }
 
