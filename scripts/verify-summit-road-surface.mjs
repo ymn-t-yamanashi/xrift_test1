@@ -112,7 +112,7 @@ for (let s = 6631; s < 6660; s += 0.5) {
 }
 assert.ok(maxHeightError < 0.015, `衝突面の高さ差 ${maxHeightError}m`)
 for (const s of [d.SUMMIT_ROAD_FROM, d.SUMMIT_ROAD_TO]) {
-  const i = points.findIndex(p => Math.abs(p.distanceMeters - s) < 1e-7), p = points[i], n = d.getRouteMiterNormal(points, i)
+  const i = points.findIndex(p => Math.abs(p.distanceMeters - s) < 1e-7), p = points[i], n = d.getRoadCorridorNormal(points, i)
   for (const offset of [-3.8, -2, 0, 2, 3.8]) {
     const x = p.x + n.x * offset, z = p.z + n.z * offset
     const actual = d.getSummitRoadSurfaceSample(x, z, local, index, d.ROAD_SURFACE_Y_OFFSET_METERS).height

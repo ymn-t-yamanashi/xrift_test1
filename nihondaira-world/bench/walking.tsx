@@ -94,6 +94,14 @@ export function WalkingProbe() {
     if (s.phase === 'walk') {
       const moved = Math.hypot(pos.x - s.start.x, pos.z - s.start.z)
       if (moved < 4 && s.frames < 150) return
+      if (moved < 4) {
+        const hit = world.castRay(new rapier.Ray({ x: pos.x, y: pos.y + 0.5, z: pos.z },
+          { x: Math.sin(point.heading), y: 0, z: Math.cos(point.heading) }), 2, true,
+        undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
+        s.settleDetails.diagnostics = { position: { ...pos }, heading: point.heading,
+          obstacle: hit ? { position: hit.collider.translation(), shape: hit.collider.shapeType(),
+            halfExtents: hit.collider.shapeType() === 1 ? hit.collider.halfExtents() : null, distance: hit.timeOfImpact } : null }
+      }
       key(false)
       s.walkedMeters = moved
       s.forwardMeters = (pos.x - s.start.x) * Math.sin(point.heading) + (pos.z - s.start.z) * Math.cos(point.heading)

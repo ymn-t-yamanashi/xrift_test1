@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS, WORLD_CONFIG } from './constants'
-import { getRouteNormal, getRouteMiterNormal } from './roadGeometry'
+import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { OBSERVED_DRAINAGE_CHANNEL } from './roadFixtures'
 import { getEstimatedHillsideRise, hasHillsideBankAt } from './terrainHillside'
@@ -91,8 +91,8 @@ export const appendTerrainShoulder = (
   // 各断面の内端・舗装端・地形端を先に求め、誤差内で描画断面を間引く。
   const rows = new Float64Array(points.length * 9)
   points.forEach((point, index) => {
-    const normal = getRouteNormal(points, index)
-    const edgeNormal = getRouteMiterNormal(points, index)
+    const normal = getRoadCorridorNormal(points, index)
+    const edgeNormal = getRoadCorridorNormal(points, index)
     const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const innerOffset = edge - 0.15
     const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
@@ -146,7 +146,7 @@ export const appendTerrainShoulder = (
     const cached = channelRows.get(index)
     if (cached !== undefined) return cached
     const point = points[index]
-    const normal = getRouteMiterNormal(points, index)
+    const normal = getRoadCorridorNormal(points, index)
     const row = vertices.length / 3
     const profile = getDrainageProfile(point.distanceMeters, getShoulderEdgeHeight(point, side), outerHeightAt(index))
     profile.forEach((entry, profileIndex) => {
@@ -165,7 +165,7 @@ export const appendTerrainShoulder = (
     const cached = bankRows.get(index)
     if (cached !== undefined) return cached
     const point = points[index]
-    const normal = getRouteMiterNormal(points, index)
+    const normal = getRoadCorridorNormal(points, index)
     const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
     const outerRise = getEstimatedHillsideRise(point.distanceMeters, outerOffset * side, edge)

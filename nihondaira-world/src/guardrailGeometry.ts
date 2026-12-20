@@ -1,11 +1,11 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
-import { getRouteMiterNormal, getRouteNormal } from './roadGeometry'
+import { getRoadCorridorNormal } from './roadGeometry'
 import { getTerrainHeight } from './terrainHeight'
 import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint, RouteWorldPoint } from './route'
-import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, isWeatheredGuardrailAt, OBSERVED_WEATHERED_GUARDRAIL } from './roadFixtures'
+import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
 
 const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof createRouteSegmentIndex>>()
 const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, number>>()
@@ -19,7 +19,7 @@ const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: numb
   if (cached !== undefined) return cached
   let index = railGroundRoutes.get(points)
   if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
-  const point = points[pointIndex], normal = getRouteNormal(points, pointIndex)
+  const point = points[pointIndex], normal = getRoadCorridorNormal(points, pointIndex)
   const half = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
   const outer = (half + WORLD_CONFIG.terrainRoadCutMargin) * side
   const outerHeight = getTerrainHeight(point.x + normal.x * outer, point.z + normal.z * outer, points, index).height + 0.01
@@ -44,22 +44,48 @@ export const getGuardrailSampleIndices = (
   side: number,
   sampleSpacingMeters: number,
   barrierAt = hasGuardrailAt,
-) => points.flatMap((point, index) => {
-  const isEndpoint = index === 0 || index === points.length - 1
-  const samplePosition = (point.distanceMeters - points[0].distanceMeters) / sampleSpacingMeters
-  const isBeamSampleStation = Math.abs(samplePosition - Math.round(samplePosition)) < 1e-7
-  const isSharpTurn = getTurnAngle(points, index) >= 0.08
-  const guardrailBefore = barrierAt(point.distanceMeters - 0.5, side)
-  const guardrailAfter = barrierAt(point.distanceMeters + 0.5, side)
-  // 風化区間の端は既知の駅程で切り、周囲の0.1m点を重複して採用しない。
-  const weatheredBoundary = side === OBSERVED_WEATHERED_GUARDRAIL.side
-    ? [OBSERVED_WEATHERED_GUARDRAIL.fromDistanceMeters, OBSERVED_WEATHERED_GUARDRAIL.toDistanceMeters]
-      .find(d => Math.abs(point.distanceMeters - d) <= 0.5)
-    : undefined
-  const transition = weatheredBoundary === undefined ? guardrailBefore !== guardrailAfter
-    : Math.abs(point.distanceMeters - weatheredBoundary) < 1e-7
-  return isEndpoint || isBeamSampleStation || isSharpTurn || transition ? [index] : []
-})
+) => {
+  const anchors = points.flatMap((point, index) => {
+    const isEndpoint = index === 0 || index === points.length - 1
+    const samplePosition = (point.distanceMeters - points[0].distanceMeters) / sampleSpacingMeters
+    const isBeamSampleStation = Math.abs(samplePosition - Math.round(samplePosition)) < 1e-7
+    const isSharpTurn = getTurnAngle(points, index) >= 0.08
+    const guardrailBefore = barrierAt(point.distanceMeters - 0.5, side)
+    const guardrailAfter = barrierAt(point.distanceMeters + 0.5, side)
+    // 風化区間の端は既知の駅程で切り、周囲の0.1m点を重複して採用しない。
+    const weatheredBoundary = side === OBSERVED_WEATHERED_GUARDRAIL.side
+      ? [OBSERVED_WEATHERED_GUARDRAIL.fromDistanceMeters, OBSERVED_WEATHERED_GUARDRAIL.toDistanceMeters]
+        .find(d => Math.abs(point.distanceMeters - d) <= 0.5)
+      : undefined
+    const transition = weatheredBoundary === undefined ? guardrailBefore !== guardrailAfter
+      : Math.abs(point.distanceMeters - weatheredBoundary) < 1e-7
+    return isEndpoint || isBeamSampleStation || isSharpTurn || transition ? [index] : []
+  })
+  const selected = [anchors[0]]
+  const append = (a: number, b: number) => {
+    const station = (points[a].distanceMeters + points[b].distanceMeters) / 2
+    if (b - a < 2 || !barrierAt(station, side)) { selected.push(b); return }
+    const clearance = hasVirtualGuardrailAt(station, side)
+      ? VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+    const edge = (i: number) => {
+      const p = points[i], n = getRoadCorridorNormal(points, i)
+      const offset = (getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2 + clearance) * side
+      return { x: p.x + n.x * offset, z: p.z + n.z * offset }
+    }
+    const start = edge(a), end = edge(b), dx = end.x - start.x, dz = end.z - start.z
+    let worst = 0.025, split = -1
+    for (let i = a + 1; i < b; i++) {
+      const p = edge(i), t = Math.max(0, Math.min(1,
+        ((p.x - start.x) * dx + (p.z - start.z) * dz) / (dx * dx + dz * dz || 1)))
+      const error = Math.hypot(p.x - start.x - dx * t, p.z - start.z - dz * t)
+      if (error > worst) { worst = error; split = i }
+    }
+    if (split < 0) selected.push(b)
+    else { append(a, split); append(split, b) }
+  }
+  for (let i = 1; i < anchors.length; i++) append(anchors[i - 1], anchors[i])
+  return selected
+}
 
 export const getGuardrailCenter = (
   points: readonly RoadPoint[],
@@ -68,7 +94,7 @@ export const getGuardrailCenter = (
   roadEdgeClearanceMeters = GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS,
 ) => {
   const point = points[pointIndex]
-  const miter = getRouteMiterNormal(points, pointIndex)
+  const miter = getRoadCorridorNormal(points, pointIndex)
   const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
   return {
     x: point.x + miter.x * offset * side,
@@ -80,7 +106,7 @@ export const getGuardrailCenter = (
 // 支柱は梁の背面に置き、間の金具と路面側のボルトを同じ断面に合わせる。
 export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointIndex: number, side: number) => {
   const center = getGuardrailCenter(points, pointIndex, side)
-  const miter = getRouteMiterNormal(points, pointIndex)
+  const miter = getRoadCorridorNormal(points, pointIndex)
   const length = Math.hypot(miter.x, miter.z) || 1
   const nx = miter.x / length * side, nz = miter.z / length * side
   const yaw = Math.atan2(-nz, nx)
@@ -107,7 +133,7 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
     const sideStart = vertices.length / 3
     sampleIndices.forEach((pointIndex) => {
       const point = points[pointIndex]
-      const miter = getRouteMiterNormal(points, pointIndex)
+      const miter = getRoadCorridorNormal(points, pointIndex)
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const normalX = miter.x / normalLength
       const normalZ = miter.z / normalLength

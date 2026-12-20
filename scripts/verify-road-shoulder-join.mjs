@@ -4,7 +4,7 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({
   stdin: {
     contents: `
-      export { ROAD_RENDER_POINTS, getRouteMiterNormal, getRouteNormal } from './roadGeometry'
+      export { ROAD_RENDER_POINTS, getRoadCorridorNormal } from './roadGeometry'
       export { createRoadGeometry } from './roadMesh'
       export { appendTerrainShoulder } from './terrainShoulder'
       export { getRoadSurfaceWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
@@ -42,8 +42,8 @@ for (let i = 3; i < points.length - 3; i++) {
   nextStation += 10
   // 山頂交差部の特殊舗装面は専用検証で確認する。
   if (p.distanceMeters > 6625 && p.distanceMeters < 6675) continue
-  const local = points.slice(i - 3, i + 4)
-  const normal = d.getRouteMiterNormal(points, i)
+  const local = points.slice(Math.max(0, i - 40), Math.min(points.length, i + 41))
+  const normal = d.getRoadCorridorNormal(points, i)
   const half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
   const roadGeometry = d.createRoadGeometry(local)
   const road = new d.Mesh(roadGeometry, material)
@@ -97,7 +97,7 @@ for (const side of [-1, 1]) {
     assert.ok(points[b].distanceMeters - points[a].distanceMeters <= 1.000001)
     const t = (points[i].distanceMeters - points[a].distanceMeters) / (points[b].distanceMeters - points[a].distanceMeters)
     const p = points[i], edge = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
-    const n = d.getRouteMiterNormal(points, i), outer = d.getRouteNormal(points, i)
+    const n = d.getRoadCorridorNormal(points, i), outer = n
     const ox = p.x + outer.x * (edge + 3) * side, oz = p.z + outer.z * (edge + 3) * side
     const expected = [
       p.x + n.x * (edge - 0.15) * side, p.y - 0.01 + d.getRoadCrossfallHeight((edge - 0.15) * side, p.distanceMeters), p.z + n.z * (edge - 0.15) * side,

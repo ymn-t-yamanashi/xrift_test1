@@ -9,12 +9,13 @@ const bundle = await build({ stdin: {
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const points = d.ROAD_RENDER_POINTS
 const triangles = []
+const extended = process.argv.includes('--virtual-fence')
 let previous
 for (let i = 0; i < points.length; i++) {
   const p = points[i]
-  if (p.distanceMeters < d.SUMMIT_ROAD_FROM || p.distanceMeters > d.SUMMIT_ROAD_TO) continue
+  if (p.distanceMeters < (extended ? 6620 : d.SUMMIT_ROAD_FROM) || p.distanceMeters > (extended ? 6675 : d.SUMMIT_ROAD_TO)) continue
   if (!d.hasOrangeCenterLineAt(p.distanceMeters)) throw Error('山頂区間の中央線種別が変わっています')
-  const n = d.getRouteMiterNormal(points, i), half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
+  const n = d.getRoadCorridorNormal(points, i), half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
   const line = d.ORANGE_CENTER_LINE_WIDTH_METERS / 2
   const row = [half, line, 0, -line, -half].map(offset => [p.x + n.x * offset, p.z + n.z * offset])
   if (previous) for (let j = 0; j < 4; j++) {
@@ -24,4 +25,13 @@ for (let i = 0; i < points.length; i++) {
   }
   previous = row
 }
-process.stdout.write(JSON.stringify(triangles))
+if (extended) {
+  const endpoints = [6634, 6662].map(station => {
+    const i = points.findIndex(p => Math.abs(p.distanceMeters - station) < 1e-7)
+    if (i < 0) throw Error('仮想柵の接続断面がありません')
+    const p = points[i], n = d.getRoadCorridorNormal(points, i)
+    const offset = d.getRoadSurfaceWidthAtDistance(station) / 2 + 2
+    return [p.x + n.x * offset, p.z + n.z * offset]
+  })
+  process.stdout.write(JSON.stringify({ triangles, endpoints }))
+} else process.stdout.write(JSON.stringify(triangles))

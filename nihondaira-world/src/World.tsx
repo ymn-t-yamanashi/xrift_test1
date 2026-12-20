@@ -26,6 +26,7 @@ import { TUNNEL_ARCH_RISE, TUNNEL_ARCH_SPRING_HEIGHT, TUNNEL_INNER_HALF_WIDTH } 
 import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBoundary } from './summitRoadSurface'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
+import { getSummitVirtualFencePath, isSummitVirtualFenceStation } from './summitVirtualFence'
 import { getRoadMeshSampleIndices, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
 import { createDrainageGeometry } from './terrainShoulder'
@@ -61,7 +62,7 @@ import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
-import { getRouteMiterNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
+import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
 import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
@@ -246,7 +247,7 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
     const sideStart = vertices.length / 3
     samples.forEach((pointIndex) => {
       const point = points[pointIndex]
-      const miter = getRouteMiterNormal(points, pointIndex)
+      const miter = getRoadCorridorNormal(points, pointIndex)
       const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.18
       const centerX = point.x + miter.x * offset * side
       const centerZ = point.z + miter.z * offset * side
@@ -444,8 +445,8 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[], samples: re
       % (whiteSection.dashLengthMeters + whiteSection.gapLengthMeters)
     if (progressInPattern >= whiteSection.dashLengthMeters) continue
 
-    const startNormal = getRouteMiterNormal(points, samples[index])
-    const endNormal = getRouteMiterNormal(points, samples[index + 1])
+    const startNormal = getRoadCorridorNormal(points, samples[index])
+    const endNormal = getRoadCorridorNormal(points, samples[index + 1])
     const startHalfWidth = lineWidth / 2
     const endHalfWidth = lineWidth / 2
     const firstVertex = vertices.length / 3
@@ -539,12 +540,12 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const spacers = useMemo(() => assemblies.map(({ spacer }) => spacer), [assemblies])
   const bolts = useMemo(() => assemblies.map(({ bolt }) => bolt), [assemblies])
   const collisionSegments = useMemo(() => {
-    return [-1, 1].flatMap((side) => {
+    const standard = [-1, 1].flatMap((side) => {
       const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)
       const barrierSegments = sampleIndices.slice(0, -1).flatMap((pointIndex, sampleIndex) => {
         const nextPointIndex = sampleIndices[sampleIndex + 1]
         const distanceMeters = (points[pointIndex].distanceMeters + points[nextPointIndex].distanceMeters) / 2
-        if (!hasGuardrailCollisionAt(distanceMeters, side)) return []
+        if (!hasGuardrailCollisionAt(distanceMeters, side) || isSummitVirtualFenceStation(distanceMeters, side)) return []
         const edgeClearanceMeters = hasVirtualGuardrailAt(distanceMeters, side)
           ? VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
           : GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
@@ -565,6 +566,8 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         }))
       return [...barrierSegments, ...transitionSegments]
     })
+    const summit = getSummitVirtualFencePath(points)
+    return [...standard, ...getSegments(summit).map(segment => ({ segment }))]
   }, [points, pointIndexByDistance])
 
   return (

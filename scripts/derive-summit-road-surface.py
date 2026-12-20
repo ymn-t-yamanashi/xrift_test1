@@ -7,9 +7,32 @@ import subprocess
 from pathlib import Path
 
 from shapely import constrained_delaunay_triangles, union_all
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import substring
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def virtual_fence_path():
+    raw = json.loads(subprocess.check_output([
+        "node", str(ROOT / "scripts/export-summit-road-footprint.mjs"), "--virtual-fence"
+    ]))
+    road = union_all([Polygon(t[1:]) for t in raw["triangles"]], grid_size=0.000001)
+    ring = LineString(road.buffer(2, quad_segs=16).exterior.coords)
+    start, end = [ring.project(Point(p)) for p in raw["endpoints"]]
+
+    def forward(a, b):
+        if b >= a:
+            return list(substring(ring, a, b).coords)
+        return list(substring(ring, a, ring.length).coords) + list(substring(ring, 0, b).coords)[1:]
+
+    direct, reverse = forward(start, end), forward(end, start)
+    path = direct if LineString(direct).length <= LineString(reverse).length else list(reversed(reverse))
+    path = list(LineString(path).simplify(0.002).coords)
+    path[0], path[-1] = raw["endpoints"]
+    if LineString(path).distance(road) < 1.997:
+        raise ValueError("仮想柵が舗装端から2m離れていません")
+    return [[round(x, 5), round(z, 5)] for x, z in path]
 
 
 def main():
@@ -74,7 +97,8 @@ def main():
               + "export const SUMMIT_SURFACE_VERTICES: readonly (readonly [number, number])[] = " + compact(vertices) + "\n"
               + "export const SUMMIT_SURFACE_FACES: readonly (readonly [number, number, number, number])[] = " + compact(faces) + "\n"
               + "export const SUMMIT_SURFACE_BOUNDARY: readonly (readonly (readonly [number, number])[])[] = " + compact(boundary_lines) + "\n"
-              + "export const SUMMIT_FENCE_BOUNDARY: readonly (readonly [number, number])[] = " + compact(fence_boundary) + "\n")
+              + "export const SUMMIT_FENCE_BOUNDARY: readonly (readonly [number, number])[] = " + compact(fence_boundary) + "\n"
+              + "export const SUMMIT_VIRTUAL_FENCE_PATH: readonly (readonly [number, number])[] = " + compact(virtual_fence_path()) + "\n")
     path = ROOT / "nihondaira-world/src/summitRoadSurfaceData.ts"
     if args.check:
         if path.read_text() != output:

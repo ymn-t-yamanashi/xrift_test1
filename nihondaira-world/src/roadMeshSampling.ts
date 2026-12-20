@@ -1,5 +1,5 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
-import { getRouteMiterNormal } from './roadGeometry'
+import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
@@ -25,7 +25,7 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
   if (points.length < 2) return points.map((_, index) => index)
   const edges = new Float64Array(points.length * 7)
   for (let i = 0; i < points.length; i += 1) {
-    const p = points[i], n = getRouteMiterNormal(points, i)
+    const p = points[i], n = getRoadCorridorNormal(points, i)
     const half = getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
     edges.set([p.x + n.x * half, p.y + getRoadCrossfallHeight(half, p.distanceMeters), p.z + n.z * half,
       p.x - n.x * half, p.y + getRoadCrossfallHeight(-half, p.distanceMeters), p.z - n.z * half, p.y], i * 7)

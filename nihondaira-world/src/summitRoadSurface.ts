@@ -1,6 +1,6 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
-import { getRoadRenderPointAtDistance } from './roadGeometry'
+import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
 import { getRoadWeatheringTint } from './roadSurface'
 import type { RoadPoint } from './route'
 import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
@@ -22,7 +22,16 @@ const getContext = (points: readonly RoadPoint[]) => {
 export const getSummitRoadSurfaceSample = (
   x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode, surfaceOffset: number,
 ) => {
-  const projection = getNearestRouteProjection(x, z, points, index), s = projection.nearestDistanceMeters
+  const projection = getNearestRouteProjection(x, z, points, index)
+  // 横断方向を前後3mから求めるため、接合部の駅程も同じ断面へ戻す。
+  let s = projection.nearestDistanceMeters
+  for (let i = 0; i < 8; i++) {
+    const p = getRoadRenderPointAtDistance(s, points), n = getRoadCorridorNormalAtDistance(points, s)
+    const along = (x - p.x) * n.z - (z - p.z) * n.x
+    if (Math.abs(along) < 1e-7) break
+    s = Math.max(points[0].distanceMeters, Math.min(points[points.length - 1].distanceMeters, s + along))
+  }
+  const center = getRoadRenderPointAtDistance(s, points), normal = getRoadCorridorNormalAtDistance(points, s)
   const a = getRoadRenderPointAtDistance(SUMMIT_ROAD_FROM, points)
   const b = getRoadRenderPointAtDistance(6641.735, points)
   const c = getRoadRenderPointAtDistance(SUMMIT_ROAD_TO, points)
@@ -32,8 +41,8 @@ export const getSummitRoadSurfaceSample = (
   const dz = (bx * (c.y - a.y) - cx * (b.y - a.y)) / determinant
   const plane = a.y + dx * (x - a.x) + dz * (z - a.z) + surfaceOffset
   const half = getRoadSurfaceWidthAtDistance(s) / 2
-  const lateral = Math.max(-half, Math.min(half, projection.signedLateralDistance))
-  const original = projection.nearestHeight + getRoadCrossfallHeight(lateral, s) + surfaceOffset
+  const lateral = Math.max(-half, Math.min(half, (x - center.x) * normal.x + (z - center.z) * normal.z))
+  const original = center.y + getRoadCrossfallHeight(lateral, s) + surfaceOffset
   const blend = smooth((s - SUMMIT_ROAD_FROM) / 5) * smooth((SUMMIT_ROAD_TO - s) / 5)
   return { height: original + (plane - original) * blend, station: s, lateral, half }
 }

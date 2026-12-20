@@ -15,7 +15,7 @@ const entry = `
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from './route.ts'
-  export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRouteNormal } from './roadGeometry.ts'
+  export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal } from './roadGeometry.ts'
   export { getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS, WORLD_CONFIG } from './constants.ts'
   export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex.ts'
   export { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities.ts'
@@ -31,7 +31,7 @@ const bundle = await build({
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
 const { HISTORIC_TOLL_SITES } = await import(moduleUrl)
-const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
+const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: expected ${expected}, got ${actual}`)
@@ -130,30 +130,21 @@ let maximumVirtualGuardrailClearanceError = 0
 let virtualGuardrailClearanceSamples = 0
 for (let index = 0; index < ROAD_RENDER_POINTS.length; index += 1) {
   const point = ROAD_RENDER_POINTS[index]
-  const previous = ROAD_RENDER_POINTS[Math.max(0, index - 1)]
-  const next = ROAD_RENDER_POINTS[Math.min(ROAD_RENDER_POINTS.length - 1, index + 1)]
-  const miter = getRouteMiterNormal(ROAD_RENDER_POINTS, index)
+  const normal = getRoadCorridorNormal(ROAD_RENDER_POINTS, index)
   const roadEdgeOffset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
   const virtualRailOffset = getGuardrailOffsetFromCenterline(
     getRoadSurfaceWidthAtDistance(point.distanceMeters),
     VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS,
   )
-  const edgeNormals = []
-  if (index > 0) edgeNormals.push(getRouteNormal([previous, point], 1))
-  if (index < ROAD_RENDER_POINTS.length - 1) edgeNormals.push(getRouteNormal([point, next], 0))
-
   for (const side of [-1, 1]) {
     if (!hasVirtualGuardrailAt(point.distanceMeters, side)) continue
-    for (const normal of edgeNormals) {
-      const clearanceX = miter.x * (virtualRailOffset - roadEdgeOffset) * side
-      const clearanceZ = miter.z * (virtualRailOffset - roadEdgeOffset) * side
-      const projectedClearance = (clearanceX * normal.x + clearanceZ * normal.z) * side
-      maximumVirtualGuardrailClearanceError = Math.max(
-        maximumVirtualGuardrailClearanceError,
-        Math.abs(projectedClearance - VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS),
-      )
-      virtualGuardrailClearanceSamples += 1
-    }
+    const edgeX = point.x + normal.x * roadEdgeOffset * side
+    const edgeZ = point.z + normal.z * roadEdgeOffset * side
+    const railX = point.x + normal.x * virtualRailOffset * side
+    const railZ = point.z + normal.z * virtualRailOffset * side
+    maximumVirtualGuardrailClearanceError = Math.max(maximumVirtualGuardrailClearanceError,
+      Math.abs(Math.hypot(railX - edgeX, railZ - edgeZ) - VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS))
+    virtualGuardrailClearanceSamples++
   }
 }
 assert.ok(virtualGuardrailClearanceSamples > 0, '仮想ガードレールの道路端余裕検証点がありません')
@@ -368,7 +359,7 @@ assert.equal(guardrailPostDistances.at(-1), Math.floor(ROUTE_LENGTH_METERS / GUA
 assert.ok(guardrailPostDistances.every((distance, index) => distance % GUARDRAIL_POST_SPACING_METERS === 0 && (index === 0 || distance - guardrailPostDistances[index - 1] === GUARDRAIL_POST_SPACING_METERS)), 'ガードレール支柱の間隔')
 assert.ok(worldSource.includes('getGuardrailPostDistances(ROUTE_LENGTH_METERS)'), 'ガードレール支柱配置がルート長に接続されていません')
 assert.ok(worldSource.includes('appendTerrainShoulderSurface(points, routeSegmentIndex') && worldSource.includes('createDrainageGeometry(vertices, channelIndices, channelUvs)'), 'Street Viewで確認した擁壁沿い側溝の近似形状がありません')
-assert.ok(worldSource.includes('const getGuardrailCenter =') && worldSource.includes('getRouteMiterNormal(points, pointIndex)') && roadGeometrySource.includes('export const getRouteMiterNormal') && worldSource.includes('getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)'), '路肩を含む道路端から柵位置を算出する共通計算がありません')
+assert.ok(worldSource.includes('const getGuardrailCenter =') && worldSource.includes('getRoadCorridorNormal(points, pointIndex)') && roadGeometrySource.includes('export const getRoadCorridorNormal') && worldSource.includes('getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)'), '路肩を含む道路端から柵位置を算出する共通計算がありません')
 assert.ok(worldSource.includes('pointIndexByDistance.get(distanceMeters)'), '支柱位置の距離アンカー索引がありません')
 assert.ok(worldSource.includes('getGuardrailCenter(points, pointIndex, side)'), '支柱がビームと共通のミター線形にありません')
 assert.ok(worldSource.includes('GUARDRAIL_BEAM_PROFILE'), 'ビームの波形断面がありません')

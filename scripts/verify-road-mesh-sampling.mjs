@@ -6,7 +6,7 @@ const bundle = await build({
     contents: `
       export * from './roadMeshSampling'
       export { getRoadCrossfallHeight } from './roadCrossfall'
-      export { ROAD_RENDER_POINTS, getRouteMiterNormal } from './roadGeometry'
+      export { ROAD_RENDER_POINTS, getRoadCorridorNormal } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance } from './constants'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
@@ -19,7 +19,7 @@ assert.equal(samples[0], 0)
 assert.equal(samples.at(-1), points.length - 1)
 assert.ok(samples.length < points.length / 3, '描画断面の削減が不足しています')
 const edge = (index, side) => {
-  const p = points[index], n = d.getRouteMiterNormal(points, index)
+  const p = points[index], n = d.getRoadCorridorNormal(points, index)
   const half = d.getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
   return [p.x + n.x * half * side, p.y + d.getRoadCrossfallHeight(half * side, p.distanceMeters), p.z + n.z * half * side]
 }

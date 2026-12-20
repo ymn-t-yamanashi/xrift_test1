@@ -1,7 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
-import { getRouteMiterNormal } from './roadGeometry'
+import { getRoadCorridorNormal } from './roadGeometry'
 import { hasOrangeCenterLineAt } from './roadMeshSampling'
 import { getRoadWeatheringTint } from './roadSurface'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
@@ -22,7 +22,7 @@ export const createRoadGeometry = (points: readonly RoadPoint[], samples = point
 
   samples.forEach((pointIndex) => {
     const point = points[pointIndex]
-    const normal = getRouteMiterNormal(points, pointIndex)
+    const normal = getRoadCorridorNormal(points, pointIndex)
     const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const lineHalfWidth = ORANGE_CENTER_LINE_WIDTH_METERS / 2
     for (const lateralOffset of [halfWidth, lineHalfWidth, 0, -lineHalfWidth, -halfWidth]) {

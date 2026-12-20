@@ -38,6 +38,17 @@ export const getRouteMiterNormal = (points: readonly RouteWorldPoint[], index: n
   return { x: x * scale, z: z * scale }
 }
 
+// 道路幅より短い折れで断面が反転しないよう、前後3mの線形から横断方向を求める。
+export const getRoadCorridorNormalAtDistance = (points: readonly RoadPoint[], d: number) => {
+  if (points.length < 2) return { x: 0, z: 1 }
+  const a = getRoadRenderPointAtDistance(Math.max(points[0].distanceMeters, d - 3), points)
+  const b = getRoadRenderPointAtDistance(Math.min(points[points.length - 1].distanceMeters, d + 3), points)
+  const length = Math.hypot(b.x - a.x, b.z - a.z)
+  return length > 1e-8 ? { x: -(b.z - a.z) / length, z: (b.x - a.x) / length } : { x: 0, z: 1 }
+}
+export const getRoadCorridorNormal = (points: readonly RoadPoint[], index: number) =>
+  getRoadCorridorNormalAtDistance(points, points[index].distanceMeters)
+
 export const ROAD_RENDER_SAMPLE_SPACING_METERS = 0.1
 
 const getTangent = (points: readonly RoadPoint[], index: number, axis: 'x' | 'y' | 'z') => {
