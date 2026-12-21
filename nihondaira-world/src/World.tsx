@@ -80,6 +80,7 @@ import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
 import { drawPavementNumber, drawSpeedLimitSign, getPavementNumberUvs, SPEED_SIGN_COLORS } from './roadSignAppearance'
+import { createRoadRepairGeometry } from './roadRepairs'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
@@ -1946,6 +1947,12 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, normalTexture, roadRoughnessTexture])
+  const repairGeometry = useMemo(() => createRoadRepairGeometry(renderGeometry), [renderGeometry])
+  const repairMaterial = useMemo(() => new MeshStandardMaterial({
+    map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture,
+    vertexColors: true, roughness: 0.95, metalness: 0.05,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  }), [roadTexture, normalTexture, roadRoughnessTexture])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const orangePaint = useMemo(() => {
     const texture = createRoadPaintTexture(COLORS.roadCenterLine)
@@ -1963,10 +1970,12 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
     roadTexture.dispose()
     roadRoughnessTexture.dispose()
     roadMaterial.dispose()
+    repairGeometry.dispose()
+    repairMaterial.dispose()
     orangeCenterLineMaterial.dispose()
     whitePaint.dispose()
     orangePaint.dispose()
-  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
+  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, repairGeometry, repairMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
 
   return (
     <>
@@ -1979,6 +1988,7 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
         {roadCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
+      <mesh geometry={repairGeometry} material={repairMaterial} renderOrder={1} receiveShadow dispose={null} />
       <RoadMarkings points={points} samples={samples} paint={whitePaint} />
       <CenterLineMarkings points={points} samples={samples} paint={whitePaint} />
       {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}

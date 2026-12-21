@@ -403,6 +403,7 @@ node "${repo_root}/scripts/verify-road-leaf-litter.mjs"
 node "${repo_root}/scripts/verify-roadside-thicket.mjs"
 node "${repo_root}/scripts/verify-road-paint.mjs"
 node "${repo_root}/scripts/verify-road-surface.mjs"
+node "${repo_root}/scripts/verify-road-repairs.mjs"
 node "${repo_root}/scripts/verify-road-crossfall.mjs"
 node "${repo_root}/scripts/verify-observed-road-widths.mjs"
 node "${repo_root}/scripts/derive-observed-road-centers.mjs" --check
