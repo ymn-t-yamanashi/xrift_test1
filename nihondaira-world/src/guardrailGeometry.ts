@@ -6,6 +6,7 @@ import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint, RouteWorldPoint } from './route'
+import { GUARDRAIL_SURFACE_PERIOD_METERS } from './guardrailSurface'
 import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
 
 // 低い擁壁の背面を通り、両端の手前から通常の柵位置へ滑らかにつなぐ。
@@ -148,6 +149,7 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
 export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
   const weatheredIndices: number[] = []
   const weatheredUvs = new Map<number, [number, number]>()
@@ -163,6 +165,9 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
       const normalZ = miter.z / normalLength
       const center = getGuardrailCenter(points, pointIndex, side)
       GUARDRAIL_BEAM_PROFILE.forEach((profilePoint) => {
+        const u = (point.distanceMeters + (side > 0 ? 16 : 0)) / GUARDRAIL_SURFACE_PERIOD_METERS
+        const v = profilePoint.heightMeters / GUARDRAIL_GEOMETRY.beamHeightMeters + 0.5
+        uvs.push(u, v, u, v)
         const lateralOffset = profilePoint.depthMeters * side
         const frontX = center.x - normalX * lateralOffset
         const frontZ = center.z - normalZ * lateralOffset
@@ -200,6 +205,8 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
       for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length; profileIndex++) {
         const v = (ringStart + profileIndex * 2) * 3
         vertices.push(...vertices.slice(v, v + 6))
+        const uv = (ringStart + profileIndex * 2) * 2
+        uvs.push(...uvs.slice(uv, uv + 4))
       }
       for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex++) {
         const a = capStart + profileIndex * 2, b = a + 2
@@ -255,6 +262,7 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   }
 
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   // 材質の境界でも側面の法線が連続するよう、全ての面から先に計算する。
   geometry.setIndex([...indices, ...weatheredIndices])
   geometry.computeVertexNormals()

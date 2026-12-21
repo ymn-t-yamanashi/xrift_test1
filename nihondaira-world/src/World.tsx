@@ -5,7 +5,7 @@ import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
-import type { InstancedMesh, Material, PointLight } from 'three'
+import type { InstancedMesh, Material, PointLight, Texture } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
 import { Skybox } from './components/Skybox'
@@ -85,7 +85,7 @@ import { createRoadRepairGeometry } from './roadRepairs'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
-import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
@@ -199,17 +199,20 @@ const InstancedCylinders = ({
   radius,
   height,
   color,
+  texture,
   maxDistance,
 }: {
   instances: readonly BoxInstance[]
   radius: number
   height: number
   color: string
+  texture?: Texture
   maxDistance?: number
 }) => {
   const meshRef = useRef<InstancedMesh>(null)
   const geometry = useMemo(() => new CylinderGeometry(radius, radius, height, 10), [radius, height])
-  const material = useMemo(() => new MeshStandardMaterial({ color, roughness: 0.58, metalness: 0.42 }), [color])
+  const material = useMemo(() => new MeshStandardMaterial({ color: texture ? '#ffffff' : color,
+    map: texture ?? null, roughness: texture ? 0.68 : 0.58, metalness: 0.42 }), [color, texture])
   const matrices = useMemo(() => instances.map((instance) => {
     const position = new Vector3(...instance.position)
     const rotation = new Quaternion().setFromEuler(new Euler(0, instance.yaw ?? 0, 0))
@@ -369,7 +372,9 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   }, [points])
   const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
   const railCells = useMemo(() => partitionIndexedGeometry(railGeometry.standard), [railGeometry])
-  const railMaterial = useMemo(() => new MeshStandardMaterial({ color: COLORS.guardrail, metalness: 0.35, roughness: 0.58, side: DoubleSide }), [])
+  const railTexture = useMemo(createGalvanizedGuardrailTexture, [])
+  const postTexture = useMemo(createGuardrailPostTexture, [])
+  const railMaterial = useMemo(() => new MeshStandardMaterial({ map: railTexture, metalness: 0.35, roughness: 0.62, side: DoubleSide }), [railTexture])
   const weatheredTexture = useMemo(createWeatheredGuardrailTexture, [])
   const weatheredMaterial = useMemo(() => new MeshStandardMaterial({ map: weatheredTexture, metalness: 0.18, roughness: 0.82, side: DoubleSide }), [weatheredTexture])
   useEffect(() => () => {
@@ -377,9 +382,11 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     railGeometry.standard.dispose()
     railGeometry.weathered.dispose()
     railMaterial.dispose()
+    railTexture.dispose()
+    postTexture.dispose()
     weatheredMaterial.dispose()
     weatheredTexture.dispose()
-  }, [railCells, railGeometry, railMaterial, weatheredMaterial, weatheredTexture])
+  }, [railCells, railGeometry, railMaterial, railTexture, postTexture, weatheredMaterial, weatheredTexture])
   const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
   const assemblies = useMemo(() => {
     const stations = new Map<string, { distanceMeters: number; side: number }>()
@@ -440,6 +447,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         radius={GUARDRAIL_GEOMETRY.postDiameterMeters / 2}
         height={GUARDRAIL_GEOMETRY.postHeightMeters + GUARDRAIL_GEOMETRY.postEmbedMeters}
         color={COLORS.guardrailShadow}
+        texture={postTexture}
         maxDistance={GUARDRAIL_GEOMETRY.postVisibleDistanceMeters}
       />
       <InstancedBoxes instances={spacers}

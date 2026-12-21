@@ -27,7 +27,13 @@ for (let station = section.fromDistanceMeters; station < section.toDistanceMeter
   assert.ok(data.hasGuardrailAt(station + 0.5, section.side))
 }
 const { standard, weathered } = data.createGuardrailGeometry(data.ROAD_RENDER_POINTS)
-assert.equal(standard.getAttribute('uv'), undefined, '全線に不要なUVを持たせています')
+const standardUv = standard.getAttribute('uv')
+assert.equal(standardUv.count, standard.getAttribute('position').count)
+for (let i = 0; i < standardUv.count; i += 2) {
+  assert.equal(standardUv.getX(i), standardUv.getX(i + 1))
+  assert.equal(standardUv.getY(i), standardUv.getY(i + 1))
+  assert.ok(standardUv.getY(i) >= -1e-6 && standardUv.getY(i) <= 1 + 1e-6)
+}
 const positions = weathered.getAttribute('position')
 const uv = weathered.getAttribute('uv')
 assert.equal(positions.count, uv.count)
@@ -70,6 +76,6 @@ for (const [stationIndex, direction] of [[0, -1], [road.length - 1, 1]]) {
   const expectedArea = 2 * data.GUARDRAIL_GEOMETRY.beamHeightMeters * data.GUARDRAIL_GEOMETRY.beamThicknessMeters
   assert.ok(Math.abs(capArea - expectedArea) < expectedArea * 0.12, `端面の面積が薄板と一致しません ${capArea}`)
 }
-console.log(`防護柵材質検証成功: ${section.fromDistanceMeters}〜${section.toDistanceMeters}m / ${positions.count}頂点のみUV / 全線UVなし`)
+console.log(`防護柵材質検証成功: ${section.fromDistanceMeters}〜${section.toDistanceMeters}mの風化面と全線の材質座標`)
 standard.dispose()
 weathered.dispose()

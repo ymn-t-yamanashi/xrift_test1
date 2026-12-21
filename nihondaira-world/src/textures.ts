@@ -1,4 +1,5 @@
-import { CanvasTexture, ClampToEdgeWrapping, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
+import { CanvasTexture, ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, SRGBColorSpace } from 'three'
+import { createGuardrailPostPixels, createGuardrailSurfacePixels, GUARDRAIL_POST_TEXTURE_HEIGHT, GUARDRAIL_POST_TEXTURE_WIDTH, GUARDRAIL_SURFACE_HEIGHT, GUARDRAIL_SURFACE_WIDTH } from './guardrailSurface'
 import { BROADLEAF_SPRAY_ATLAS_SIZE, drawBroadleafSprayAtlas } from './broadleafSprays'
 import { createTerrainSurfacePixels, TERRAIN_TEXTURE_SIZE } from './terrainSurface'
 import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
@@ -104,6 +105,23 @@ export const createRoadNormalTexture = () => {
   texture.anisotropy = 4
   return texture
 }
+
+const createGuardrailDataTexture = (pixels: Uint8Array, width: number, height: number) => {
+  const texture = new DataTexture(pixels, width, height, RGBAFormat)
+  texture.colorSpace = SRGBColorSpace
+  texture.wrapS = RepeatWrapping
+  texture.wrapT = ClampToEdgeWrapping
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
+}
+export const createGalvanizedGuardrailTexture = () => createGuardrailDataTexture(
+  createGuardrailSurfacePixels(), GUARDRAIL_SURFACE_WIDTH, GUARDRAIL_SURFACE_HEIGHT)
+export const createGuardrailPostTexture = () => createGuardrailDataTexture(
+  createGuardrailPostPixels(), GUARDRAIL_POST_TEXTURE_WIDTH, GUARDRAIL_POST_TEXTURE_HEIGHT)
 
 // 茶色の防護柵に見える淡い地衣類状の斑点を独立に生成する。
 export const createWeatheredGuardrailTexture = () => createTexture(512, 128, (context, width, height) => {
