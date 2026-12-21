@@ -1,12 +1,58 @@
 import type { BufferGeometry } from 'three'
 import type { createSummitParkingSurface } from './summitParkingSurface'
 
+export type CollisionMesh = [Float32Array, Uint32Array]
+
+// 駐車場周辺の地形を道路と同じ衝突面へまとめ、接地センサーの重複終了を防ぐ。
+export const splitSummitTerrainCollision = (
+  terrain: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, margin = 12,
+) => {
+  const position = terrain.getAttribute('position'), index = terrain.getIndex()!
+  const p = parking.surface.getAttribute('position'), { centerX, centerZ, heading } = parking.layout
+  const cos = Math.cos(heading), sin = Math.sin(heading)
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+  for (let i = 0; i < p.count; i++) {
+    const x = centerX + p.getX(i) * cos + p.getZ(i) * sin
+    const z = centerZ - p.getX(i) * sin + p.getZ(i) * cos
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z)
+  }
+  minX -= margin; maxX += margin; minZ -= margin; maxZ += margin
+  const outside: number[] = [], patchIndices: number[] = [], patchPositions: number[] = []
+  const vertices = new Map<number, number>()
+  const patchVertex = (i: number) => {
+    let n = vertices.get(i)
+    if (n === undefined) {
+      n = patchPositions.length / 3
+      vertices.set(i, n)
+      patchPositions.push(position.getX(i), position.getY(i), position.getZ(i))
+    }
+    return n
+  }
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2)
+    const ax = position.getX(a), bx = position.getX(b), cx = position.getX(c)
+    const az = position.getZ(a), bz = position.getZ(b), cz = position.getZ(c)
+    if (Math.max(ax, bx, cx) >= minX && Math.min(ax, bx, cx) <= maxX
+      && Math.max(az, bz, cz) >= minZ && Math.min(az, bz, cz) <= maxZ) {
+      patchIndices.push(patchVertex(a), patchVertex(b), patchVertex(c))
+    } else outside.push(a, b, c)
+  }
+  return {
+    outside: [Float32Array.from(position.array), Uint32Array.from(outside)] as CollisionMesh,
+    patch: [Float32Array.from(patchPositions), Uint32Array.from(patchIndices)] as CollisionMesh,
+  }
+}
+
 // 道路と駐車場を同じ衝突形状にして、入口で接地判定が途切れるのを防ぐ。
-export const createRoadParkingCollision = (road: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>) => {
+export const createRoadParkingCollision = (
+  road: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, terrainPatch?: CollisionMesh,
+) => {
   const roadPositions = road.getAttribute('position'), roadIndices = road.getIndex()!
   const parkingPositions = parking.surface.getAttribute('position'), parkingIndices = parking.surface.getIndex()!
-  const positions = new Float32Array((roadPositions.count + parkingPositions.count) * 3)
-  const indices = new Uint32Array(roadIndices.count + parkingIndices.count)
+  const terrainOffset = roadPositions.count + parkingPositions.count
+  const positions = new Float32Array(terrainOffset * 3 + (terrainPatch?.[0].length ?? 0))
+  const indices = new Uint32Array(roadIndices.count + parkingIndices.count + (terrainPatch?.[1].length ?? 0))
   for (let i = 0; i < roadPositions.count; i++) {
     positions[i * 3] = roadPositions.getX(i)
     positions[i * 3 + 1] = roadPositions.getY(i)
@@ -22,5 +68,9 @@ export const createRoadParkingCollision = (road: BufferGeometry, parking: Return
   }
   for (let i = 0; i < roadIndices.count; i++) indices[i] = roadIndices.getX(i)
   for (let i = 0; i < parkingIndices.count; i++) indices[roadIndices.count + i] = roadPositions.count + parkingIndices.getX(i)
-  return [positions, indices] as [Float32Array, Uint32Array]
+  if (terrainPatch) {
+    positions.set(terrainPatch[0], terrainOffset * 3)
+    for (let i = 0; i < terrainPatch[1].length; i++) indices[roadIndices.count + parkingIndices.count + i] = terrainOffset + terrainPatch[1][i]
+  }
+  return [positions, indices] as CollisionMesh
 }

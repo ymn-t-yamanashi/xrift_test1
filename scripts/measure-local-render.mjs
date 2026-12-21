@@ -55,7 +55,8 @@ const receiver = createServer((request, response) => {
           || check.settleDetails.horizontalError >= (check.station === report.walkingChecks[0].station ? 1.25 : 0.75))) {
           throw new Error('徒歩検証に失敗しました: ' + JSON.stringify(report.walkingChecks))
         }
-        if (process.argv.includes('--jump') && [1, 5].some((index) => !(report.walkingChecks[index]?.jumpHeight > 0.1))) {
+        if (process.argv.includes('--jump') && [1, 5].some((index) =>
+          !report.walkingChecks[index]?.sdkGroundedWhileStopped || !(report.walkingChecks[index]?.jumpHeight > 0.1))) {
           throw new Error('道路・駐車場のジャンプ検証に失敗しました: ' + JSON.stringify(report.walkingChecks))
         }
         response.writeHead(200).end('ok')

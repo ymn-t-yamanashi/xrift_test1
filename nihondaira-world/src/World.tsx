@@ -90,7 +90,7 @@ import { drawPavementNumber, drawSpeedLimitSign, getPavementNumberUvs, SPEED_SIG
 import { createRoadRepairGeometry } from './roadRepairs'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
-import { createRoadParkingCollision } from './roadParkingCollision'
+import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainNormalTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
@@ -1956,7 +1956,7 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const Road = ({ points, parking, normalTexture, whitePaint }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; normalTexture: CanvasTexture; whitePaint: CanvasTexture }) => {
+const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
   const junctionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points)), [points])
@@ -1970,7 +1970,7 @@ const Road = ({ points, parking, normalTexture, whitePaint }: { points: readonly
     intersectionGeometry.dispose()
   }, [junctionGeometry, intersectionGeometry, intersectionCells])
   const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
-  const roadCollider = useMemo(() => createRoadParkingCollision(renderGeometry, parking), [renderGeometry, parking])
+  const roadCollider = useMemo(() => createRoadParkingCollision(renderGeometry, parking, terrainPatch), [renderGeometry, parking, terrainPatch])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, normalTexture, roadRoughnessTexture])
@@ -2558,10 +2558,11 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
   return <WoodlandInstances instances={instances} material={material} />
 }
 
-const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
+const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
+  woodlandMaterial: Material; geometries: ReturnType<typeof createTerrainGeometry>; terrainCollision: CollisionMesh
+}) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
-  const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true), [])
   const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries])
   const distantCells = useMemo(() => geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries])
   const visibility = useMemo(() => {
@@ -2619,7 +2620,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
   const terrainMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, normalMap: terrainNormal, vertexColors: true, roughness: 1 }), [terrainTexture, terrainNormal])
   const horizonMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 }), [terrainTexture])
   const drainageMaterial = useMemo(() => new MeshStandardMaterial({ map: drainageTexture, roughness: 0.96 }), [drainageTexture])
-  const colliders = useMemo(() => [geometries.terrain, geometries.drainage, horizon, surroundings].flatMap((geometry) => {
+  const colliders = useMemo(() => [geometries.drainage, horizon, surroundings].flatMap((geometry) => {
     const position = geometry.getAttribute('position')
     const index = geometry.getIndex()
     return position && index && index.count > 0 ? [[position.array, index.array] as [ArrayLike<number>, ArrayLike<number>]] : []
@@ -2649,6 +2650,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
   return (
     <>
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
+      <TrimeshCollider args={terrainCollision} />
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
@@ -3347,6 +3349,8 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
+  const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true), [])
+  const summitCollision = useMemo(() => splitSummitTerrainCollision(terrain.terrain, parking), [terrain, parking])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
@@ -3377,11 +3381,11 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
         <SunLight worldRootRef={worldRootRef} />
 
-        <Terrain woodlandMaterial={woodlandMaterial} />
+        <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside} />
         <HorizonWoodland material={woodlandMaterial} />
         <DistantLandscape />
         <FujiLandscape worldRootRef={worldRootRef} />
-        <Road points={ROAD_RENDER_POINTS} parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+        <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
         <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
         <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
         <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
