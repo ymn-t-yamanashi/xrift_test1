@@ -48,7 +48,8 @@ export const getBaseTerrainHeight = (
   }
 }
 
-const anchorCaches = new WeakMap<readonly RoadPoint[], Map<string, number | null>>()
+type CrossSectionAnchor = { height: number; ground: number | null }
+const anchorCaches = new WeakMap<readonly RoadPoint[], Map<string, CrossSectionAnchor | null>>()
 const getCrossSectionAnchor = (
   station: number, side: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
 ) => {
@@ -58,10 +59,11 @@ const getCrossSectionAnchor = (
   if (cache.has(key)) return cache.get(key)!
   const p = getRoadRenderPointAtDistance(station, points), n = getRoadCorridorNormalAtDistance(points, station)
   const base = getBaseTerrainHeight(p.x + n.x * side * 8, p.z + n.z * side * 8, points, index)
-  const height = Math.abs(base.distanceMeters - station) <= 4 && Math.sign(base.signedLateralDistance) === side
-    ? base.height : null
-  cache.set(key, height)
-  return height
+  const anchor = Math.abs(base.distanceMeters - station) <= 4 && Math.sign(base.signedLateralDistance) === side
+    ? { height: base.height, ground: getShizuokaRoadsideGroundHeight(p.x + n.x * side * 8, p.z + n.z * side * 8) }
+    : null
+  cache.set(key, anchor)
+  return anchor
 }
 
 export const getTerrainHeight = (
@@ -73,14 +75,20 @@ export const getTerrainHeight = (
   const half = getRoadSurfaceWidthAtDistance(station) / 2
   let weight = getShizuokaCrossSectionWeight(station, distance, half)
   if (weight === 0) return base
-  const delta = getShizuokaCrossSectionDelta(station, side * distance)
+  let delta = getShizuokaCrossSectionDelta(station, side * distance)
   if (delta === null) return base
   weight *= getNonlocalRoadClearanceWeight(x, z, points, distance, station)
   if (weight === 0) return base
   const lo = Math.floor(station / 5) * 5, hi = lo + 5
   const a = getCrossSectionAnchor(lo, side, points, index), b = getCrossSectionAnchor(hi, side, points, index)
   if (a === null || b === null) return base
-  const anchor = a + (b - a) * (station - lo) / 5
+  const t = (station - lo) / 5
+  // 描画位置の2m格子を使い、元中心線と描画中心線の横ずれを反映する。
+  const ground = getShizuokaRoadsideGroundHeight(x, z)
+  if (ground !== null && a.ground !== null && b.ground !== null) {
+    delta = ground - (a.ground + (b.ground - a.ground) * t)
+  }
+  const anchor = a.height + (b.height - a.height) * t
   const difference = anchor + delta - base.height
   // 切土や近接道路の誤差を急な崖にしないよう、補正量を距離に応じて制限する。
   const limit = 1.2 * Math.abs(distance - 8) + 0.3

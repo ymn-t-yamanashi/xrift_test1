@@ -10,6 +10,23 @@ const bundle = await build({ stdin: {
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+// 従来の元中心線基準の横断補間を再現し、描画位置の格子を使う変更と比較する。
+const previousBundle = await build({ stdin: {
+  contents: "export { getTerrainHeight } from './terrainHeight'",
+  resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+}, bundle: true, format: 'esm', platform: 'node', write: false, plugins: [{
+  name: 'previous-cross-section',
+  setup(builder) {
+    builder.onLoad({ filter: /[/\\]terrainHeight\.ts$/ }, async ({ path }) => {
+      const source = await readFile(path, 'utf8')
+      const start = source.indexOf('  // 描画位置の2m格子')
+      const end = source.indexOf('  const anchor = a.height', start)
+      assert.ok(start >= 0 && end > start, '比較用の補正箇所が見つかりません')
+      return { contents: source.slice(0, start) + source.slice(end), loader: 'ts' }
+    })
+  },
+}] })
+const previousTerrain = await import('data:text/javascript;base64,' + Buffer.from(previousBundle.outputFiles[0].contents).toString('base64'))
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const raw = d.ROAD_CENTERLINE_POINTS, end = raw.at(-1).distanceMeters
 // 抽出時と同じ原中心線の横断位置を使い、別駅程・別横位置のLP値で照合する。
@@ -41,25 +58,28 @@ for (const line of lines) {
       }
       const base = d.getBaseTerrainHeight(x, z, points, index).height
       const current = d.getTerrainHeight(x, z, points, index).height
+      const old = previousTerrain.getTerrainHeight(x, z, points, index).height
       if (previous) {
         const key = Math.abs(previous.offset) + '–' + Math.abs(offset)
-        const stat = stats.get(key) ?? { before: 0, after: 0, count: 0 }
+        const stat = stats.get(key) ?? { before: 0, old: 0, after: 0, count: 0 }
         const observed = measured - previous.measured
         stat.before += (base - previous.base - observed) ** 2
+        stat.old += (old - previous.old - observed) ** 2
         stat.after += (current - previous.current - observed) ** 2
         stat.count++
         stats.set(key, stat)
       }
-      previous = { offset, measured, base, current }
+      previous = { offset, measured, base, old, current }
     }
   }
 }
 let count = 0
 for (const [key, stat] of stats) {
-  const before = Math.sqrt(stat.before / stat.count), after = Math.sqrt(stat.after / stat.count)
+  const before = Math.sqrt(stat.before / stat.count), old = Math.sqrt(stat.old / stat.count), after = Math.sqrt(stat.after / stat.count)
   assert.ok(stat.count > 1000 && after < before * 0.9, key + 'mの横断高差が改善していません')
+  assert.ok(after < old * 0.9, key + 'mの描画位置に沿う横断補正が改善していません')
   count += stat.count
-  console.log(key + 'm 横断高差RMSE ' + before.toFixed(2) + '→' + after.toFixed(2) + 'm')
+  console.log(key + 'm 横断高差RMSE 従来 ' + old.toFixed(2) + '→' + after.toFixed(2) + 'm')
 }
 assert.equal(stats.size, 4)
 assert.ok(count > 7000)
