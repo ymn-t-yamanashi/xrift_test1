@@ -199,7 +199,9 @@ function VegetationPreview() {
       target.set(ahead.x - Math.cos(ahead.heading) * farOffset * side, ahead.y + 0.55,
         ahead.z + Math.sin(ahead.heading) * farOffset * side)
     } else if (hillsidePreview) {
-      const distance = hillsidePreview === 'stone' ? 6200 : hillsidePreview === 'low' ? 4215 : 3200
+      const requested = Number(hillsidePreview)
+      const distance = requested >= 0 && requested < 6985 ? requested
+        : hillsidePreview === 'stone' ? 6200 : hillsidePreview === 'low' ? 4215 : 3200
       const side = hillsidePreview === 'wall' ? -1 : 1
       const frame = getRoadRenderPointAtDistance(distance)
       position.set(frame.x, frame.y + 1.65, frame.z)

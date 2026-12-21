@@ -10,6 +10,7 @@ const entry = `
   export { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
   export { createRouteSegmentIndex } from './routeSpatialIndex'
   export { getRoadSurfaceWidthAtDistance } from './constants'
+  export { getShizuokaCrossSectionWeight } from './shizuokaCrossSectionTerrain'
   export { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 `
 const load = async (original) => {
@@ -50,8 +51,10 @@ for (let station = 6040; station <= 6980; station += 5) {
     const ground = current.getTerrainHeight(x, z, points, index)
     const base = current.getBaseTerrainHeight(x, z, points, index)
     const old = original.getBaseTerrainHeight(x, z, original.ROAD_RENDER_POINTS, originalIndex)
-    if (ground.distanceMeters >= 6000) assert.equal(ground.height, base.height)
     const half = current.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
+    if (current.getShizuokaCrossSectionWeight(ground.distanceMeters, ground.distanceToRoad, half) === 0) {
+      assert.equal(ground.height, base.height)
+    }
     const weight = current.getSummitTerrainWeight(x, z, points, ground.distanceToRoad, half)
     assert.ok(weight >= 0 && weight <= 1)
     if (ground.distanceToRoad <= half + 8 || (station <= 6380 && offset <= 12)) {

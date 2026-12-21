@@ -87,5 +87,5 @@ for (const s of [0, 1000, 3200, 4200, 5700, 6100, 6600]) {
   const half = d.getRoadSurfaceWidthAtDistance(s) / 2
   assert.equal(d.getShizuokaCrossSectionWeight(s, half + 2, half), 0)
 }
-for (const s of [3200, 4200, 5700, 6100, 6600]) assert.equal(d.getShizuokaCrossSectionWeight(s, 15, 4), 0)
+for (const s of [3200, 4200, 5700, 6100, 6380, 6620]) assert.equal(d.getShizuokaCrossSectionWeight(s, 15, 4), 0)
 console.log('独立したLP横断照合 ' + count + '区間 / 道路・擁壁・隧道・山頂を保護')

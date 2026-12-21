@@ -1,5 +1,5 @@
 import { SHIZUOKA_CROSS_SECTIONS } from './shizuokaCrossSections'
-import { ESTIMATED_HILLSIDES } from './terrainHillside'
+import { ESTIMATED_HILLSIDES, STONE_WALL_HILLSIDE } from './terrainHillside'
 
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value))
@@ -26,8 +26,10 @@ export const getShizuokaCrossSectionDelta = (station: number, lateral: number): 
 
 // 擁壁・隧道・山頂の専用地形を保護し、道路端と外縁で滑らかに接続する。
 export const getShizuokaCrossSectionWeight = (station: number, distance: number, halfWidth: number) => {
-  if (station < 0 || station >= 6000 || distance < 6 || distance > 40) return 0
-  let along = 1 - smooth((station - 5900) / 100)
+  if (station < 0 || station >= 6620 || distance < 6 || distance > 40) return 0
+  // 石積み斜面の先で補正を再開し、山頂の折返し手前で収束させる。
+  let along = station < STONE_WALL_HILLSIDE.toMeters
+    ? 1 - smooth((station - 5900) / 100) : 1 - smooth((station - 6500) / 120)
   if (station > 5550 && station < 5900) {
     along *= 1 - smooth((station - 5550) / 100) * (1 - smooth((station - 5800) / 100))
   }
