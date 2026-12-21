@@ -3,7 +3,7 @@ import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainMeshVertexHeight, getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
-import { getTerrainCutFraction, getTerrainRoadCutDistance } from './terrainCut'
+import { getTerrainCutClearance, getTerrainCutFraction } from './terrainCut'
 
 interface TerrainGrid {
   minX: number
@@ -130,7 +130,7 @@ export const getClippedTerrainCellTriangles = (
     const vx = grid.minX + hc * grid.stepX / 2, vz = grid.minZ + hr * grid.stepZ / 2
     const ground = getTerrainHeight(vx, vz, points, index)
     const result = { x: vx, y: getTerrainMeshVertexHeight(vx, vz, points, index, ground), z: vz,
-      clearance: ground.distanceToRoad - getTerrainRoadCutDistance(ground.distanceMeters) }
+      clearance: getTerrainCutClearance(vx, vz, points, ground) }
     cache.set(key, result)
     return result
   }

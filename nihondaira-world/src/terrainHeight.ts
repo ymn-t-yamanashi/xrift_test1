@@ -102,11 +102,27 @@ const summitBounds = SUMMIT_SURFACE_BOUNDARY.flat().reduce((b, [x, z]) => ({
   minZ: Math.min(b.minZ, z), maxZ: Math.max(b.maxZ, z),
 }), { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity })
 
+// 始点の後方は道路からの放射状距離で地形が膨らみやすいため、公開地表へ接続する。
+const getStartGroundHeight = (x: number, z: number, points: readonly RoadPoint[], ground: ReturnType<typeof getBaseTerrainHeight>) => {
+  if (points[0].distanceMeters !== 0 || points[points.length - 1].distanceMeters < 6000 || ground.distanceMeters > 8) return ground
+  const first = points[0], next = points[1], dx = next.x - first.x, dz = next.z - first.z
+  const length = Math.hypot(dx, dz) || 1, fx = dx / length, fz = dz / length
+  const along = -((x - first.x) * fx + (z - first.z) * fz)
+  const lateral = Math.abs((x - first.x) * -fz + (z - first.z) * fx)
+  const smooth = (value: number) => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t) }
+  const weight = smooth(along / 8) * (1 - smooth((along - 25) / 20))
+    * (1 - smooth((lateral - 12) / 18)) * (1 - smooth(ground.distanceMeters / 8))
+  if (weight === 0) return ground
+  const lp = getShizuokaRoadsideGroundHeight(x, z), origin = getShizuokaRoadsideGroundHeight(first.x, first.z)
+  if (lp === null || origin === null) return ground
+  return { ...ground, height: ground.height + (first.y + lp - origin - ground.height) * weight }
+}
+
 // 航空画像で追加した舗装も地形の下に埋まらないよう、外周の近くで滑らかに切土する。
 export const getTerrainHeight = (
   x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
 ) => {
-  const ground = getTerrainHeightWithCrossSection(x, z, points, index)
+  const ground = getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index))
   const margin = 4, b = summitBounds
   if (x < b.minX - margin || x > b.maxX + margin || z < b.minZ - margin || z > b.maxZ + margin
     || points.length < 2 || points[0].distanceMeters > 6590 || points[points.length - 1].distanceMeters < 6710) return ground

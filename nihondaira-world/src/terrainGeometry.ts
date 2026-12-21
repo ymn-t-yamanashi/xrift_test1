@@ -3,7 +3,7 @@ import { WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainCellTriangles, getTerrainPlacementGrid, type TerrainGridPoint } from './terrainPlacement'
-import { getTerrainCutFraction, getTerrainRoadCutDistance } from './terrainCut'
+import { getTerrainCutClearance, getTerrainCutFraction } from './terrainCut'
 import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { getLandUseTint } from './landUseTint'
@@ -20,7 +20,7 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
   const vertices: number[] = []
   const indices: number[] = []
   const roadDistances: number[] = []
-  const roadCutDistances: number[] = []
+  const roadClearances: number[] = []
   const clippedEdgeVertices = new Map<string, number>()
   const cellStarts = includeDistant ? new Uint32Array(cellsX * cellsZ + 1) : null
   for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
@@ -30,7 +30,7 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
       const terrainSample = getTerrainHeight(x, z, points, routeSegmentIndex)
       vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, terrainSample), z)
       roadDistances.push(terrainSample.distanceToRoad)
-      roadCutDistances.push(getTerrainRoadCutDistance(terrainSample.distanceMeters))
+      roadClearances.push(getTerrainCutClearance(x, z, points, terrainSample))
     }
   }
 
@@ -45,7 +45,7 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
     const vertex = vertices.length / 3
     vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, sample), z)
     roadDistances[vertex] = sample.distanceToRoad
-    roadCutDistances[vertex] = getTerrainRoadCutDistance(sample.distanceMeters)
+    roadClearances[vertex] = getTerrainCutClearance(x, z, points, sample)
     addedGridVertices.set(key, vertex)
     return vertex
   }
@@ -59,8 +59,8 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
 
     const lowOffset = lowIndex * 3
     const highOffset = highIndex * 3
-    const lowClearance = roadDistances[lowIndex] - roadCutDistances[lowIndex]
-    const highClearance = roadDistances[highIndex] - roadCutDistances[highIndex]
+    const lowClearance = roadClearances[lowIndex]
+    const highClearance = roadClearances[highIndex]
     const fraction = getTerrainCutFraction(lowClearance - level, highClearance - level)
     const clippedIndex = vertices.length / 3
     const x = vertices[lowOffset] + (vertices[highOffset] - vertices[lowOffset]) * fraction
@@ -70,13 +70,13 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
     const y = getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, ground)
     vertices.push(x, y, z)
     roadDistances[clippedIndex] = level
-    roadCutDistances[clippedIndex] = 0
+    roadClearances[clippedIndex] = level
     clippedEdgeVertices.set(key, clippedIndex)
     return clippedIndex
   }
 
   const appendTerrainTriangle = (triangle: [number, number, number]) => {
-    const clearance = (i: number) => roadDistances[i] - roadCutDistances[i]
+    const clearance = (i: number) => roadClearances[i]
     if (triangle.every(i => clearance(i) >= WORLD_CONFIG.terrainRoadCutOverlap)) {
       indices.push(...triangle)
       return
