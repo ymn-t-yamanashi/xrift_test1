@@ -40,6 +40,7 @@ const buildingPreview = new URLSearchParams(location.search).get('preview-buildi
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
 const distancePostPreview = new URLSearchParams(location.search).get('preview-distance-post')
+const aerialMarkPreview = new URLSearchParams(location.search).get('preview-aerial-marks')
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 const previewPost = distancePostPreview ? createDistancePostPlacements(ROAD_RENDER_POINTS, ROUTE_POINTS, (x, z) =>
@@ -90,7 +91,12 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (previewPost) {
+    if (aerialMarkPreview) {
+      const station = Math.max(0, Math.min(6950, Number(aerialMarkPreview) || 4400))
+      const frame = getRoadRenderPointAtDistance(station), ahead = getRoadRenderPointAtDistance(station + 18)
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      target.set(ahead.x, ahead.y + 0.2, ahead.z)
+    } else if (previewPost) {
       const frame = getRoadRenderPointAtDistance(Math.max(0, previewPost.distance - 8))
       position.set(frame.x, frame.y + 1.65, frame.z)
       target.set(previewPost.x, previewPost.y + 1.18, previewPost.z)
@@ -332,7 +338,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview || previewPost ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

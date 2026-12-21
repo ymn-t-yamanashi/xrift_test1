@@ -41,3 +41,22 @@ python3 scripts/audit-shizuoka-road-ledger.py --centerlines /path/to/dourochushi
 python3 scripts/extract-roadside-parking.py
 node scripts/verify-roadside-parking.mjs
 ```
+
+## 静岡県オルソ画像の路面表示照合
+
+静岡県 [VIRTUAL SHIZUOKA 中・西部点群データ](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)のオルソ画像をCC BY 4.0で参照した。対象の2021年撮影分は0.2m画素のTIFFと座標ファイルを含む。公開索引でルート周辺の24図郭を特定し、約181.7MBを一時領域に取得した。画像自体はリポジトリやワールドへ収録していない。
+
+暫定中心線に沿う画像を横断方向へ展開し、白い矢羽と隣接舗装の明度差を照合した。連続して確認できた106個の位置をモデル距離へ近似し、舗装内に収まる白線として描画する。位置と横幅はモデル中心線に合わせて調整した。候補の原画像上の局所明度差は最小30.3、中央値69.7だった。樹冠による遮蔽や地図の位置差があり、全線の矢羽数と現地寸法を保証しない。2021年以降の変更は未確認。近年の実景記録と重なる4.7〜4.8km付近は既存の表示を維持した。
+
+画像に路肩の拡幅らしい箇所はあるが、樹冠や影で縁と用途を確定できない。待避所としての追加は保留した。画像上の路面形状は、実際の待避所の指定を示さない。
+
+再照合には Python の Pillow、mapbox-vector-tile、pyproj、shapely を使う。取得は `--fetch` 指定時のみ実施する。必要な図郭は照合位置に応じて選ぶ。
+
+```sh
+python3 scripts/audit-shizuoka-ortho-markings.py --cache /path/to/ortho-cache --fetch
+# 取得済みデータのみで再照合
+python3 scripts/audit-shizuoka-ortho-markings.py --cache /path/to/ortho-cache
+node scripts/verify-aerial-road-markings.mjs
+```
+
+ローカル画面は `/bench/?preview-aerial-marks=4434` または `/bench/?preview-aerial-marks=5241` で確認できる。
