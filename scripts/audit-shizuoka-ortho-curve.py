@@ -14,27 +14,29 @@ def main():
     args = parser.parse_args()
     sampler = OrthoSampler(Path(args.cache), args.fetch)
     data = (ROOT / "nihondaira-world/src/aerialCurveMarkingsData.ts").read_text()
-    sections = re.findall(r"side: (-?\d+), direction: (-?\d+), marks: \[(.*?)\] \}", data, re.S)
-    scores = []
-    for side, direction, marks in sections:
-        side, direction = int(side), int(direction)
-        for values in re.findall(r"\[(-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]", marks):
-            station, shift, depth, width = map(float, values)
-            differences = []
-            for i in range(15):
-                t = 0.08 + 0.84 * i / 14
-                s = station + direction * depth * (1 - abs(2 * t - 1))
-                offset = shift + side * (0.12 + t * width)
-                light = lambda at: min(sampler.sample(at, offset))
-                differences.append(max(-30, min(90, light(s) - (light(s - 0.8) + light(s + 0.8)) / 2)))
-            score = mean(differences)
-            scores.append(score)
-            print(f"{station:.1f}m: 周辺との明度差 {score:.1f}")
-    if len(scores) != 38:
-        raise ValueError("山形表示の件数が一致しません")
-    if min(scores) < 20 or median(scores) < 28:
-        raise ValueError("山形表示の画像上の明度差が不足しています")
-    print(f"計{len(scores)}件、明度差の中央値 {median(scores):.1f}")
+    before_red, red = data.split("export const AERIAL_RED_CURVE_MARKINGS =")
+    for source, is_red, expected, minimum, middle in [(before_red, False, 38, 20, 28), (red, True, 14, 4, 6)]:
+        sections = re.findall(r"side: (-?\d+), direction: (-?\d+), marks: \[(.*?)\] \}", source, re.S)
+        scores = []
+        for side, direction, marks in sections:
+            side, direction = int(side), int(direction)
+            for values in re.findall(r"\[(-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]", marks):
+                station, shift, depth, width = map(float, values)
+                differences = []
+                for i in range(15):
+                    t = 0.08 + 0.84 * i / 14
+                    s = station + direction * depth * (1 - abs(2 * t - 1))
+                    offset = shift + side * (0.12 + t * width)
+                    def signal(at):
+                        r, g, b = sampler.sample(at, offset)
+                        return r - (g + b) / 2 if is_red else min(r, g, b)
+                    differences.append(max(-30, min(90, signal(s) - (signal(s - 0.8) + signal(s + 0.8)) / 2)))
+                score = mean(differences)
+                scores.append(score)
+                print(f"{station:.1f}m: 周辺との差 {score:.1f}")
+        if len(scores) != expected or min(scores) < minimum or median(scores) < middle:
+            raise ValueError("山形表示の件数または画像上の色差が不足しています")
+        print(f"計{len(scores)}件、周辺との差の中央値 {median(scores):.1f}")
 
 
 if __name__ == "__main__":

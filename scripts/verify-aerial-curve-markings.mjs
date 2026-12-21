@@ -17,9 +17,18 @@ const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outpu
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const geometry = d.createAerialCurveMarkingGeometry(points, index)
 const vertices = geometry.getAttribute('position'), triangles = geometry.getIndex()
-const sections = [...d.AERIAL_CURVE_MARKINGS, ...d.AERIAL_YELLOW_CURVE_MARKINGS]
+const colors = geometry.getAttribute('color')
+assert.equal(colors.itemSize, 4)
+assert.equal(colors.count, vertices.count)
+let minimumOpacity = 1, maximumOpacity = 0
+for (let i = 0; i < colors.count; i++) {
+  minimumOpacity = Math.min(minimumOpacity, colors.getW(i))
+  maximumOpacity = Math.max(maximumOpacity, colors.getW(i))
+}
+assert.ok(Math.abs(minimumOpacity - 0.72) < 1e-5 && maximumOpacity === 1, '塗装の透過率が不正です')
+const sections = [...d.AERIAL_CURVE_MARKINGS, ...d.AERIAL_YELLOW_CURVE_MARKINGS, ...d.AERIAL_RED_CURVE_MARKINGS]
 const count = sections.reduce((n, s) => n + s.marks.length, 0)
-assert.equal(count, 38)
+assert.equal(count, 52)
 let clearance = Infinity
 for (let i = 0; i < vertices.count; i++) {
   const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i)

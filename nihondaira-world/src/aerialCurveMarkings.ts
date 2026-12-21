@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
-import { AERIAL_CURVE_MARKINGS, AERIAL_YELLOW_CURVE_MARKINGS } from './aerialCurveMarkingsData'
+import { AERIAL_CURVE_MARKINGS, AERIAL_RED_CURVE_MARKINGS, AERIAL_YELLOW_CURVE_MARKINGS } from './aerialCurveMarkingsData'
 import { getRoadSurfaceWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
@@ -19,7 +19,7 @@ export const getAerialCurveMarkingPosition = (station: number, offset: number) =
 
 export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
   const positions: number[] = [], colors: number[] = [], indices: number[] = []
-  const append = ([s, offset]: Pair, color: Color, lift: number) => {
+  const append = ([s, offset]: Pair, color: Color, lift: number, opacity: number) => {
     const { x, z } = getAerialCurveMarkingPosition(s, offset)
     const projection = getNearestRouteProjection(x, z, points, index)
     const frame = getRoadRenderPointAtDistance(projection.nearestDistanceMeters, points)
@@ -27,9 +27,9 @@ export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], i
       + getRoadCrossfallHeight(projection.signedLateralDistance, projection.nearestDistanceMeters) + lift, z)
     const wear = 0.97 + 0.018 * Math.sin(s * 5.7 + offset * 8.1)
       + 0.012 * Math.sin(s * 11.3 - offset * 4.7)
-    colors.push(color.r * wear, color.g * wear, color.b * wear)
+    colors.push(color.r * wear, color.g * wear, color.b * wear, opacity)
   }
-  const ribbon = (path: readonly Pair[], width: number, color: Color, lift: number) => {
+  const ribbon = (path: readonly Pair[], width: number, color: Color, lift: number, opacity = 1) => {
     const normals = path.slice(1).map(([s, o], i) => {
       const ds = s - path[i][0], dO = o - path[i][1], length = Math.hypot(ds, dO)
       return [-dO / length, ds / length] as Pair
@@ -51,8 +51,8 @@ export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], i
       ]
       for (let j = 0; j < steps; j++) {
         const first = positions.length / 3, t = j / steps, next = (j + 1) / steps
-        append(edge(t, -1), color, lift); append(edge(next, -1), color, lift)
-        append(edge(t, 1), color, lift); append(edge(next, 1), color, lift)
+        append(edge(t, -1), color, lift, opacity); append(edge(next, -1), color, lift, opacity)
+        append(edge(t, 1), color, lift, opacity); append(edge(next, 1), color, lift, opacity)
         indices.push(first, first + 1, first + 2, first + 2, first + 1, first + 3)
       }
     }
@@ -67,26 +67,29 @@ export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], i
     ribbon(path, 0.60, yellow, 0.035)
     ribbon(path, 0.34, red, 0.042)
   }
-  const ochre = new Color('#c9b879')
-  for (const { side, direction, marks } of AERIAL_YELLOW_CURVE_MARKINGS) for (const [s, shift, depth, width] of marks) {
-    const end = s + direction * depth
-    const maxWidth = Math.min(...[s, end].map(station => {
-      const { x, z } = getAerialCurveMarkingPosition(station, shift)
-      const p = getNearestRouteProjection(x, z, points, index)
-      return getRoadSurfaceWidthAtDistance(p.nearestDistanceMeters) / 2 - 0.42 - side * p.signedLateralDistance - 0.12
-    }))
-    const pavedWidth = Math.min(width, maxWidth)
-    let inner = shift + side * 0.12
-    const innerPoint = getAerialCurveMarkingPosition(s, inner)
-    const innerProjection = getNearestRouteProjection(innerPoint.x, innerPoint.z, points, index)
-    inner += side * Math.max(0, 0.45 - side * innerProjection.signedLateralDistance)
-    const path: Pair[] = [[s, inner], [end, shift + side * (0.12 + pavedWidth / 2)],
-      [s, shift + side * (pavedWidth + 0.12)]]
-    ribbon(path, 0.43, ochre, 0.04)
+  const singlePaint = (sections: typeof AERIAL_YELLOW_CURVE_MARKINGS | typeof AERIAL_RED_CURVE_MARKINGS, color: Color, stripeWidth: number, opacity = 1) => {
+    for (const { side, direction, marks } of sections) for (const [s, shift, depth, width] of marks) {
+      const end = s + direction * depth
+      const maxWidth = Math.min(...[s, end].map(station => {
+        const { x, z } = getAerialCurveMarkingPosition(station, shift)
+        const p = getNearestRouteProjection(x, z, points, index)
+        return getRoadSurfaceWidthAtDistance(p.nearestDistanceMeters) / 2 - 0.42 - side * p.signedLateralDistance - 0.12
+      }))
+      const pavedWidth = Math.min(width, maxWidth)
+      let inner = shift + side * 0.12
+      const innerPoint = getAerialCurveMarkingPosition(s, inner)
+      const innerProjection = getNearestRouteProjection(innerPoint.x, innerPoint.z, points, index)
+      inner += side * Math.max(0, 0.45 - side * innerProjection.signedLateralDistance)
+      const path: Pair[] = [[s, inner], [end, shift + side * (0.12 + pavedWidth / 2)],
+        [s, shift + side * (pavedWidth + 0.12)]]
+      ribbon(path, stripeWidth, color, 0.04, opacity)
+    }
   }
+  singlePaint(AERIAL_YELLOW_CURVE_MARKINGS, new Color('#c9b879'), 0.43)
+  singlePaint(AERIAL_RED_CURVE_MARKINGS, new Color('#b97470'), 0.65, 0.72)
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 4))
   geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingSphere()
   return geometry
 }
