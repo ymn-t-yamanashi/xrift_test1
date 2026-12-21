@@ -76,7 +76,7 @@ assert.equal(shouldKeepForestTree(nearRoadX, nearRoadZ, 2, ROAD_RENDER_POINTS, r
 assert.equal(shouldKeepForestTree(clearTreeX, clearTreeZ, 2, ROAD_RENDER_POINTS, routeSegmentIndex, layout), true, '道路から離れた樹木が誤って除外されます')
 
 assert.ok(worldSource.includes('const SummitParking ='), '山頂駐車場コンポーネントがありません')
-assert.ok(worldSource.includes('<SummitParking parking={parking} />'), '山頂駐車場がワールドに配置されていません')
+assert.ok(worldSource.includes('<SummitParking parking={parking} normalTexture={roadNormalTexture} />'), '山頂駐車場がワールドに配置されていません')
 assert.ok(worldSource.includes('<mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />')
   && worldSource.includes('createRoadParkingCollision(renderGeometry, parking)')
   && worldSource.includes('<TrimeshCollider args={roadCollider} />'), '駐車場と道路の衝突面が接続されていません')

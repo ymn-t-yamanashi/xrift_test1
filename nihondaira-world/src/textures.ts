@@ -1,7 +1,7 @@
 import { CanvasTexture, ClampToEdgeWrapping, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
 import { createTerrainSurfacePixels, TERRAIN_TEXTURE_SIZE } from './terrainSurface'
 import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
-import { createRoadRoughnessPixels, createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
+import { createRoadNormalPixels, createRoadRoughnessPixels, createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -90,6 +90,17 @@ export const createRoadRoughnessTexture = () => {
     context.putImageData(image, 0, 0)
   })
   texture.colorSpace = NoColorSpace
+  return texture
+}
+
+export const createRoadNormalTexture = () => {
+  const texture = createTexture(ROAD_SURFACE_TEXTURE_SIZE, ROAD_SURFACE_TEXTURE_SIZE, (context, width, height) => {
+    const image = context.createImageData(width, height)
+    image.data.set(createRoadNormalPixels(width))
+    context.putImageData(image, 0, 0)
+  })
+  texture.colorSpace = NoColorSpace
+  texture.anisotropy = 4
   return texture
 }
 

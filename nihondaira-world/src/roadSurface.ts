@@ -91,3 +91,26 @@ export const createRoadRoughnessPixels = (size = 256) => {
   }
   return pixels
 }
+
+// 骨材の微細な凹凸を色の粒と合わせる。横8m、縦12mを基準にした外観用の推定。
+// 画像の行は下向きに増えるため、法線の縦成分はUVの向きに合わせて反転する。
+export const createRoadNormalPixels = (size = ROAD_SURFACE_TEXTURE_SIZE) => {
+  const heights = new Float32Array(size * size)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) / size, v = (y + 0.5) / size
+    heights[y * size + x] = ((field(u, v, 42, 61, 317) - 0.5) * 0.002
+      + (field(u, v, 112, 176, 2021) - 0.5) * 0.0035 + (hash(x, y, 811) - 0.5) * 0.0015) * 1.7
+  }
+  const pixels = new Uint8ClampedArray(size * size * 4)
+  const heightAt = (x: number, y: number) => heights[wrap(y, size) * size + wrap(x, size)]
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const nx = -(heightAt(x + 1, y) - heightAt(x - 1, y)) * size / (2 * 8)
+    const ny = (heightAt(x, y + 1) - heightAt(x, y - 1)) * size / (2 * 12)
+    const length = Math.hypot(nx, ny, 1), i = (y * size + x) * 4
+    pixels[i] = (nx / length * 0.5 + 0.5) * 255
+    pixels[i + 1] = (ny / length * 0.5 + 0.5) * 255
+    pixels[i + 2] = (1 / length * 0.5 + 0.5) * 255
+    pixels[i + 3] = 255
+  }
+  return pixels
+}

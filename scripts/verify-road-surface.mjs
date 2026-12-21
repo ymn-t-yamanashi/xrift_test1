@@ -9,6 +9,33 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const surface = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const normals = surface.createRoadNormalPixels()
+const normalSize = surface.ROAD_SURFACE_TEXTURE_SIZE
+assert.equal(normals.length, normalSize * normalSize * 4)
+assert.deepEqual(normals, surface.createRoadNormalPixels())
+let slopeSquared = 0, meanX = 0, meanY = 0, seamDifference = 0, interiorDifference = 0
+let verticalSeamDifference = 0, verticalInteriorDifference = 0
+for (let y = 0; y < normalSize; y++) for (let x = 0; x < normalSize; x++) {
+  const i = (y * normalSize + x) * 4
+  const nx = normals[i] / 127.5 - 1, ny = normals[i + 1] / 127.5 - 1, nz = normals[i + 2] / 127.5 - 1
+  assert.equal(normals[i + 3], 255)
+  assert.ok(nz > 0.95 && Math.abs(Math.hypot(nx, ny, nz) - 1) < 0.008, '法線の向きと長さ')
+  slopeSquared += nx * nx + ny * ny; meanX += nx; meanY += ny
+  const right = (y * normalSize + (x + 1) % normalSize) * 4
+  const difference = Math.abs(normals[i] - normals[right]) + Math.abs(normals[i + 1] - normals[right + 1])
+  if (x === normalSize - 1) seamDifference += difference
+  else interiorDifference += difference
+  const below = (((y + 1) % normalSize) * normalSize + x) * 4
+  const vertical = Math.abs(normals[i] - normals[below]) + Math.abs(normals[i + 1] - normals[below + 1])
+  if (y === normalSize - 1) verticalSeamDifference += vertical
+  else verticalInteriorDifference += vertical
+}
+const normalCount = normalSize * normalSize
+const normalRms = Math.sqrt(slopeSquared / normalCount)
+assert.ok(normalRms > 0.045 && normalRms < 0.12, '骨材の凹凸が範囲外')
+assert.ok(Math.abs(meanX / normalCount) < 0.01 && Math.abs(meanY / normalCount) < 0.01, '法線の偏り')
+assert.ok(seamDifference / normalSize < interiorDifference / (normalSize * (normalSize - 1)) * 1.5, '法線の周期境界')
+assert.ok(verticalSeamDifference / normalSize < verticalInteriorDifference / (normalSize * (normalSize - 1)) * 1.5, '法線の縦周期境界')
 const roughnessPixels = surface.createRoadRoughnessPixels()
 assert.equal(roughnessPixels.length, 256 * 256 * 4)
 assert.deepEqual(roughnessPixels, surface.createRoadRoughnessPixels())
@@ -61,4 +88,4 @@ const deviation = Math.sqrt(square / count - mean * mean)
 assert.ok(mean > 115 && mean < 121)
 assert.ok(deviation > 3 && deviation < 9)
 assert.ok(blockDeviation > 0.8 && blockDeviation < 5)
-console.log(`舗装色検証成功: 平均 ${mean.toFixed(2)} / 画素標準偏差 ${deviation.toFixed(2)} / 広域色標準偏差 ${blockDeviation.toFixed(2)}`)
+console.log(`舗装色検証成功: 平均 ${mean.toFixed(2)} / 画素標準偏差 ${deviation.toFixed(2)} / 広域色標準偏差 ${blockDeviation.toFixed(2)} / 法線傾斜RMS ${normalRms.toFixed(3)}`)
