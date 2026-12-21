@@ -261,3 +261,16 @@ node scripts/verify-shizuoka-cross-sections.mjs
 生成に使わなかったLP断面の352区間で横断高差を比較し、二乗平均平方根差は1.440mから1.094mになった。公開地表との比較で、道路や法面の実測精度を示す値ではない。
 
 `node scripts/verify-cross-section-extension.mjs` で変更前との比較と保護区間を検査する。ローカル画面は `/bench/?preview-hillside=6450` で確認できる。
+
+## 公開LP格子の直接利用
+
+[静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw) の2021年LP地表格子（CC BY 4.0）を道路周囲の2m格子へ直接補間した。図郭の取得先は `docs/data/shizuoka-canopy-height-sources.json` の `grid` に記録した。範囲外と欠損では従来の産総研シームレス標高を維持する。道路面や専用地形の保護処理は維持する。
+
+元LP格子から選んだ非格子点1,992点でRMSEは0.122m、絶対誤差の95%点は0.234mだった。照合点は同じ公開データ由来で、現地測量による精度保証はない。
+
+取得済みの図郭ZIPを指定して再生成できる。Pythonには NumPy と pyproj が必要になる。
+
+```bash
+python3 scripts/refine-shizuoka-roadside-grid.py --cache /path/to/grid --base nihondaira-world/src/shizuokaRoadsideGrid.ts --output /path/to/grid.ts --samples-output /path/to/check.csv
+node scripts/verify-shizuoka-roadside-lp.mjs
+```
