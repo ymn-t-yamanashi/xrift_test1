@@ -1,5 +1,5 @@
 import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, RGBAFormat } from 'three'
-import { AERIAL_LETTERING, AERIAL_LETTERING_2350, AERIAL_ORANGE_MARKING_3520 } from './aerialRoadLetteringData'
+import { AERIAL_LETTERING, AERIAL_LETTERING_2350 } from './aerialRoadLetteringData'
 import { getAerialCurveMarkingPosition } from './aerialCurveMarkings'
 import { ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
@@ -10,11 +10,10 @@ import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSp
 export type AerialLetteringSection = {
   readonly start: number; readonly offset: number; readonly step: number
   readonly width: number; readonly height: number; readonly alpha: readonly (readonly number[])[]
-  readonly tint?: string
 }
 
 export const AERIAL_LETTERING_SECTIONS: readonly AerialLetteringSection[] = [
-  AERIAL_LETTERING_2350, AERIAL_ORANGE_MARKING_3520, AERIAL_LETTERING,
+  AERIAL_LETTERING_2350, AERIAL_LETTERING,
 ]
 
 export const createAerialRoadLetteringTexture = ({ width, height, alpha }: AerialLetteringSection) => {

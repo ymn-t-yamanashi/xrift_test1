@@ -9,6 +9,11 @@ const bundle = await build({ stdin: {
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
 const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+const westSpeedMark = m.OBSERVED_PAVEMENT_NUMBER_MARKINGS.filter(p => p.distanceMeters >= 3480 && p.distanceMeters <= 3540)
+assert.equal(westSpeedMark.length, 1, '3.5km付近の速度表示が重複しています')
+assert.equal(westSpeedMark[0].text, '40')
+assert.ok(westSpeedMark[0].distanceMeters >= 3522 && westSpeedMark[0].distanceMeters <= 3528,
+  '県オルソの橙色表示から位置が離れています')
 const road = m.createRoadGeometry(m.ROAD_RENDER_POINTS, m.getRoadMeshSampleIndices(m.ROAD_RENDER_POINTS))
 const p = road.getAttribute('position'), uv = road.getAttribute('uv'), index = road.getIndex()
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
