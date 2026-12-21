@@ -65,7 +65,7 @@ import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
 import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
-import { createTerrainVisibility } from './terrainVisibility'
+import { createGeometryVisibility } from './geometryVisibility'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances, createRoadsideShrubGeometry, createDistantRoadsideShrubGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
@@ -77,7 +77,7 @@ import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
-import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices } from './guardrailGeometry'
+import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
@@ -371,15 +371,34 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     }
     return segments
   }, [points])
-  const railGeometry = useMemo(() => createGuardrailGeometry(points), [points])
-  const railCells = useMemo(() => partitionIndexedGeometry(railGeometry.standard), [railGeometry])
+  const scene = useThree(state => state.scene)
+  const railGroup = useRef<Group>(null)
+  const railGeometry = useMemo(() => createGuardrailGeometry(points, true), [points])
+  const railCells = railGeometry.cells
+  const railVisibility = useMemo(() => createGeometryVisibility(
+    new Map(railCells.map(({ geometry, distant }) => [geometry, distant])), GUARDRAIL_LOD_DISTANCE_METERS,
+  ), [railCells])
+  useLayoutEffect(() => {
+    const previous = scene.onBeforeRender
+    const beforeRender: typeof previous = function (...args) {
+      previous.apply(scene, args)
+      const [renderer, , camera] = args
+      // 視野外の柵も画面内に影を落とすため、描画と影の視野判定は Three.js に任せる。
+      if (railGroup.current) railVisibility.update(railGroup.current, camera, renderer.xr.isPresenting, false)
+    }
+    scene.onBeforeRender = beforeRender
+    return () => {
+      if (scene.onBeforeRender === beforeRender) scene.onBeforeRender = previous
+      railGroup.current?.children.forEach(child => { child.visible = true })
+    }
+  }, [scene, railVisibility])
   const railTexture = useMemo(createGalvanizedGuardrailTexture, [])
   const postTexture = useMemo(createGuardrailPostTexture, [])
   const railMaterial = useMemo(() => new MeshStandardMaterial({ map: railTexture, metalness: 0.35, roughness: 0.62, side: DoubleSide }), [railTexture])
   const weatheredTexture = useMemo(createWeatheredGuardrailTexture, [])
   const weatheredMaterial = useMemo(() => new MeshStandardMaterial({ map: weatheredTexture, metalness: 0.18, roughness: 0.82, side: DoubleSide }), [weatheredTexture])
   useEffect(() => () => {
-    railCells.forEach(({ geometry }) => geometry.dispose())
+    railCells.forEach(({ geometry, distant }) => { geometry.dispose(); distant.dispose() })
     railGeometry.standard.dispose()
     railGeometry.weathered.dispose()
     railMaterial.dispose()
@@ -458,8 +477,10 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         dimensions={[GUARDRAIL_GEOMETRY.boltDepthMeters, GUARDRAIL_GEOMETRY.boltRadiusMeters * 2, GUARDRAIL_GEOMETRY.boltRadiusMeters * 2]}
         createGeometry={createGuardrailBoltGeometry} color={COLORS.guardrail} metalness={0.55} roughness={0.5}
         maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
-      {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}
-        castShadow receiveShadow dispose={null} />)}
+      <group ref={railGroup}>
+        {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}
+          castShadow receiveShadow dispose={null} />)}
+      </group>
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
         {[...junctionBarrier, ...intersectionBarrier, ...pulloutBarrier].map(({ position, angle, length }, index) => (
@@ -2602,7 +2623,7 @@ const Terrain = () => {
   const distantCells = useMemo(() => geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries])
   const visibility = useMemo(() => {
     const distant = new Map(distantCells.map(({ key, geometry }) => [key, geometry]))
-    return createTerrainVisibility(new Map(terrainCells.flatMap(({ key, geometry }) => {
+    return createGeometryVisibility(new Map(terrainCells.flatMap(({ key, geometry }) => {
       const simplified = distant.get(key)
       return simplified ? [[geometry, simplified] as const] : []
     })))

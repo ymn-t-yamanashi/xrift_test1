@@ -1,4 +1,5 @@
-import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { Box3, BufferGeometry, Float32BufferAttribute, Sphere, Vector3 } from 'three'
+import { RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getTerrainHeight } from './terrainHeight'
@@ -146,13 +147,16 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
   }
 }
 
-export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
+export const GUARDRAIL_LOD_DISTANCE_METERS = 120
+
+export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCells = false) => {
   const geometry = new BufferGeometry()
   const vertices: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
   const weatheredIndices: number[] = []
   const weatheredUvs = new Map<number, [number, number]>()
+  const cellIndices = new Map<string, { near: number[]; far: number[] }>()
 
   for (const side of [-1, 1]) {
     const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)
@@ -217,8 +221,11 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
 
     segmentEnabled.forEach((enabled, sampleIndex) => {
       if (!enabled) return
-      const midpoint = (points[sampleIndices[sampleIndex]].distanceMeters + points[sampleIndices[sampleIndex + 1]].distanceMeters) / 2
-      const segmentIndices = isWeatheredGuardrailAt(midpoint, side) ? weatheredIndices : indices
+      const startPoint = points[sampleIndices[sampleIndex]], endPoint = points[sampleIndices[sampleIndex + 1]]
+      const midpoint = (startPoint.distanceMeters + endPoint.distanceMeters) / 2
+      const weathered = isWeatheredGuardrailAt(midpoint, side)
+      const segmentIndices = weathered ? weatheredIndices : indices
+      const nearStart = indices.length
       const current = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
       const next = current + GUARDRAIL_BEAM_PROFILE.length * 2
       for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex += 1) {
@@ -256,8 +263,23 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
         currentTopFront, nextTopFront, nextTopBack,
         currentTopFront, nextTopBack, currentTopBack,
       )
+      const capStart = indices.length
       if (sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]) appendCap(sampleIndex)
       if (sampleIndex === segmentEnabled.length - 1 || !segmentEnabled[sampleIndex + 1]) appendCap(sampleIndex + 1)
+      if (buildLodCells && indices.length > nearStart) {
+        const key = `${Math.floor((startPoint.x + endPoint.x) / 2 / RENDER_CELL_SIZE_METERS)}:${Math.floor((startPoint.z + endPoint.z) / 2 / RENDER_CELL_SIZE_METERS)}`
+        let cell = cellIndices.get(key)
+        if (!cell) { cell = { near: [], far: [] }; cellIndices.set(key, cell) }
+        cell.near.push(...indices.slice(nearStart))
+        // 遠景では前面の山と谷を残す。端面と風化区間の材質は維持する。
+        if (!weathered) {
+          for (let j = 0; j < lastProfileIndex; j += 2) {
+            const a = current + j * 2, b = next + j * 2
+            cell.far.push(a, b, b + 4, a, b + 4, a + 4)
+          }
+        }
+        cell.far.push(...indices.slice(capStart))
+      }
     })
   }
 
@@ -295,5 +317,19 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
     compactNormals.push(normals.getX(vertexIndex), normals.getY(vertexIndex), normals.getZ(vertexIndex))
   }
   weathered.setAttribute('normal', new Float32BufferAttribute(compactNormals, 3))
-  return { standard: geometry, weathered }
+  const position = geometry.getAttribute('position'), vertex = new Vector3()
+  const cells = [...cellIndices].map(([key, indices]) => {
+    const bounds = new Box3()
+    for (const i of indices.near) bounds.expandByPoint(vertex.fromBufferAttribute(position, i))
+    const makeGeometry = (entries: number[]) => {
+      const cell = new BufferGeometry()
+      for (const [name, attribute] of Object.entries(geometry.attributes)) cell.setAttribute(name, attribute)
+      cell.setIndex(entries)
+      cell.boundingBox = bounds
+      cell.boundingSphere = bounds.getBoundingSphere(new Sphere())
+      return cell
+    }
+    return { key, geometry: makeGeometry(indices.near), distant: makeGeometry(indices.far) }
+  })
+  return { standard: geometry, weathered, cells }
 }

@@ -1,16 +1,19 @@
 import { Frustum, Matrix4, Vector3, type ArrayCamera, type BufferGeometry, type Camera, type Group, type Mesh } from 'three'
 import { TERRAIN_LOD_DISTANCE_METERS } from './terrainSimplification'
 
-// 地形の区画は親座標系に配置される。球より狭い境界箱で視野外の描画を除く。
-export const createTerrainVisibility = (distantByFull = new Map<BufferGeometry, BufferGeometry>()) => {
+// 親座標系の境界箱で視野と距離を判定する。
+export const createGeometryVisibility = (
+  distantByFull = new Map<BufferGeometry, BufferGeometry>(),
+  lodDistance = TERRAIN_LOD_DISTANCE_METERS,
+) => {
   const frustum = new Frustum()
   const projection = new Matrix4()
   const inverse = new Matrix4()
   const cameraLocal = new Vector3()
   const eyePositions: Vector3[] = []
   const pairs = new WeakMap<Mesh, { full: BufferGeometry; distant: BufferGeometry }>()
-  const update = (group: Group, camera: Camera, presenting: boolean) => {
-    if (!presenting) {
+  const update = (group: Group, camera: Camera, presenting: boolean, cullToFrustum = true) => {
+    if (!presenting && cullToFrustum) {
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld)
       frustum.setFromProjectionMatrix(projection)
     }
@@ -30,9 +33,9 @@ export const createTerrainVisibility = (distantByFull = new Map<BufferGeometry, 
       }
       const bounds = (pair?.full ?? mesh.geometry)?.boundingBox
       // VRでは左右の視野を両方含めるため、通常の描画判定に任せる。
-      child.visible = presenting || !bounds || frustum.intersectsBox(bounds)
+      child.visible = presenting || !cullToFrustum || !bounds || frustum.intersectsBox(bounds)
       if (pair && bounds) {
-        const threshold = TERRAIN_LOD_DISTANCE_METERS + (mesh.geometry === pair.distant ? -10 : 10)
+        const threshold = lodDistance + (mesh.geometry === pair.distant ? -10 : 10)
         // VRでは両眼から十分離れた区画だけを簡略化する。
         let distance = presenting ? (eyes.length ? Infinity : 0) : bounds.distanceToPoint(cameraLocal)
         for (let i = 0; i < eyes.length; i++) distance = Math.min(distance, bounds.distanceToPoint(eyePositions[i]))

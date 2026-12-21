@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 
 const bundle = await build({
-  stdin: { contents: `export * from './terrainVisibility'; export * from 'three'`,
+  stdin: { contents: `export * from './geometryVisibility'; export * from 'three'`,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { createTerrainVisibility, ArrayCamera, BoxGeometry, Group, Mesh, PerspectiveCamera, Box3, Vector3 } =
+const { createGeometryVisibility, ArrayCamera, BoxGeometry, Group, Mesh, PerspectiveCamera, Box3, Vector3 } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const group = new Group()
 const cell = (x, z) => {
@@ -21,7 +21,7 @@ const ahead = cell(0, -10), behind = cell(0, 10), side = cell(50, -10)
 const camera = new PerspectiveCamera(60, 1, 0.1, 100)
 camera.updateMatrixWorld()
 group.updateMatrixWorld()
-const visibility = createTerrainVisibility()
+const visibility = createGeometryVisibility()
 visibility.update(group, camera, false)
 assert.equal(ahead.visible, true)
 assert.equal(behind.visible, false)
@@ -43,7 +43,7 @@ visibility.update(group, camera, true)
 assert.ok(group.children.every(child => child.visible))
 const simplified = ahead.geometry.clone()
 const full = ahead.geometry
-const lod = createTerrainVisibility(new Map([[full, simplified]]))
+const lod = createGeometryVisibility(new Map([[full, simplified]]))
 camera.position.z = 200
 camera.updateMatrixWorld()
 lod.update(group, camera, false)
