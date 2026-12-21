@@ -1,7 +1,7 @@
 import { SHIZUOKA_ROAD_PROFILE } from './shizuokaRoadProfile'
 
 // 公開地表から推定した縦断を単調性を保つ三次補間でつなぐ。
-// 隧道区間は補間値。起終点の従来高低差を保つ補正を含む。
+// 隧道区間は補間値。起終点は公開LP格子の高低差に合わせる。
 const profile = SHIZUOKA_ROAD_PROFILE
 const tangents = (() => {
   const spans = profile.slice(1).map((p, i) => p[0] - profile[i][0])

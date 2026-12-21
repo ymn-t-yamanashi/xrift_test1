@@ -36,12 +36,14 @@ def fit_profile():
         t = (distances[i] - distances[start]) / (distances[end] - distances[start])
         ground[i] = ground[start] * (1 - t) + ground[end] * t
 
-    # 10m標準偏差のガウス重みで小さな凹凸を平均する。
+    # 山頂入口では地表の勾配変化を残すため、平滑化幅を徐々に狭める。
     smoothed = []
     targets = list(range(0, math.ceil(distances[-1]), 5)) + [distances[-1]]
     for distance in targets:
-        lo, hi = bisect.bisect_left(distances, distance - 30), bisect.bisect_right(distances, distance + 30)
-        weights = [(math.exp(-0.5 * ((d - distance) / 10) ** 2), h)
+        summit = smoothstep((distance - (distances[-1] - 125)) / 60)
+        sigma = 10 * (1 - summit) + 6 * summit
+        lo, hi = bisect.bisect_left(distances, distance - 3 * sigma), bisect.bisect_right(distances, distance + 3 * sigma)
+        weights = [(math.exp(-0.5 * ((d - distance) / sigma) ** 2), h)
                    for d, h in zip(distances[lo:hi], ground[lo:hi])]
         smoothed.append(sum(w * h for w, h in weights) / sum(w for w, _ in weights))
     first_error = ground[0] - smoothed[0]

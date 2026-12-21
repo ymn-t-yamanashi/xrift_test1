@@ -84,7 +84,7 @@ node scripts/verify-road-shoulder-join.mjs
 
 路肩の断面は内端・舗装端・地形端の各座標を照合し、各軸1mm以内、最大間隔1mで間引く。側溝と山側斜面の区間は元の断面を保持する。全線左右の断面は140,404から41,816へ減り、舗装と路肩の上下関係は1,388点で確認した。
 
-当初は静岡県公開地表の700地点を15m標準偏差で平滑化した。現在は[LP格子の密な照合結果](data/shizuoka-lp-dense-profile.csv)を使い、2m間隔の標本を10m標準偏差で平滑化して5m間隔の縦断節点を作る。5,650〜5,780mの隧道周辺は両端を補間する。起終点差はLP格子の207.70mを使用する。旧モデルの217.49843mに合わせて加えていた9.79843mの線形補正を除いた。2m標本の起伏は維持する。周辺地形と共有する10mタイルの起点基準は維持し、終点差0.02mを共有基準の換算に使用する。路面の実測縦断は未取得で、公開地表に基づく推定値になる。
+当初は静岡県公開地表の700地点を15m標準偏差で平滑化した。現在は[LP格子の密な照合結果](data/shizuoka-lp-dense-profile.csv)を使い、2m間隔の標本を原則10m標準偏差で平滑化して5m間隔の縦断節点を作る。山頂入口の約125mでは標準偏差を6mまで徐々に狭める。5,650〜5,780mの隧道周辺は両端を補間する。起終点差はLP格子の207.70mを使用する。旧モデルの217.49843mに合わせて加えていた9.79843mの線形補正を除いた。周辺地形と共有する10mタイルの起点基準は維持し、終点差0.02mを共有基準の換算に使用する。路面の実測縦断は未取得で、公開地表に基づく推定値になる。
 
 生成に使わない奇数メートルのLP格子で、隧道を除く地表との二乗平均平方根差は0.0501m。1mごとの推定勾配は−8.98〜9.49%、下りの合計は67.58m。同じ公開格子内の照合で、実際の路面高の精度を示さない。橋や構造物の高さは地表データだけでは確認できない。
 
@@ -95,6 +95,17 @@ python3 scripts/fit-shizuoka-road-profile.py --update
 # 取得済み図郭から密な標本を再抽出する場合
 uv run --no-project --with pyproj --with shapely --with mapbox-vector-tile python scripts/audit-shizuoka-grid-profile.py --step 1 --cache /path/to/cache --output /tmp/lp-dense.csv
 node scripts/verify-estimated-elevation.mjs
+```
+
+### 山頂入口の縦断補正
+
+描画中心線の6,860〜6,985.531mを県の2021年LP地表格子と照合した。標準偏差を10mから6mへ徐々に狭め、山頂入口の下り始めの形状を残した。生成に使わない半メートル位置126点で、地表との差のRMSEは0.1254mから0.0740m、最大差は0.401mから0.238mになった。起終点の高低差207.70mは維持する。
+
+照合値は0.5m地表格子の双線形補間で、路面の実測値ではない。地表と舗装面の差や撮影後の変更は含まない。出典は[静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。
+
+```sh
+python3 scripts/extract-shizuoka-summit-profile.py --cache /path/to/grid-cache --check
+node scripts/verify-shizuoka-summit-profile.mjs
 ```
 
 [静岡県のMMS点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)も調査した。[AWS公開カタログ](https://registry.opendata.aws/virtual_shizuoka/)の2021年MMS地表ファイル一覧と暫定中心線の図郭を照合した範囲では、中心線を含む図郭の一致はなかった。位置のずれや別年度の測量を含めた網羅的な不存在は確認していない。
