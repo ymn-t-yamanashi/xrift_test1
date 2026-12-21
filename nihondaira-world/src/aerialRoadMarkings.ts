@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { AERIAL_ROAD_CHEVRON_SECTIONS } from './aerialRoadMarkingsData'
-import { getRoadSurfaceWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
+import { getRoadWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getObservedRoadCenterOffset } from './observedRoadCenters'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
@@ -8,11 +8,12 @@ import type { RoadPoint } from './route'
 
 // オルソ画像上の横位置を、モデルの舗装面内に収める。
 export const getAerialChevronPath = (station: number, shift: number, side: number, direction: number) => {
-  const half = getRoadSurfaceWidthAtDistance(station) / 2
+  const half = getRoadWidthAtDistance(station) / 2
   // 画像の横位置は元の中心線が基準。描画中心線の補正分を差し引く。
   shift -= getObservedRoadCenterOffset(station)
-  const inner = Math.max(0.18, Math.min(0.8, side * shift + 0.1)) * side
-  const outer = Math.min(half - 0.25, Math.max(2.2, side * shift + 3.25)) * side
+  const inner = Math.max(0.34, Math.min(0.8, side * shift + 0.1)) * side
+  // 線の半幅0.17mと路端白線の幅を考慮し、路端白線の内側に収める。
+  const outer = Math.min(half - 0.43, Math.max(2.2, side * shift + 3.25)) * side
   return [[station, inner], [station + direction * 1.15, (inner + outer) / 2], [station, outer]] as const
 }
 
