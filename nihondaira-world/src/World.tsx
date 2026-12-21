@@ -78,6 +78,7 @@ import { createRoadParkingCollision } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
+import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
 import { createAerialCanopyTrees, createOuterCanopyTrees, getCanopyTreeScale, isAerialCanopyCovered } from './aerialCanopy'
 
@@ -1351,6 +1352,16 @@ const AerialRoadChevrons = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const AerialCurveMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createAerialCurveMarkingGeometry(points, createRouteSegmentIndex(points)), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <mesh geometry={geometry}>
+      <meshBasicMaterial transparent opacity={0.9} depthWrite={false} toneMapped={false} side={DoubleSide} vertexColors />
+    </mesh>
+  )
+}
+
 const AerialRoadMedian = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createAerialMedianGeometry(points), [points])
   useEffect(() => () => geometry.dispose(), [geometry])
@@ -2023,6 +2034,7 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
       <ObservedPavementDiagonalStripes points={points} />
       <ObservedPavementChevrons points={points} />
       <AerialRoadChevrons points={points} />
+      <AerialCurveMarkings points={points} />
       <AerialRoadMedian points={points} />
       <ObservedParkwayCrosswalk points={points} />
       <ObservedPavementDirectionArrows points={points} />

@@ -112,3 +112,14 @@ node scripts/verify-aerial-road-median.mjs
 ```
 
 画像の取得が必要な場合だけ監査コマンドに `--fetch` を付ける。ローカル表示は `/bench/?preview-aerial-marks=3635` で確認できる。
+
+## 急カーブの赤い山形表示
+
+静岡県の2021年オルソ画像の約3,382〜3,439mで、黄縁の赤い山形表示を両方向に計13個確認した。樹冠や影で判別しにくい箇所は追加していない。画像上の線と前後0.8mの明度差は最小26.7、中央値33.6。位置、幅、色は画像からの概算で、舗装端に収まるよう外端を調整した。路面の横断勾配に沿わせ、中心線と縦断標高は維持する。現地の寸法と2021年以降の状態は未確認。
+
+```sh
+python3 scripts/audit-shizuoka-ortho-curve.py --cache /path/to/ortho-cache
+node scripts/verify-aerial-curve-markings.mjs
+```
+
+画像と索引の取得が必要な場合だけ `--fetch` を付ける。ローカル表示は `/bench/?preview-aerial-marks=3380` と `/bench/?preview-aerial-marks=curve` で確認できる。
