@@ -16,17 +16,20 @@ const load = async (original) => {
   const bundle = await build({
     stdin: { contents: entry, resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname },
     bundle: true, format: 'esm', platform: 'node', write: false,
-    plugins: original ? [{
-      name: 'original-terrain',
+    plugins: [{
+      name: 'summit-terrain-only',
       setup(builder) {
         builder.onLoad({ filter: /[/\\]terrainHeight\.ts$/ }, async ({ path }) => {
           const source = await fs.readFile(path, 'utf8')
           const line = '  height = getSummitTerrainHeight(x, z, points, nearestDistance, roadHalfWidth, height)\n'
+          const distant = '  height = getDistantTerrainHeight(x, z, points, nearestDistance, height)\n'
           assert.ok(source.includes(line))
-          return { contents: source.replace(line, ''), loader: 'ts' }
+          assert.ok(source.includes(distant))
+          // 遠方地形は別の検証で確認し、山頂の補間を単独で照合する。
+          return { contents: source.replace(distant, '').replace(line, original ? '' : line), loader: 'ts' }
         })
       },
-    }] : [],
+    }],
   })
   return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 }

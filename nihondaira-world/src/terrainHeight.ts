@@ -9,6 +9,7 @@ import { getSummitTerrainHeight } from './summitTerrain'
 import { getFoldedTerrainHeight, getNonlocalRoadClearanceWeight } from './foldedTerrain'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
 import { getShizuokaCrossSectionDelta, getShizuokaCrossSectionWeight } from './shizuokaCrossSectionTerrain'
+import { getDistantTerrainHeight } from './distantTerrain'
 
 export const getBaseTerrainHeight = (
   x: number,
@@ -38,6 +39,7 @@ export const getBaseTerrainHeight = (
   }
   height = getFoldedTerrainHeight(x, z, points, nearestDistance, nearestDistanceMeters, nearestHeight, roadHalfWidth, height)
   height = getSummitTerrainHeight(x, z, points, nearestDistance, roadHalfWidth, height)
+  height = getDistantTerrainHeight(x, z, points, nearestDistance, height)
   return {
     height,
     distanceToRoad: nearestDistance,
