@@ -13,6 +13,7 @@ const bundleOptions = {
       export * from './shizuokaTerrain'
       export * from './terrainHillside'
       export { getSummitTerrainHeight } from './summitTerrain'
+      export { getDistantTerrainHeight } from './distantTerrain'
       export { getFoldedTerrainHeight } from './foldedTerrain'
       export { getTerrainReferenceHeight } from './terrainReferenceHeight'
       export { getRoadSurfaceWidthAtDistance } from './constants'
@@ -35,6 +36,15 @@ const legacyBundle = await build({ ...bundleOptions, plugins: [{
 const loadBundle = bundle => import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const d = await loadBundle(legacyBundle)
 const currentData = await loadBundle(await build(bundleOptions))
+// 保存済みの固定座標は旧接続距離を使った記録なので、同じ条件で照合する。
+const priorData = await loadBundle(await build({ ...bundleOptions, plugins: [{ name: 'prior-distance', setup(builder) {
+  builder.onLoad({ filter: /distantTerrain\.ts$/ }, async ({ path }) => {
+    const source = await readFile(path, 'utf8')
+    assert.ok(source.includes('DISTANT_TERRAIN_START_METERS = 80') && source.includes('DISTANT_TERRAIN_FULL_METERS = 200'))
+    return { contents: source.replace('DISTANT_TERRAIN_START_METERS = 80', 'DISTANT_TERRAIN_START_METERS = 120')
+      .replace('DISTANT_TERRAIN_FULL_METERS = 200', 'DISTANT_TERRAIN_FULL_METERS = 240'), loader: 'ts' }
+  })
+} }] }))
 const spatialReference = JSON.parse(await readFile(new URL('./fixtures/terrain-alignment-reference.json', import.meta.url), 'utf8'))
 // 保存済み基準は水平平滑化前の位置で採取したため、同じ線形で照合する。
 const points = d.createRoadRenderPoints(undefined, false), index = d.createRouteSegmentIndex(points)
@@ -84,14 +94,16 @@ for (const { station, offset, height } of baseline.samples) {
   const previousHeight = height + relief + hillsideCorrection + newReference - oldReference
   const folded = d.getFoldedTerrainHeight(x, z, points, projection.nearestDistance, projection.nearestDistanceMeters,
     projection.nearestHeight, halfWidth, previousHeight)
-  const expected = d.getSummitTerrainHeight(x, z, points, projection.nearestDistance, halfWidth, folded)
+  const summit = d.getSummitTerrainHeight(x, z, points, projection.nearestDistance, halfWidth, folded)
+  const expected = d.getDistantTerrainHeight(x, z, points, projection.nearestDistance, summit)
   const error = Math.abs(actual - expected)
   maxError = Math.max(maxError, error)
   assert.ok(error <= 0.01, `公開標高の加算前の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)
 }
 let spatialMax = 0
+const priorPoints = priorData.ROAD_RENDER_POINTS, priorIndex = priorData.createRouteSegmentIndex(priorPoints)
 for (const [x, z, height] of spatialReference.samples) {
-  const error = Math.abs(currentData.getBaseTerrainHeight(x, z, current, currentIndex).height - height)
+  const error = Math.abs(priorData.getBaseTerrainHeight(x, z, priorPoints, priorIndex).height - height)
   spatialMax = Math.max(spatialMax, error)
 }
 assert.ok(spatialReference.originalCount === baseline.samples.length && spatialReference.samples.length > 1000)

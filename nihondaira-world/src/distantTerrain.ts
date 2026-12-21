@@ -8,17 +8,21 @@ const smooth = (value: number) => {
   return t * t * (3 - 2 * t)
 }
 
+export const DISTANT_TERRAIN_START_METERS = 80
+export const DISTANT_TERRAIN_FULL_METERS = 200
+
 // 道路周辺は維持し、遠方を公開地表の標高へ滑らかにつなぐ。
 export const getDistantTerrainHeight = (
   x: number, z: number, points: readonly RouteSegmentPoint[], distanceToRoad: number, existing: number,
 ) => {
-  if (distanceToRoad <= 120 || points.length < 2) return existing
+  if (distanceToRoad <= DISTANT_TERRAIN_START_METERS || points.length < 2) return existing
   const ground = getShizuokaGroundHeight(x, z)
   if (ground === null) return existing
   const grid = SHIZUOKA_TERRAIN_GRID
   const edge = Math.min(x - grid.minX, z - grid.minZ,
     grid.minX + (grid.width - 1) * grid.step - x, grid.minZ + (grid.height - 1) * grid.step - z)
-  const weight = smooth((distanceToRoad - 120) / 120) * smooth(edge / 10)
+  const weight = smooth((distanceToRoad - DISTANT_TERRAIN_START_METERS)
+    / (DISTANT_TERRAIN_FULL_METERS - DISTANT_TERRAIN_START_METERS)) * smooth(edge / 10)
   if (weight === 0) return existing
   const start = points[0], end = points[points.length - 1]
   const dx = end.x - start.x, dz = end.z - start.z
