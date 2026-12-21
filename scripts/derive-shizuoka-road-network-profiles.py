@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INPUT = ROOT / "docs/data/shizuoka-road-network-train.csv"
 OUTPUT = ROOT / "nihondaira-world/src/observedRoadNetworkProfiles.ts"
 # 中間断面と別の監査断面で照合した区間。中心の改善が不明な区間は幅だけを使う。
-SECTIONS = [(25, 85, False), (2170, 2225, True), (4420, 4495, True), (5020, 5070, True)]
+SECTIONS = [(25, 85, False), (1005, 1045, False), (2170, 2225, True), (4420, 4495, True), (5020, 5070, True)]
 EXISTING = [(105, 205), (1960, 2045), (3610, 3690), (4160, 4220), (4275, 4385),
             (4780, 4860), (5170, 5235), (5490, 5535), (5805, 5870), (6385, 6520)]
 

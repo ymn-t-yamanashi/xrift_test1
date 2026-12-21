@@ -117,9 +117,11 @@ for (const section of d.OBSERVED_ROAD_LINE_SPANS) {
     assert.ok(width >= 5.5 && width <= 9.5, '幅の範囲外 ' + s + 'm')
   }
 }
-for (const station of [0, 1000, 3000, 4000, 5700, 6000, 6900]) {
+for (const station of [0, 980, 3000, 4000, 5700, 6000, 6900]) {
   assert.equal(d.getRoadWidthAtDistance(station), d.getCensusRoadWidthAtDistance(station))
 }
+assert.ok(d.getRoadWidthAtDistance(1010) > d.getCensusRoadWidthAtDistance(1010) + 0.3,
+  '1km付近の白線幅が反映されていません')
 for (const station of [4295, 4330, 4350, 4370, 5205, 5210, 5215]) {
   assert.ok(d.getRoadWidthAtDistance(station) > d.getCensusRoadWidthAtDistance(station) + 1,
     '画像で確認した拡幅がありません ' + station + 'm')

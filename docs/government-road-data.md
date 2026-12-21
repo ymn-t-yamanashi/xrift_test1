@@ -247,6 +247,12 @@ node scripts/verify-observed-road-widths.mjs
 
 監査断面での白線位置RMSEは順に0.47→0.23m、0.99→0.15m、0.95→0.62m、0.54→0.42m。監査結果も区間選定に使用した。候補は画像と代表幅からの推定で、独立した現地測量精度は未確認。撮影後の変更も含まない。
 
+### 1km付近の白線間隔
+
+同じ2021年オルソ画像の1,005〜1,045mでは、中心位置の補正は監査断面で改善しなかったため幅だけを補正した。両端は15mで既存幅へ接続する。5断面ずつの照合で、幅のRMSEは中間断面0.36→0.34m、監査断面0.44→0.32m。白線位置はそれぞれ0.31→0.30m、0.36→0.29mだった。画像候補の誤差であり、現地の実測幅は未確認。中心線と縦断高は維持する。
+
+`python3 scripts/derive-shizuoka-road-network-profiles.py --check` と `node scripts/verify-shizuoka-road-network-profiles.mjs` で再検証できる。
+
 [生成用](data/shizuoka-road-network-train.csv)・[中間](data/shizuoka-road-network-holdout.csv)・[監査](data/shizuoka-road-network-audit.csv)のCSVを保存した。原画像は同梱しない。
 
 ```sh

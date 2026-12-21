@@ -25,7 +25,7 @@ const rawPoint = s => {
 }
 const valid = ([s, a, b, q]) => q >= 20 && Math.abs((b - a) / 2) <= 0.9
   && Math.abs(a + b - (s >= 5719 ? 6.64 : 5.64)) <= 1.2
-const sections = [[25, 85, false], [2170, 2225, true], [4420, 4495, true], [5020, 5070, true]]
+const sections = [[25, 85, false], [1005, 1045, false], [2170, 2225, true], [4420, 4495, true], [5020, 5070, true]]
 const errors = (s, a, b, points, width) => {
   const before = rawPoint(s - 0.5), after = rawPoint(s + 0.5), origin = rawPoint(s)
   const length = Math.hypot(after.x - before.x, after.z - before.z)
