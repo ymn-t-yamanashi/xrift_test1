@@ -4,6 +4,7 @@ import {
 import { ROAD_RENDER_POINTS } from './roadGeometry'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
+import { getRouteHorizontalDistance, getRouteHorizontalLength } from './routeMeasure'
 
 const ROUTE_SEGMENT_INDEX = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 
@@ -21,10 +22,13 @@ export const getRouteDistance = (
 export const getRouteProgress = (x: number, z: number) => {
   const projection = getNearestRouteProjection(x, z, ROAD_RENDER_POINTS, ROUTE_SEGMENT_INDEX)
   const distanceMeters = projection.nearestDistanceMeters
+  const horizontalDistanceMeters = getRouteHorizontalDistance(distanceMeters, ROAD_RENDER_POINTS)
 
   return {
     distanceMeters,
-    kilometerPostMeters: Math.round(distanceMeters / 100) * 100,
+    horizontalDistanceMeters,
+    kilometerPostMeters: Math.min(Math.floor(getRouteHorizontalLength(ROAD_RENDER_POINTS) / 100) * 100,
+      Math.round(horizontalDistanceMeters / 100) * 100),
     roadHeightFromStartMeters: projection.nearestHeight - ROAD_RENDER_POINTS[0].y,
     nickname: '通称未確認',
   }

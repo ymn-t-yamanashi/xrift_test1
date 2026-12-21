@@ -134,7 +134,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
     const kilometerPostLabel = kilometerPostRef.current
     if (kilometerPostLabel && kilometerPostLabel.textContent !== kilometerPost) kilometerPostLabel.textContent = kilometerPost
     const distanceLabel = distanceRef.current
-    const modelDistance = `${Math.round(routeProgress.distanceMeters).toLocaleString('ja-JP')}m`
+    const modelDistance = `${Math.round(routeProgress.horizontalDistanceMeters).toLocaleString('ja-JP')}m`
     if (distanceLabel && distanceLabel.textContent !== modelDistance) distanceLabel.textContent = modelDistance
     const height = routeProgress.roadHeightFromStartMeters
     const heightText = `${height > 0 ? '+' : ''}${height.toFixed(1)}m`

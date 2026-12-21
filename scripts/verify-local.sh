@@ -330,7 +330,7 @@ if (!terrainHeightSource.includes("roadHalfWidth = getRoadSurfaceWidthAtDistance
 if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnelLiningGeometry") || !worldSource.includes("const HistoricTollMarkers")) {
   throw new Error("Issue #21のトンネルまたは旧料金所跡がありません");
 }
-if (!worldSource.includes("<KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />") || worldSource.includes("ViewpointDeck") || worldSource.includes("<TeaField />")) {
+if (!worldSource.includes("<KilometerPosts points={ROAD_RENDER_POINTS} />") || worldSource.includes("ViewpointDeck") || worldSource.includes("<TeaField />")) {
   throw new Error("100m距離標または新しい区間終点に合わせた景観が不正です");
 }
 const routeProgressSource = fs.readFileSync("src/routeProgress.ts", "utf8");
@@ -338,13 +338,13 @@ const routeMapSource = fs.readFileSync("src/routeMap.ts", "utf8");
 const singleQuote = String.fromCharCode(39);
 const markerXAttribute = `marker.setAttribute(${singleQuote}cx${singleQuote}, mapPoint.x.toFixed(2))`;
 const markerYAttribute = `marker.setAttribute(${singleQuote}cy${singleQuote}, mapPoint.y.toFixed(2))`;
-if (!routeProgressSource.includes("export const getRouteDistance") || !routeProgressSource.includes("kilometerPostMeters: Math.round(distanceMeters / 100) * 100") || !minimapSource.includes("getRouteProgress(playerPosition.x, playerPosition.z)")) {
+if (!routeProgressSource.includes("export const getRouteDistance") || !routeProgressSource.includes("kilometerPostMeters: Math.min(Math.floor(getRouteHorizontalLength") || !minimapSource.includes("getRouteProgress(playerPosition.x, playerPosition.z)")) {
   throw new Error("ミニマップの100m単位の起点距離計算がありません");
 }
 if (!routeMapSource.includes("export const getRouteMapPosition") || !minimapSource.includes("getRouteMapPosition(playerPosition.x, playerPosition.z)") || !minimapSource.includes(markerXAttribute) || !minimapSource.includes(markerYAttribute)) {
   throw new Error("ミニマップの現在位置座標更新がありません");
 }
-if (!minimapSource.includes("aria-label=\"現在位置、キロポスト、移動速度\"") || !minimapSource.includes("Kポスト") || !minimapSource.includes("100m単位の暫定表示") || !minimapSource.includes("movementSpeedRef") || !minimapSource.includes("m/s") || minimapSource.includes("区間通称") || minimapSource.includes("routeProgress.nickname") || !routeProgressSource.includes("kilometerPostMeters: Math.round(distanceMeters / 100) * 100")) {
+if (!minimapSource.includes("aria-label=\"現在位置、キロポスト、移動速度\"") || !minimapSource.includes("Kポスト") || !minimapSource.includes("100m単位の暫定表示") || !minimapSource.includes("movementSpeedRef") || !minimapSource.includes("m/s") || minimapSource.includes("区間通称") || minimapSource.includes("routeProgress.nickname") || !routeProgressSource.includes("kilometerPostMeters: Math.min(Math.floor(getRouteHorizontalLength")) {
   throw new Error("ミニマップ下の距離・速度表示または暫定表示の説明がありません");
 }
 if (!minimapSource.includes("useTeleport()") || !minimapSource.includes("起点へ戻る") || !minimapSource.includes("起点へ移動") || !minimapSource.includes("キャンセル")) {

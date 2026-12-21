@@ -150,7 +150,7 @@ const expectedKilometerPostDistances = Array.from(
   (_, index) => index * 100,
 )
 assert.deepEqual(kilometerPostDistances, expectedKilometerPostDistances, '距離標の100m間隔')
-assert.ok(worldSource.includes('<KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />'), 'ワールドへ距離標が配置されていません')
+assert.ok(worldSource.includes('<KilometerPosts points={ROAD_RENDER_POINTS} />'), 'ワールドへ距離標が配置されていません')
 const guardrailPostDistances = getGuardrailPostDistances(ROUTE_LENGTH_METERS)
 assert.equal(GUARDRAIL_POST_SPACING_METERS, 4, 'ガードレール支柱の基準間隔')
 assert.equal(GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, 1, 'ガードレールビームの曲線サンプル間隔')
@@ -459,7 +459,7 @@ for (const point of ROUTE_POINTS) {
   const center = getRoadRenderPointAtDistance(point.distanceMeters)
   const progress = getRouteProgress(center.x, center.z)
   assertNear(progress.distanceMeters, point.distanceMeters, 0.01, `距離アンカー ${point.distanceMeters}m`)
-  assert.equal(progress.kilometerPostMeters, Math.round(point.distanceMeters / 100) * 100, `距離表示 ${point.distanceMeters}m`)
+  assert.equal(progress.kilometerPostMeters, Math.min(6900, Math.round(progress.horizontalDistanceMeters / 100) * 100), `距離表示 ${point.distanceMeters}m`)
 }
 
 const nicknameProbeDistances = [
@@ -488,7 +488,7 @@ for (const distanceMeters of nicknameProbeDistances) {
 const endpoint = getPointAtDistance(ROUTE_LENGTH_METERS)
 const endpointProgress = getRouteProgress(endpoint.x, endpoint.z)
 assertNear(endpointProgress.distanceMeters, ROUTE_LENGTH_METERS, 0.01, '終点での現在距離')
-assert.equal(endpointProgress.kilometerPostMeters, Math.round(ROUTE_LENGTH_METERS / 100) * 100, '終点の距離標表示')
+assert.equal(endpointProgress.kilometerPostMeters, 6900, '終点は最後の距離標を表示する')
 const startMapPosition = getRouteMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
 const endMapPosition = getRouteMapPosition(ROUTE_POINTS.at(-1).x, ROUTE_POINTS.at(-1).z)
 assert.ok(Math.hypot(endMapPosition.x - startMapPosition.x, endMapPosition.y - startMapPosition.y) > 20, '起点と終点のミニマップ位置')

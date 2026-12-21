@@ -80,7 +80,7 @@ import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurrounding
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
-import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
+import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
 import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
@@ -2197,11 +2197,11 @@ const makeSignTexture = (lines: readonly string[]) => {
   return texture
 }
 
-const KilometerPosts = ({ points, anchors }: { points: readonly RoadPoint[]; anchors: readonly RoutePoint[] }) => {
+const KilometerPosts = ({ points }: { points: readonly RoadPoint[] }) => {
   const boxesRef = useRef<InstancedMesh>(null)
   const index = useMemo(() => createRouteSegmentIndex(points), [points])
-  const posts = useMemo(() => createDistancePostPlacements(points, anchors, (x, z) =>
-    getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))), [points, anchors, index])
+  const posts = useMemo(() => createDistancePostPlacements(points, (x, z) =>
+    getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))), [points, index])
   const atlas = useMemo(() => createDistancePostAtlas(posts), [posts])
   const labels = useMemo(() => createDistancePostLabelGeometry(posts), [posts])
   const matrices = useMemo(() => posts.flatMap((post) => {
@@ -3447,7 +3447,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />
         <RoadLeafLitter points={ROAD_RENDER_POINTS} />
         <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />
-        <KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />
+        <KilometerPosts points={ROAD_RENDER_POINTS} />
         <Tunnel points={ROAD_RENDER_POINTS} />
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
         {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}

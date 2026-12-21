@@ -3,6 +3,7 @@ import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
 import { TUNNEL, type RoadPoint } from './route'
 import { TUNNEL_INNER_HALF_WIDTH } from './tunnelTerrain'
+import { getRouteHorizontalLength, getRouteStationAtHorizontalDistance } from './routeMeasure'
 
 export const DISTANCE_POST_SPACING = 100
 export const DISTANCE_POST_SETBACK = 1.05
@@ -16,20 +17,21 @@ export const getDistancePostTile = (index: number, count: number) => {
 }
 
 export interface DistancePostPlacement {
-  distance: number; x: number; y: number; z: number; yaw: number; mounted: boolean
+  distance: number; station: number; x: number; y: number; z: number; yaw: number; mounted: boolean
 }
 
 // 番号と間隔はモデル起点基準の暫定値。隧道内は壁面へ取り付ける。
 export const createDistancePostPlacements = (
-  points: readonly RoadPoint[], anchors: readonly RoadPoint[], groundHeight: (x: number, z: number) => number,
-): DistancePostPlacement[] => anchors.filter(p => p.distanceMeters % DISTANCE_POST_SPACING === 0).map((anchor, i) => {
-  const distance = anchor.distanceMeters, p = getRoadRenderPointAtDistance(distance, points)
-  const normal = getRoadCorridorNormalAtDistance(points, distance), side = i % 2 === 0 ? 1 : -1
-  const mounted = distance >= TUNNEL.fromMeters && distance <= TUNNEL.toMeters
-  const offset = mounted ? TUNNEL_INNER_HALF_WIDTH - 0.055 : getRoadSurfaceWidthAtDistance(distance) / 2 + DISTANCE_POST_SETBACK
+  points: readonly RoadPoint[], groundHeight: (x: number, z: number) => number,
+): DistancePostPlacement[] => Array.from({ length: Math.floor(getRouteHorizontalLength(points) / DISTANCE_POST_SPACING) + 1 }, (_, i) => {
+  const distance = i * DISTANCE_POST_SPACING, station = getRouteStationAtHorizontalDistance(distance, points)
+  const p = getRoadRenderPointAtDistance(station, points)
+  const normal = getRoadCorridorNormalAtDistance(points, station), side = i % 2 === 0 ? 1 : -1
+  const mounted = station >= TUNNEL.fromMeters && station <= TUNNEL.toMeters
+  const offset = mounted ? TUNNEL_INNER_HALF_WIDTH - 0.055 : getRoadSurfaceWidthAtDistance(station) / 2 + DISTANCE_POST_SETBACK
   const x = p.x + normal.x * offset * side, z = p.z + normal.z * offset * side
   const heading = Math.atan2(normal.z, -normal.x)
-  return { distance, x, z, y: mounted ? p.y : groundHeight(x, z), yaw: mounted ? heading - side * Math.PI / 2 : heading, mounted }
+  return { distance, station, x, z, y: mounted ? p.y : groundHeight(x, z), yaw: mounted ? heading - side * Math.PI / 2 : heading, mounted }
 })
 
 export const createDistancePostAtlas = (posts: readonly DistancePostPlacement[]) => {

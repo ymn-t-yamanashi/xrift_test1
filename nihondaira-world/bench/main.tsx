@@ -27,7 +27,6 @@ import { getBuildingEntrance } from '../src/buildingEntrance'
 import { getBuildingRoofLayout, getObservedBuildingRoofHeight } from '../src/buildingRoof'
 import { SHIZUOKA_BUILDING_ROOFS } from '../src/shizuokaBuildingRoofs'
 import { getBuildingRooftopEquipment } from '../src/buildingRooftop'
-import { ROUTE_POINTS } from '../src/route'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
 
@@ -124,7 +123,7 @@ const rooftopTarget = rooftopSite ? (() => {
     getMappedBuildingBaseHeight(rooftopSite, highest, ROAD_RENDER_POINTS, routeIndex) + rooftopSite.heightMeters,
     (corners[0][1] + corners[2][1]) / 2)
 })() : undefined
-const previewPost = distancePostPreview ? createDistancePostPlacements(ROAD_RENDER_POINTS, ROUTE_POINTS, (x, z) =>
+const previewPost = distancePostPreview ? createDistancePostPlacements(ROAD_RENDER_POINTS, (x, z) =>
   getTerrainPlacementHeight(x, z, ROAD_RENDER_POINTS, routeIndex, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex)))
   .find((post) => post.distance === Number(distancePostPreview)) : undefined
 const plantTarget = (distance: number, fallback: Vector3) => {
@@ -254,7 +253,7 @@ function VegetationPreview() {
       target.set(frame.x - Math.cos(frame.heading) * offset, frame.y + 0.03,
         frame.z + Math.sin(frame.heading) * offset)
     } else if (previewPost) {
-      const frame = getRoadRenderPointAtDistance(Math.max(0, previewPost.distance - 8))
+      const frame = getRoadRenderPointAtDistance(Math.max(0, previewPost.station - 8))
       position.set(frame.x, frame.y + 1.65, frame.z)
       target.set(previewPost.x, previewPost.y + 1.18, previewPost.z)
     } else if (intersectionPreview) {

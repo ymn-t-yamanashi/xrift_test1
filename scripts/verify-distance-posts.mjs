@@ -6,7 +6,9 @@ const bundle = await build({
     contents: `
       export * from './distancePosts'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
-      export { ROUTE_POINTS, TUNNEL } from './route'
+      export { TUNNEL } from './route'
+      export * from './routeMeasure'
+      export { getRouteProgress } from './routeProgress'
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { getTerrainHeight } from './terrainHeight'
@@ -21,15 +23,31 @@ const bundle = await build({
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const ground = (x, z) => d.getTerrainPlacementHeight(x, z, points, index, d.getTerrainHeight(x, z, points, index))
-const posts = d.createDistancePostPlacements(points, d.ROUTE_POINTS, ground)
+const posts = d.createDistancePostPlacements(points, ground)
 assert.equal(posts.length, 70)
 assert.deepEqual(posts.map(p => p.distance), Array.from({ length: 70 }, (_, i) => i * 100))
 assert.equal(posts.filter(p => p.mounted).length, 1)
+const lengths = [0]
+for (let i = 1; i < points.length; i++) {
+  const a = points[i - 1], b = points[i]
+  lengths.push(lengths[i - 1] + Math.hypot(b.x - a.x, b.z - a.z))
+}
+assert.ok(Math.abs(d.getRouteHorizontalLength(points) - lengths.at(-1)) < 1e-7)
 for (const post of posts) {
   assert.ok([post.x, post.y, post.z, post.yaw].every(Number.isFinite))
-  const center = d.getRoadRenderPointAtDistance(post.distance, points)
+  const i = points.findIndex(p => p.distanceMeters >= post.station)
+  assert.ok(i >= 0)
+  const t = i === 0 ? 0 : (post.station - points[i - 1].distanceMeters) / (points[i].distanceMeters - points[i - 1].distanceMeters)
+  const length = i === 0 ? 0 : lengths[i - 1] + (lengths[i] - lengths[i - 1]) * t
+  assert.ok(Math.abs(length - post.distance) < 1e-6, '水平実長の100m間隔がずれています')
+  assert.ok(Math.abs(d.getRouteHorizontalDistance(post.station, points) - post.distance) < 1e-6)
+  const center = d.getRoadRenderPointAtDistance(post.station, points)
+  const progress = d.getRouteProgress(center.x, center.z)
+  assert.ok(Math.abs(progress.horizontalDistanceMeters - post.distance) < 0.02,
+    `距離標とミニマップの水平距離が一致しません ${post.distance}m`)
+  assert.equal(progress.kilometerPostMeters, post.distance)
   if (post.mounted) {
-    assert.ok(post.distance >= d.TUNNEL.fromMeters && post.distance <= d.TUNNEL.toMeters)
+    assert.ok(post.station >= d.TUNNEL.fromMeters && post.station <= d.TUNNEL.toMeters)
     assert.equal(post.y, center.y)
     assert.ok(Math.abs(Math.hypot(post.x - center.x, post.z - center.z) - (d.TUNNEL_INNER_HALF_WIDTH - 0.055)) < 1e-8)
   } else {
