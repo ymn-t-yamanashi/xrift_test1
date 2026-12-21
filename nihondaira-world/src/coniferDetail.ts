@@ -49,6 +49,20 @@ export const createDetailedConiferCanopyGeometry = () => {
   }
   const tiers = [[1.05, 0.96], [1.67, 0.87], [2.30, 0.72], [2.94, 0.52], [3.56, 0.26]]
   stem(new Vector3(-0.04, 2.65, 0.02), new Vector3(0.025, 4.03, 0.015), 0.033)
+  // 主枝の間に短い斜めの枝葉を置き、幹の周囲に連続した樹冠を作る。
+  for (let tier = 0; tier < tiers.length - 1; tier += 1) {
+    const [height, radius] = tiers[tier]
+    const nextHeight = tiers[tier + 1][0]
+    for (let branch = 0; branch < 4; branch += 1) {
+      const seed = tier * 17 + branch + 210
+      const angle = branch * Math.PI / 2 + tier * 1.71 + 0.76 + variation(seed) * 0.24
+      const reach = radius * (0.54 + variation(seed + 7) * 0.15)
+      const start = new Vector3(0, (height + nextHeight) * 0.5 + reach * 0.22, 0)
+      const tip = new Vector3(Math.cos(angle) * reach, start.y - reach * 0.46, Math.sin(angle) * reach)
+      spray(start, tip, reach * 0.34, 0.35, 0.82)
+      spray(start, tip, reach * 0.28, 1.45, 0.78)
+    }
+  }
   tiers.forEach(([height, radius], tier) => {
     // 幹に近い枝も葉で覆い、枝の間に上下方向の重なりを作る。
     for (let inner = 0; inner < 4; inner += 1) {

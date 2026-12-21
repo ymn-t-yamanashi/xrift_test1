@@ -17,7 +17,7 @@ const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputF
 const detailed = d.createDetailedConiferCanopyGeometry()
 const far = d.createDistantConiferCanopyGeometry()
 const triangles = (g) => (g.index?.count ?? g.getAttribute('position').count) / 3
-assert.ok(triangles(detailed) <= 1300 && triangles(detailed) > triangles(far) * 3)
+assert.ok(triangles(detailed) <= 1650 && triangles(detailed) > triangles(far) * 3)
 for (const geometry of [detailed, far]) {
   const count = geometry.getAttribute('position').count
   for (const name of ['position', 'normal', 'uv', 'color']) {
@@ -29,6 +29,18 @@ for (const geometry of [detailed, far]) {
 }
 assert.ok(detailed.boundingBox.min.y > 0.45 && detailed.boundingBox.max.y <= 4.1)
 assert.ok(detailed.boundingBox.max.x < 1.3 && detailed.boundingBox.min.x > -1.3)
+const detailPositions = detailed.getAttribute('position')
+for (const height of [1.36, 1.985, 2.62, 3.25]) {
+  const sectors = new Set()
+  for (let i = 0; i < detailPositions.count; i++) {
+    const x = detailPositions.getX(i), y = detailPositions.getY(i), z = detailPositions.getZ(i)
+    const radius = Math.hypot(x, z)
+    if (Math.abs(y - height) < 0.18 && radius > 0.10) {
+      sectors.add(Math.floor((Math.atan2(z, x) + Math.PI) / (Math.PI * 2) * 8) % 8)
+    }
+  }
+  assert.ok(sectors.size >= 6, `樹冠の高さ ${height}m で枝葉の方向が偏っています`)
+}
 const farPositions = far.getAttribute('position')
 assert.equal(triangles(far), 160, '遠景樹冠の描画予算が変わっています')
 for (let tier = 0; tier < 5; tier++) {

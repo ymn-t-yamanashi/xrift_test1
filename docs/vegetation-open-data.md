@@ -34,6 +34,12 @@ node scripts/measure-local-render.mjs --vegetation --diagnose
 
 果樹は近距離の葉と枝、遠距離の簡略形状を切り替える。道路からの表示は `node scripts/measure-local-render.mjs --orchard --diagnose` で計測できる。
 
+## 針葉樹の近景
+
+環境省の植生区分と[静岡県の公開点群・標高](shizuoka-open-elevation.md)に基づく配置・樹冠高を維持し、主枝の間に短い枝葉を加えた。針葉の密度と色は景観用の推定で、現地の樹種や枝葉を測定した値ではない。遠景形状は変更していない。
+
+`node scripts/verify-conifer-detail.mjs` で枝葉の方向、寸法、描画予算、距離切替を検査する。ローカルのモデル距離2mで変更前後の表示を確認した。XRift実機性能は未計測。
+
 同じ固定視点で果樹追加前後を比較した。2,249m・2,294m・2,300mの三角形数は約114万→142万、250万→279万、263万→291万だった。SwiftShaderの3フレーム平均は825→1,133ms、864→990ms、868→957msだった。短時間の参考値であり、XR実機では未計測。
 
 ## 道路脇の草

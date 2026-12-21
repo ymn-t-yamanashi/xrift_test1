@@ -273,22 +273,22 @@ export const createConiferSprayTexture = () => {
       context.stroke()
     }
     stroke(128, 248, 127, 15, 2.8, '#85794d')
-    for (let branch = 0; branch < 14; branch += 1) {
+    for (let branch = 0; branch < 22; branch += 1) {
       const side = branch % 2 ? 1 : -1
-      const y = 230 - branch * 14
-      const ex = 128 + side * (76 - branch * 3.4 + sample(branch + 1501) * 8)
+      const y = 230 - branch * 9.2
+      const ex = 128 + side * (76 - branch * 2.1 + sample(branch + 1501) * 8)
       const ey = y - 30 - sample(branch + 1507) * 13
       const angle = Math.atan2(ey - y, ex - 128)
       stroke(128, y, ex, ey, 2.2, '#78804a')
-      for (let needle = 0; needle < 20; needle += 1) {
+      for (let needle = 0; needle < 28; needle += 1) {
         const seed = branch * 41 + needle
-        const t = 0.10 + Math.floor(needle / 2) / 10 * 0.90
+        const t = 0.08 + Math.floor(needle / 2) / 14 * 0.92
         const x = 128 + (ex - 128) * t, ly = y + (ey - y) * t
         const direction = angle + (needle % 2 ? 1 : -1) * (0.48 + sample(seed + 1511) * 0.45)
         const length = 9 + sample(seed + 1523) * 8
-        const green = 105 + Math.floor(sample(seed + 1531) * 48)
+        const green = 120 + Math.floor(sample(seed + 1531) * 48)
         stroke(x, ly, x + Math.cos(direction) * length, ly + Math.sin(direction) * length,
-          2.0 + sample(seed + 1543) * 1.1,
+          2.4 + sample(seed + 1543) * 1.1,
           `rgb(${Math.floor(green * 0.70)}, ${green}, ${Math.floor(green * 0.57)})`)
       }
     }
