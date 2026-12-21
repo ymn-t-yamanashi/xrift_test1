@@ -239,3 +239,22 @@ node scripts/derive-observed-road-width-extensions.mjs --check
 node scripts/derive-observed-road-centers.mjs --check
 node scripts/verify-observed-road-widths.mjs
 ```
+## 全線の白線候補と道路線形の追加照合
+
+静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像を5m間隔で照合した。隧道周辺と山頂交差部は除外した。左右の明部を探す際に道路交通センサスの代表幅と暫定中心線を参考にした。樹冠や柵の影響で候補がない断面もある。
+
+生成用995断面から、周辺断面との整合があり、別の中間・監査断面でも白線位置の誤差が減る4区間を追加した。25〜85mは幅のみ、2,170〜2,225m・4,420〜4,495m・5,020〜5,070mは幅と中心位置を補正する。区間端は15mで既存形状へつなぐ。その他の区間、縦断高、距離標は維持する。
+
+監査断面での白線位置RMSEは順に0.47→0.23m、0.99→0.15m、0.95→0.62m、0.54→0.42m。監査結果も区間選定に使用した。候補は画像と代表幅からの推定で、独立した現地測量精度は未確認。撮影後の変更も含まない。
+
+[生成用](data/shizuoka-road-network-train.csv)・[中間](data/shizuoka-road-network-holdout.csv)・[監査](data/shizuoka-road-network-audit.csv)のCSVを保存した。原画像は同梱しない。
+
+```sh
+# pillow、mapbox-vector-tile、pyproj、shapely が必要。未取得の公開図郭を取得する場合は --fetch を付ける。
+python3 scripts/extract-shizuoka-road-network-edges.py --cache /path/to/ortho-cache --output docs/data/shizuoka-road-network-train.csv --check
+python3 scripts/extract-shizuoka-road-network-edges.py --cache /path/to/ortho-cache --output docs/data/shizuoka-road-network-holdout.csv --holdout --check
+python3 scripts/extract-shizuoka-road-network-edges.py --cache /path/to/ortho-cache --output docs/data/shizuoka-road-network-audit.csv --audit --check
+python3 scripts/derive-shizuoka-road-network-profiles.py --check
+node scripts/derive-observed-road-centers.mjs --check
+node scripts/verify-shizuoka-road-network-profiles.mjs
+```

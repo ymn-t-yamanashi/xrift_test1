@@ -419,6 +419,9 @@ node "${repo_root}/scripts/verify-road-repairs.mjs"
 node "${repo_root}/scripts/verify-road-cracks.mjs"
 node "${repo_root}/scripts/verify-road-crossfall.mjs"
 node "${repo_root}/scripts/verify-observed-road-widths.mjs"
+python3 "${repo_root}/scripts/derive-shizuoka-road-network-profiles.py" --check
+node "${repo_root}/scripts/derive-observed-road-centers.mjs" --check
+node "${repo_root}/scripts/verify-shizuoka-road-network-profiles.mjs"
 node "${repo_root}/scripts/derive-observed-road-centers.mjs" --check
 node "${repo_root}/scripts/derive-observed-road-width-extensions.mjs" --check
 node "${repo_root}/scripts/verify-aerial-road-markings.mjs"

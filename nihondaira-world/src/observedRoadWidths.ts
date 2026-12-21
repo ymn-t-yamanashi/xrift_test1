@@ -1,4 +1,5 @@
 import { OBSERVED_ROAD_WIDTH_EXTENSIONS } from './observedRoadWidthExtensions'
+import { NETWORK_ROAD_SPANS } from './observedRoadNetworkProfiles'
 
 // 静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像から推定した外側白線の間隔。
 // null は従来の代表幅へ戻す接続点。撮影後の変更と遮蔽による誤差を含む。
@@ -17,7 +18,7 @@ const BASE_ROAD_LINE_SPANS = [
   [[6385, null], [6400, 6.8], [6425, 6.8], [6435, 6.6], [6455, 6.8], [6470, null]],
 ] as const
 
-export const OBSERVED_ROAD_LINE_SPANS = [...BASE_ROAD_LINE_SPANS, ...OBSERVED_ROAD_WIDTH_EXTENSIONS]
+export const OBSERVED_ROAD_LINE_SPANS = [...BASE_ROAD_LINE_SPANS, ...OBSERVED_ROAD_WIDTH_EXTENSIONS, ...NETWORK_ROAD_SPANS]
 
 // 現行モデルでは白線中心を車道端の0.18m内側に置く。
 export const getObservedRoadWidth = (station: number, baselineWidth: number) => {

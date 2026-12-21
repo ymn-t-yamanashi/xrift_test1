@@ -6,7 +6,7 @@ const baseline = JSON.parse(await readFile(new URL('./fixtures/terrain-relief-ba
 const lp = (await readFile(new URL('../docs/data/shizuoka-lp-dense-profile.csv', import.meta.url), 'utf8'))
   .trim().split('\n').slice(1).map(line => line.split(','))
 const observedRise = Number(lp.at(-1)[4]) - Number(lp[0][4])
-const bundle = await build({
+const bundleOptions = {
   stdin: {
     contents: `
       export * from './terrainHeight'
@@ -22,12 +22,23 @@ const bundle = await build({
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
   bundle: true, format: 'esm', platform: 'node', write: false,
-})
-const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+}
+// 旧基準の再現には追加の道路幅・中心補正を無効にした線形を使う。
+const legacyBundle = await build({ ...bundleOptions, plugins: [{
+  name: 'legacy-road-profiles',
+  setup(builder) {
+    builder.onLoad({ filter: /observedRoadNetworkProfiles\.ts$/ }, () => ({
+      contents: 'export const NETWORK_ROAD_SPANS = []; export const NETWORK_ROAD_CENTERS = []', loader: 'ts',
+    }))
+  },
+}] })
+const loadBundle = bundle => import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const d = await loadBundle(legacyBundle)
+const currentData = await loadBundle(await build(bundleOptions))
 const spatialReference = JSON.parse(await readFile(new URL('./fixtures/terrain-alignment-reference.json', import.meta.url), 'utf8'))
 // 保存済み基準は水平平滑化前の位置で採取したため、同じ線形で照合する。
 const points = d.createRoadRenderPoints(undefined, false), index = d.createRouteSegmentIndex(points)
-const current = d.ROAD_RENDER_POINTS, currentIndex = d.createRouteSegmentIndex(current)
+const current = currentData.ROAD_RENDER_POINTS, currentIndex = currentData.createRouteSegmentIndex(current)
 // 旧縦断を復元し、地表補正と縦断変更を除いた地形が従来の基準と一致するか確認する。
 const legacyHeight = (distance) => {
   const grades = [[0, 0.02], [2500, 0.05], [5000, 0.03], [7000, 0]]
@@ -55,7 +66,7 @@ for (const { station, offset, height } of baseline.samples) {
   const p = d.getRoadRenderPointAtDistance(station, points)
   const x = p.x + Math.cos(p.heading) * offset, z = p.z - Math.sin(p.heading) * offset
   const actual = d.getBaseTerrainHeight(x, z, points, index).height
-  const currentHeight = d.getBaseTerrainHeight(x, z, current, currentIndex).height
+  const currentHeight = currentData.getBaseTerrainHeight(x, z, current, currentIndex).height
   maximumAlignmentTerrainChange = Math.max(maximumAlignmentTerrainChange, Math.abs(currentHeight - actual))
   // 旧歩道橋付近では折返し補正の基準線が変わる。固定座標の旧地形と下の検査で照合する。
   if (station === 4215) continue
@@ -80,7 +91,7 @@ for (const { station, offset, height } of baseline.samples) {
 }
 let spatialMax = 0
 for (const [x, z, height] of spatialReference.samples) {
-  const error = Math.abs(d.getBaseTerrainHeight(x, z, current, currentIndex).height - height)
+  const error = Math.abs(currentData.getBaseTerrainHeight(x, z, current, currentIndex).height - height)
   spatialMax = Math.max(spatialMax, error)
 }
 assert.ok(spatialReference.originalCount === baseline.samples.length && spatialReference.samples.length > 1000)
