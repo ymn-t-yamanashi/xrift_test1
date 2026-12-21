@@ -13,7 +13,6 @@ SOURCE = ROOT / "docs/data/shizuoka-ground-profile.csv"
 LP_SOURCE = ROOT / "docs/data/shizuoka-lp-dense-profile.csv"
 PROFILE = ROOT / "nihondaira-world/src/shizuokaRoadProfile.ts"
 ROUTE = ROOT / "nihondaira-world/src/route.ts"
-TOTAL_RISE = 217.49843
 # 隧道の地表面は路面と一致しないため、前後の地点を結ぶ。
 TUNNEL_BUFFER = (5650, 5780)
 
@@ -50,10 +49,9 @@ def fit_profile():
     for i, d in enumerate(targets):
         smoothed[i] += first_error * (1 - smoothstep(d / 45))
         smoothed[i] += last_error * (1 - smoothstep((distances[-1] - d) / 45))
-    # 旧モデルの起終点高低差を保持するため、全線に線形補正を配分する。
-    correction = TOTAL_RISE - (ground[-1] - ground[0])
-    return [(d, round(h - ground[0] + correction * d / distances[-1], 6))
-            for d, h in zip(targets, smoothed)]
+    # 起終点の高低差は公開LP格子から求め、途中の起伏を保持する。
+    profile = [(d, round(h - ground[0], 6)) for d, h in zip(targets, smoothed)]
+    return profile, ground[-1] - ground[0]
 
 
 def slopes(profile):
@@ -84,15 +82,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update", action="store_true", help="縦断と道路座標の高さを更新する")
     args = parser.parse_args()
-    profile = fit_profile()
+    profile, rise = fit_profile()
     tangents = slopes(profile)
     with SOURCE.open() as f:
         rows = list(csv.DictReader(f))
     origin = float(rows[0]["ground_elevation_m"])
-    correction = TOTAL_RISE - (float(rows[-1]["ground_elevation_m"]) - origin)
+    # 10m格子とLP格子の起終点差を共有標高基準へ合わせる。
+    correction = rise - (float(rows[-1]["ground_elevation_m"]) - origin)
     length = profile[-1][0]
     output = ("// 静岡県 VIRTUAL SHIZUOKA のLP地表を平滑化した推定縦断。CC BY 4.0。\n"
-              "// 隧道は補間し、従来の起終点高低差を保持する補正を加えた。\n"
+              "// 隧道は補間する。起終点の高低差は公開LP格子に基づく。\n"
               "// scripts/fit-shizuoka-road-profile.py で再生成する。\n"
               "export const SHIZUOKA_ROAD_PROFILE = [\n"
               + "".join(f"  [{d:.3f}, {h:.6f}],\n" for d, h in profile)

@@ -483,3 +483,9 @@ node scripts/verify-observed-road-widths.mjs
 node scripts/verify-course-collision.mjs
 uv run --no-project --with 'shapely>=2.1' python scripts/derive-summit-road-surface.py --check
 ```
+
+### 公開LP格子に合わせた縦断補正の見直し
+
+旧モデルの起終点差217.49843mに合わせるため、県のLP格子の207.70mに9.79843mを線形加算していた。この加算を除き、2m間隔のLP格子から平滑化した起伏を維持した。隧道付近は地表と路面が異なるため、前後の補間を継続する。
+
+5m節点での上り合計は282.80mから275.30m、下り合計は65.30mから67.60mとなった。路面の測量値は未取得。未使用の奇数mのLP格子とのRMSEは0.0501m。10m格子との共有標高基準の差0.02mは地形側の換算に用いる。

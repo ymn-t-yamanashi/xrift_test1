@@ -16,12 +16,15 @@ const bundle = await build({
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const height = d.getEstimatedRouteHeight, profile = d.SHIZUOKA_ROAD_PROFILE
+const lp = (await readFile(new URL('../docs/data/shizuoka-lp-dense-profile.csv', import.meta.url), 'utf8'))
+  .trim().split('\n').slice(1).map(line => line.split(','))
+const origin = +lp[0][4], end = +lp.at(-1)[4], length = +lp.at(-1)[0], observedRise = end - origin
 assert.equal(profile.length, 1399)
 for (let i = 1; i < profile.length - 1; i++) {
   assert.equal(profile[i][0], i * 5, '縦断節点は5m間隔である必要があります')
 }
 assert.equal(height(-100), 0)
-assert.ok(Math.abs(height(8000) - 217.49843) < 1e-6, '従来の全体高低差が変わっています')
+assert.ok(Math.abs(height(length) - observedRise) < 1e-6, '公開LP格子の起終点高低差と一致しません')
 for (const p of [...d.ROAD_CENTERLINE_POINTS, ...d.ROUTE_POINTS, ...d.HISTORIC_TOLL_SITES]) {
   assert.ok(Math.abs(p.y - height(p.distanceMeters)) <= 0.00000051, `縦断と道路座標が不一致 ${p.distanceMeters}m`)
 }
@@ -53,16 +56,14 @@ for (let distance = 0; distance < Math.floor(profile.at(-1)[0]); distance += 1) 
 assert.ok(descent > 15 && minGrade < -0.03 && maxGrade > 0.06, '登り途中の起伏が不足しています')
 const csv = (await readFile(new URL('../docs/data/shizuoka-ground-profile.csv', import.meta.url), 'utf8'))
   .trim().split('\n').slice(1).map((row) => row.split(',').map(Number))
-const correction = 217.49843 - (csv.at(-1)[1] - csv[0][1])
+const correction = observedRise - (csv.at(-1)[1] - csv[0][1])
 const errors = csv.filter(([s]) => s < 5650 || s > 5780).map(([s, h]) =>
   Math.abs(height(s) - (h - csv[0][1] + correction * s / csv.at(-1)[0])))
 const mean = errors.reduce((sum, e) => sum + e, 0) / errors.length
 assert.ok(mean < 1, '平滑化した縦断が公開地表から離れすぎています')
-const lp = (await readFile(new URL('../docs/data/shizuoka-lp-dense-profile.csv', import.meta.url), 'utf8'))
-  .trim().split('\n').slice(1).map(line => line.split(','))
 assert.equal(lp.length, 6987)
-const origin = +lp[0][4], end = +lp.at(-1)[4], length = +lp.at(-1)[0]
 const lpCorrection = height(length) - (end - origin)
+assert.ok(Math.abs(lpCorrection) < 1e-6, '公開LP格子に旧モデルの高低差補正が加わっています')
 let squared = 0, count = 0, maxGradeChange = 0, previousGrade = null
 let segment = 0
 for (const [station, x, z, mesh, ground, offset] of lp) {
@@ -88,4 +89,4 @@ for (let s = 0; s < Math.floor(length); s++) {
 const lpRmse = Math.sqrt(squared / count)
 assert.ok(count > 3300 && lpRmse < 0.055, `未使用LP格子のRMSE ${lpRmse.toFixed(4)}m`)
 assert.ok(maxGradeChange < 0.0065, '縦断勾配の変化が急すぎます')
-console.log(`推定縦断検証成功: 高低差217.50m / 勾配${(minGrade * 100).toFixed(2)}〜${(maxGrade * 100).toFixed(2)}% / 下り計${descent.toFixed(2)}m / 未使用LP格子RMSE ${lpRmse.toFixed(4)}m / 描画差${renderError.toFixed(3)}m`)
+console.log(`推定縦断検証成功: 公開LP高低差${observedRise.toFixed(2)}m / 勾配${(minGrade * 100).toFixed(2)}〜${(maxGrade * 100).toFixed(2)}% / 下り計${descent.toFixed(2)}m / 未使用LP格子RMSE ${lpRmse.toFixed(4)}m / 描画差${renderError.toFixed(3)}m`)

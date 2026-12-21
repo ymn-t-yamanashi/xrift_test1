@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 
 const baseline = JSON.parse(await readFile(new URL('./fixtures/terrain-relief-baseline.json', import.meta.url), 'utf8'))
+const lp = (await readFile(new URL('../docs/data/shizuoka-lp-dense-profile.csv', import.meta.url), 'utf8'))
+  .trim().split('\n').slice(1).map(line => line.split(','))
+const observedRise = Number(lp.at(-1)[4]) - Number(lp[0][4])
 const bundle = await build({
   stdin: {
     contents: `
@@ -75,5 +78,5 @@ for (const { station, offset, height } of baseline.samples) {
 const rise = points[points.length - 1].y - points[0].y
 assert.ok(maximumAlignmentTerrainChange < 0.2,
   `同一座標での地形高変化が大きすぎます ${maximumAlignmentTerrainChange.toFixed(3)}m`)
-assert.ok(Math.abs(rise - 217.49843) < 0.001, '道路全体の高低差が変わっています')
+assert.ok(Math.abs(rise - observedRise) < 0.001, '道路全体の高低差が公開LP格子と一致しません')
 console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点（縦断・公開標高の変更分を除く） / 最大差${maxError.toFixed(4)}m / 水平平滑化による地形差最大${maximumAlignmentTerrainChange.toFixed(3)}m / 道路高低差${rise.toFixed(2)}m`)
