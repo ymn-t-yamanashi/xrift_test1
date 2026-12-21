@@ -9,7 +9,8 @@ import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIn
 import { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
-import { getBuildingRoofLayout } from './buildingRoof'
+import { getBuildingRoofLayout, getObservedBuildingRoofHeight } from './buildingRoof'
+import { SHIZUOKA_BUILDING_ROOFS } from './shizuokaBuildingRoofs'
 import { getBuildingRooftopEquipment } from './buildingRooftop'
 import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
 import { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
@@ -190,8 +191,10 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       edges.push({ a, b, length, bottom })
     }
     const base = getMappedBuildingBaseHeight(site, highest, points, index), top = base + site.heightMeters
-    const layout = getBuildingRoofLayout(outline, site.usages, site.heightMeters, site.floors, site.id)
-    const eave = top - (layout?.rise ?? 0)
+    const observedRoof = site.source === 'plateau' ? SHIZUOKA_BUILDING_ROOFS[site.id] : undefined
+    const layout = observedRoof ? null : getBuildingRoofLayout(outline, site.usages, site.heightMeters, site.floors, site.id)
+    const roofAt = (x: number, z: number) => observedRoof ? getObservedBuildingRoofHeight(observedRoof, top, x, z) : top
+    const eave = observedRoof ? Math.min(...outline.map(([x, z]) => roofAt(x, z))) : top - (layout?.rise ?? 0)
     const wall = new Color(wallColors[site.id % wallColors.length]), roof = new Color(roofColors[site.id % roofColors.length])
     const orientation = Math.sign(signedArea(outline))
     // 道路に近く、地表と一階の高さの差が小さい辺に推定入口を置く。
@@ -222,11 +225,11 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         face(body, [c, d, s], wall, [[0, 1, 2]])
       }
     } else {
-      const roofPoints = outline.map(([x, z]): Vertex => [x, top, z])
+      const roofPoints = outline.map(([x, z]): Vertex => [x, roofAt(x, z), z])
       const triangles = ShapeUtils.triangulateShape(outline.map(([x, z]) => new Vector2(x, z)), [])
       // 三角形分割の向きを上向きにそろえ、影の法線補正にも使う。
       face(body, roofPoints, roof, triangles.map(t => [...t].reverse()))
-      if (site.source === 'plateau') for (const equipment of getBuildingRooftopEquipment(
+      if (site.source === 'plateau' && !observedRoof) for (const equipment of getBuildingRooftopEquipment(
         outline, site.usages, site.area, site.heightMeters, site.floors,
       )) {
         const { corners, height, kind } = equipment
@@ -278,7 +281,13 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         } else face(body, wallVertices, wall, outward)
       }
       const edge = (t: number, y: number, inset: number): Vertex => [a[0] + dx * t - nx * inset, y, a[1] + dz * t - nz * inset]
-      if (!layout) {
+      if (observedRoof) {
+        const ya = roofAt(a[0], a[1]), yb = roofAt(b[0], b[1])
+        const outward = orientation > 0 ? [[0, 2, 1], [0, 3, 2]] : [[0, 1, 2], [0, 2, 3]]
+        if (Math.max(ya, yb) > eave + 0.000001)
+          face(body, [edge(0, eave, 0), edge(length, eave, 0), edge(length, yb, 0), edge(0, ya, 0)], wall, outward)
+      }
+      if (!layout && !observedRoof) {
         quad(body, [edge(0, top, 0), edge(length, top, 0), edge(length, top + 0.2, 0), edge(0, top + 0.2, 0)], roof)
         quad(body, [edge(0, top + 0.2, 0), edge(length, top + 0.2, 0), edge(length, top + 0.2, 0.12), edge(0, top + 0.2, 0.12)], roof)
         quad(body, [edge(0, top + 0.2, 0.12), edge(length, top + 0.2, 0.12), edge(length, top, 0.12), edge(0, top, 0.12)], roof)

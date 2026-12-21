@@ -1,4 +1,9 @@
 type Point = readonly [number, number]
+import type { ObservedBuildingRoof } from './shizuokaBuildingRoofs'
+
+// 点群で照合した屋根平面を、建物の基準高さに合わせて評価する。
+export const getObservedBuildingRoofHeight = (roof: ObservedBuildingRoof, top: number, x: number, z: number) =>
+  top + roof.offset + (x - roof.center[0]) * roof.slopeX + (z - roof.center[1]) * roof.slopeZ
 
 export interface BuildingRoofLayout {
   kind: 'gable' | 'hip'

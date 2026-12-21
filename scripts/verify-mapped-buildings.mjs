@@ -6,6 +6,7 @@ const bundle = await build({
     contents: `
       export * from './mappedBuildings'
       export * from './buildingRoof'
+      export { SHIZUOKA_BUILDING_ROOFS } from './shizuokaBuildingRoofs'
       export * from './buildingSurface'
       export { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
       export { OSM_BUILDING_FOOTPRINTS } from './osmBuildingData'
@@ -119,10 +120,36 @@ for (const id of [1, 4]) {
   assert.ok(roof.rise > 0 && roof.rise < 2)
   assert.equal(d.getBuildingRoofLayout([...rectangle].reverse(), ['411'], 6, 2, id).kind, roof.kind)
 }
-const { Raycaster, Mesh, MeshBasicMaterial, DoubleSide, Vector3 } = await import('../nihondaira-world/node_modules/three/build/three.module.js')
+const { Raycaster, Mesh, MeshBasicMaterial, DoubleSide, Vector2, Vector3, ShapeUtils } = await import('../nihondaira-world/node_modules/three/build/three.module.js')
 const roofMesh = new Mesh(body, new MeshBasicMaterial({ side: DoubleSide }))
 let roofChecks = 0
+let observedChecks = 0
+let slopedObservedChecks = 0
 for (const site of sites) {
+  const observed = d.SHIZUOKA_BUILDING_ROOFS[site.id]
+  if (observed) {
+    assert.ok([observed.offset, observed.slopeX, observed.slopeZ, ...observed.center].every(Number.isFinite))
+    assert.equal(site.source, 'plateau')
+    if (Math.hypot(observed.slopeX, observed.slopeZ) > 0.08) slopedObservedChecks++
+    let highest = -Infinity
+    for (let i = 0; i < site.outline.length; i++) {
+      const [ax, az] = site.outline[i], [bx, bz] = site.outline[(i + 1) % site.outline.length]
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4))
+      for (let j = 0; j <= steps; j++) highest = Math.max(highest, groundAt(ax + (bx - ax) * j / steps, az + (bz - az) * j / steps))
+    }
+    const top = d.getMappedBuildingBaseHeight(site, highest, points, index) + site.heightMeters
+    const triangles = ShapeUtils.triangulateShape(site.outline.map(([x, z]) => new Vector2(x, z)), [])
+    for (const tri of triangles) {
+      const x = tri.reduce((sum, i) => sum + site.outline[i][0] / 3, 0)
+      const z = tri.reduce((sum, i) => sum + site.outline[i][1] / 3, 0)
+      const hits = new Raycaster(new Vector3(x, top + 5, z), new Vector3(0, -1, 0)).intersectObject(roofMesh)
+      assert.ok(hits.length && Math.abs(hits[0].point.y - d.getObservedBuildingRoofHeight(observed, top, x, z)) < 0.02,
+        `点群から照合した屋根平面が描画されていません ${site.id} / ${hits[0]?.point.y} / ${d.getObservedBuildingRoofHeight(observed, top, x, z)}`)
+      assert.ok(hits[0].face.normal.y > 0, '点群照合屋根の法線が下を向いています')
+    }
+    observedChecks++
+    continue
+  }
   const roof = d.getBuildingRoofLayout(site.outline, site.usages, site.heightMeters, site.floors, site.id)
   if (!roof) continue
   let highest = -Infinity
@@ -141,7 +168,9 @@ for (const site of sites) {
   assert.ok(slopeY < top - roof.rise * 0.25, '屋根の傾斜が描画されていません')
   roofChecks++
 }
-assert.ok(roofChecks >= 2, '住宅の推定屋根が不足しています')
+assert.ok(roofChecks >= 1, '住宅の推定屋根が不足しています')
+assert.equal(observedChecks, Object.keys(d.SHIZUOKA_BUILDING_ROOFS).length, '点群照合済みの屋根が不足しています')
+assert.ok(slopedObservedChecks >= 1 && observedChecks > slopedObservedChecks, '点群照合した平屋根と傾斜屋根を確認してください')
 roofMesh.material.dispose()
 for (const geometry of [body, glass]) {
   for (const name of ['position', 'normal', 'color', 'uv']) {
@@ -196,7 +225,9 @@ for (const site of sites.filter(s => s.source === 'plateau')) {
   assert.ok(base <= highest + 0.15 + 1e-8 && base >= highest - Math.min(1.5, site.heightMeters / site.floors / 2) - 1e-8,
     `斜面への埋め込みが上限を超えています ${site.id}`)
   assert.ok(base + site.heightMeters > highest, `屋上が地中に埋まっています ${site.id}`)
-  const cornerHeight = base + site.heightMeters + (roof ? -roof.rise : 0.2)
+  const observed = d.SHIZUOKA_BUILDING_ROOFS[site.id]
+  const cornerHeight = observed ? d.getObservedBuildingRoofHeight(observed, base + site.heightMeters, x, z)
+    : base + site.heightMeters + (roof ? -roof.rise : 0.2)
   assert.ok(heights.some(y => Math.abs(y - cornerHeight) < 0.01),
     `公開LOD1の高さが屋上に反映されていません ${site.id}`)
 }

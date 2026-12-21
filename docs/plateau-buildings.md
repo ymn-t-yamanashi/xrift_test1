@@ -32,3 +32,17 @@ node scripts/verify-mapped-buildings.mjs
 ```
 
 取得時は約114GBのZIPから対象図郭だけをHTTP Rangeで読み、システムの一時ディレクトリに保存する。通常の実行と検証では外部データを取得しない。ローカルの確認視点は `/bench/?preview-building=1`。
+
+## 県の点群で照合した屋根
+
+静岡県 [VIRTUAL SHIZUOKA 2021](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw) の点群を CC BY 4.0 で利用した。既存の抽出点から建物外形内の地表以外の点を選び、PLATEAU の底面標高と高さを基準に屋根平面を照合した。点群の分類6には建物以外も含まれる。2021年の点群と2023年度の建物外形には時期や位置の差があり、屋根の全面を測量した結果ではない。
+
+2m区画を交互に学習用と照合用に分け、点の分布と高さの差を検査した。照合できた2棟のうち1棟は平屋根、1棟は傾斜平面を使用する。照合点の誤差80%点はそれぞれ0.162m、0.301mで、傾斜平面の95%点は1.605m。屋根設備や複数の屋根面は再現していない。建物基準高さへの換算には既存の地形への配置補正を使用する。その他の建物は従来の表現を維持する。詳細は[照合結果](data/shizuoka-building-roofs.json)を参照。
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 uv run --no-project --with numpy --with scipy --with pyproj --with 'shapely>=2.1' python scripts/derive-shizuoka-building-roofs.py --las-cache /path/to/cache --fetch
+PYTHONDONTWRITEBYTECODE=1 uv run --no-project --with numpy --with scipy --with pyproj --with 'shapely>=2.1' python scripts/derive-shizuoka-building-roofs.py --las-cache /path/to/cache --check
+node scripts/verify-mapped-buildings.mjs
+```
+
+`--fetch` は不足する点群標本を取得する。ワールド実行時の外部接続はない。

@@ -1,0 +1,16 @@
+{
+  "1000738633844": {
+    "kind": "flat",
+    "points": 263,
+    "error80Meters": 0.162,
+    "error95Meters": 0.22,
+    "flatError80Meters": 0.162
+  },
+  "1002103156389": {
+    "kind": "plane",
+    "points": 2677,
+    "error80Meters": 0.301,
+    "error95Meters": 1.605,
+    "flatError80Meters": 0.81
+  }
+}
