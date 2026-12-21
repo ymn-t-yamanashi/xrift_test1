@@ -397,6 +397,7 @@ node "${repo_root}/scripts/verify-observed-road-widths.mjs"
 node "${repo_root}/scripts/derive-observed-road-centers.mjs" --check
 node "${repo_root}/scripts/verify-aerial-road-markings.mjs"
 node "${repo_root}/scripts/verify-aerial-curve-markings.mjs"
+node "${repo_root}/scripts/verify-forest-leaf-litter.mjs"
 node "${repo_root}/scripts/verify-aerial-road-median.mjs"
 node "${repo_root}/scripts/verify-aerial-canopy.mjs"
 node "${repo_root}/scripts/verify-canopy-crown-widths.mjs"

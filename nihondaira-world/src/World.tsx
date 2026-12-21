@@ -10,7 +10,7 @@ import { Skybox } from './components/Skybox'
 import { FujiLandscape } from './components/FujiLandscape'
 import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
-import { createRouteSegmentIndex } from './routeSpatialIndex'
+import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
@@ -62,6 +62,7 @@ import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spa
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
+import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPatchMatrix } from './forestLeafLitter'
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
@@ -2951,6 +2952,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       && !isInsideDigitalTowerSite(x, z, radius) && isClearOfMuseumSign(x, z, radius))
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)
     const forestGrass = createForestGrassPatches(treePositions, getUnderstoryGround)
+    // 徒歩・フライ視点から見える道路周辺の広葉樹を優先する。
+    const leafTrees = [
+      ...trees.filter(t => t.species === 'broadleaf').map(t => ({ x: t.position[0], z: t.position[2] })),
+      ...nearTrees.filter(t => t.species === 'broadleaf'),
+    ].filter(t => getNearestRouteProjection(t.x, t.z, points, routeSegmentIndex).nearestDistance < 45)
+    const forestLeaves = createForestLeafPatches(leafTrees, getUnderstoryGround)
     const treeCells = new Map<string, { x: number; z: number }[]>()
     for (const tree of treePositions) {
       const key = `${Math.floor(tree.x / 8)}:${Math.floor(tree.z / 8)}`
@@ -2970,7 +2977,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const contactTrees = [...trees, ...nearTrees.map((tree) => ({
       position: [tree.x, tree.y, tree.z] as [number, number, number], scale: tree.scale[0],
     }))]
-    return { trees, nearTrees, distantTrees, contactTrees, shrubs, roadsideGrass, understory, forestGrass, cultivated }
+    return { trees, nearTrees, distantTrees, contactTrees, shrubs, roadsideGrass, understory, forestGrass, forestLeaves, cultivated }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
@@ -3015,6 +3022,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const distantFernGeometry = useMemo(() => createFernGeometry(true), [])
   const forestGrassGeometry = useMemo(() => createForestGrassGeometry(), [])
   const distantForestGrassGeometry = useMemo(() => createForestGrassGeometry(true), [])
+  const forestLeafGeometry = useMemo(() => createForestLeafPatchGeometry(), [])
+  const distantForestLeafGeometry = useMemo(() => createForestLeafPatchGeometry(true), [])
   const barkMaterial = useMemo(() => new MeshStandardMaterial({
     map: barkTexture, bumpMap: barkTexture, bumpScale: 0.018, roughness: 1,
   }), [barkTexture])
@@ -3128,6 +3137,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(scale, scale, scale)),
     color: new Color().setRGB(shade, shade, shade),
   })), [forestPlacements])
+  const forestLeafInstances = useMemo(() => forestPlacements.forestLeaves.map(patch => ({
+    matrix: getForestLeafPatchMatrix(patch), color: new Color().setRGB(patch.shade, patch.shade, patch.shade),
+  })), [forestPlacements])
 
   useEffect(() => () => {
     distantBroadleaf.dispose()
@@ -3165,6 +3177,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     orchardSprigs.dispose()
     forestGrassGeometry.dispose()
     distantForestGrassGeometry.dispose()
+    forestLeafGeometry.dispose()
+    distantForestLeafGeometry.dispose()
     barkMaterial.dispose()
     broadleafMaterial.dispose()
     detailedBroadleafMaterial.dispose()
@@ -3172,7 +3186,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, broadleafGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -3212,6 +3226,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         material={groundCoverMaterial} cellSize={16} nearDistance={12} endDistance={45} />
       <UnderstoryInstances instances={understoryInstances} near={fernGeometry} far={distantFernGeometry} material={groundCoverMaterial} />
       <UnderstoryInstances instances={forestGrassInstances} near={forestGrassGeometry} far={distantForestGrassGeometry} material={groundCoverMaterial} />
+      <UnderstoryInstances instances={forestLeafInstances} near={forestLeafGeometry} far={distantForestLeafGeometry}
+        material={groundCoverMaterial} cellSize={16} nearDistance={9} endDistance={26} />
     </>
   )
 }
