@@ -122,6 +122,9 @@ export const OBSERVED_GUARDRAIL_GAP = {
 } as const
 
 // 2026年5月のStreet Viewから近似したガードレール欠落区間。駅程・左右・区間端は連続測量ではない。
+// 2021年の静岡県オルソ画像で見える山頂付近の駐車場入口。端点は目視推定。
+export const ROADSIDE_PARKING_ENTRANCE = { from: 6589, to: 6595.5, side: 1 } as const
+
 export const OBSERVED_GUARDRAIL_GAPS = [
   {
     fromDistanceMeters: OBSERVED_GUARDRAIL_GAP.fromDistanceMeters,
@@ -232,6 +235,12 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     fromDistanceMeters: PLATEAU_INTERSECTION_GAP.from,
     toDistanceMeters: PLATEAU_INTERSECTION_GAP.to,
     sides: [-1, 1],
+    virtualCollider: false,
+  },
+  {
+    fromDistanceMeters: ROADSIDE_PARKING_ENTRANCE.from,
+    toDistanceMeters: ROADSIDE_PARKING_ENTRANCE.to,
+    sides: [ROADSIDE_PARKING_ENTRANCE.side],
     virtualCollider: false,
   },
 ] as const

@@ -35,7 +35,17 @@ python3 scripts/audit-shizuoka-road-ledger.py --centerlines /path/to/dourochushi
 
 ## 山頂付近の沿道駐車場
 
-[OpenStreetMapのway 428695747](https://www.openstreetmap.org/way/428695747)は駐車場として登録されている。ODbL 1.0の外形を座標変換し、既存地形に沿って舗装を描画した。路面材質は推定で、区画線・進入口・現況は未確認。待避場としては扱わず、既存ガードレールを維持する。現地の高低差も実測値ではない。
+[OpenStreetMapのway 428695747](https://www.openstreetmap.org/way/428695747)は駐車場として登録されている。ODbL 1.0の外形を座標変換し、既存地形に沿って舗装を描画した。待避所としては扱わない。路面材質と高低差は推定。
+
+静岡県の2021年オルソ画像で判読できた11区画の白線と、モデル距離6,589〜6,595.5mの入口を近似した。入口は本線へ舗装を接続し、その範囲の柵と路端線を開く。線は描画舗装面に沿わせた。線や入口の位置・寸法は画像と暫定中心線からの推定で、2021年以降の現況と利用可否は未確認。画像自体は同梱しない。
+
+```sh
+# Pillow、mapbox-vector-tile、pyproj、shapelyを使用
+python3 scripts/audit-shizuoka-parking-markings.py --cache /path/to/ortho-cache --fetch
+node scripts/verify-roadside-parking.mjs
+```
+
+画像照合は区画線12本の局所明度差の中央値63.7、後端線11点は76.0だった。入口の柵開口と本線への高さの接続をローカル検査する。取得は `--fetch` 指定時のみ行う。
 
 ```sh
 python3 scripts/extract-roadside-parking.py

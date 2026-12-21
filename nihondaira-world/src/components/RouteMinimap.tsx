@@ -387,7 +387,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             （加工）
           </span>
           <span>
-            路面矢羽・中央線・道路幅・樹冠の参考 · <a href="https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw" target="_blank" rel="noopener noreferrer"
+            路面矢羽・中央線・道路幅・駐車区画・樹冠の参考 · <a href="https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県オルソ画像</a>
             {' · '}<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY 4.0</a>（加工）

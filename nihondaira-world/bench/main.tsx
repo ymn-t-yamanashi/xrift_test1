@@ -35,7 +35,7 @@ const roadsidePreview = new URLSearchParams(location.search).get('preview-roadsi
 const hillsidePreview = new URLSearchParams(location.search).get('preview-hillside')
 const guardrailPreview = new URLSearchParams(location.search).get('preview-guardrail')
 const courseEndPreview = new URLSearchParams(location.search).get('preview-course-end') === '1'
-const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking') === '1'
+const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking')
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
@@ -118,6 +118,11 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = 2343.948, z = 589.915
       target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 4, z)
+    } else if (parkingPreview === 'access') {
+      const frame = getRoadRenderPointAtDistance(6582), entrance = getRoadRenderPointAtDistance(6592)
+      position.set(frame.x, frame.y + 2.2, frame.z)
+      const x = entrance.x - Math.cos(entrance.heading) * 9, z = entrance.z + Math.sin(entrance.heading) * 9
+      target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 0.4, z)
     } else if (parkingPreview) {
       const frame = getRoadRenderPointAtDistance(6560)
       position.set(frame.x, frame.y + 2.2, frame.z)

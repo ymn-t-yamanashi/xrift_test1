@@ -47,7 +47,9 @@ import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
-import { createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
+import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
+import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
+import { createRoadsideParkingMarkings } from './roadsideParkingMarkings'
 import { isNearMappedRoadArea } from './mappedRoadArea'
 import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionSurfaceHeight, getIntersectionTriangleSpan, getJunctionSurfaceHeight, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
 import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
@@ -281,6 +283,8 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
       const current = sideStart + index * 2
       const next = current + 2
       const station = (points[samples[index]].distanceMeters + points[samples[index + 1]].distanceMeters) / 2
+      if (side === ROADSIDE_PARKING_ENTRANCE.side && station >= ROADSIDE_PARKING_ENTRANCE.from
+        && station <= ROADSIDE_PARKING_ENTRANCE.to) continue
       if (side === -1 && station >= PLATEAU_INTERSECTION_GAP.from && station <= PLATEAU_INTERSECTION_GAP.to) {
         const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
         const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
@@ -2257,13 +2261,23 @@ const SummitParking = ({ parking }: { parking: ReturnType<typeof createSummitPar
 
 const RoadsideParking = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createRoadsideParkingGeometry(points, createRouteSegmentIndex(points)), [points])
+  const access = useMemo(() => createRoadsideParkingAccessGeometry(points, createRouteSegmentIndex(points)), [points])
+  const markings = useMemo(() => createRoadsideParkingMarkings(geometry), [geometry])
+  const paint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
+  const paintMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.88 }), [paint])
   const texture = useMemo(createRoadTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: texture, roughness: 0.98 }), [texture])
-  useEffect(() => () => { geometry.dispose(); texture.dispose(); material.dispose() }, [geometry, texture, material])
+  useEffect(() => () => {
+    geometry.dispose(); access.dispose(); markings.dispose(); texture.dispose(); material.dispose(); paint.dispose(); paintMaterial.dispose()
+  }, [geometry, access, markings, texture, material, paint, paintMaterial])
   return (
+    <>
     <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
       <mesh geometry={geometry} material={material} receiveShadow />
+      <mesh geometry={access} material={material} receiveShadow />
     </RigidBody>
+    <mesh geometry={markings} material={paintMaterial} receiveShadow dispose={null} />
+    </>
   )
 }
 
