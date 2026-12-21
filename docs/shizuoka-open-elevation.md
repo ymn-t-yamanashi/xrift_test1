@@ -274,3 +274,21 @@ node scripts/verify-shizuoka-cross-sections.mjs
 python3 scripts/refine-shizuoka-roadside-grid.py --cache /path/to/grid --base nihondaira-world/src/shizuokaRoadsideGrid.ts --output /path/to/grid.ts --samples-output /path/to/check.csv
 node scripts/verify-shizuoka-roadside-lp.mjs
 ```
+
+## 南・東・西側の公開地形
+
+北側の20m格子を南へ延長し、全51,512点を収録した。既存の北側19,552点は変わらない。道路周辺の5m格子の外側から東西と南を接続し、北側遠景との境界も同じ高さを使用する。公開標高への移行には境界から最大160mの補正を加える。道路縦断と既存の道路周辺地形は維持する。
+
+南端付近の1,452点は公開タイルの欠損値。欠損をまたぐ面は生成せず、海面表示の範囲を広げた。海岸線の正確な形状や水深は未確認。地形の外縁は描画端を下げる処理を含む。
+
+海面は遠方ほど空の地平線色へ移行させる。海面高と色は景観用の推定で、潮位や波の観測値は使用していない。南側の俯瞰をローカル画面で確認した。
+
+国土数値情報の森林区分を使い、描画三角形上に遠景の林冠を追加した。2,744本の配置は区分と面積に基づく推定で、樹種や個体位置の測量値ではない。
+
+```sh
+uv run --no-project --with pillow python scripts/extract-shizuoka-horizon.py --output nihondaira-world/src/shizuokaHorizonData.ts
+node scripts/verify-shizuoka-horizon.mjs
+node scripts/verify-shizuoka-surroundings.mjs
+```
+
+ローカル画面は `/bench/?preview-surroundings=south`、`east`、`west` で確認できる。

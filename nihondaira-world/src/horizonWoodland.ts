@@ -9,6 +9,41 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
 import { isNearNonForestVegetation } from './vegetationMap'
 
+// 周辺地形の描画三角形上に森林区分の林冠を配置する。
+export const createSurroundingWoodland = (surface: BufferGeometry, points: readonly RoadPoint[]) => {
+  const position = surface.getAttribute('position'), triangles = surface.getIndex()
+  if (!triangles) return []
+  const route = createRouteSegmentIndex(points)
+  const instances: SpatialInstance[] = [], transform = new Object3D()
+  for (let i = 0; i < triangles.count; i += 3) {
+    const a = triangles.getX(i), b = triangles.getX(i + 1), c = triangles.getX(i + 2)
+    const ax = position.getX(a), az = position.getZ(a), bx = position.getX(b), bz = position.getZ(b)
+    const cx = position.getX(c), cz = position.getZ(c)
+    const area = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2
+    // 各面の面積に比例させ、細分数で密度が変わらないようにする。
+    if (random(i, 0, 31) > Math.min(1, area / HORIZON_WOODLAND_SPACING ** 2)) continue
+    const u = Math.sqrt(random(i, 0, 32)), v = random(i, 0, 33)
+    const x = (1 - u) * ax + u * (1 - v) * bx + u * v * cx
+    const z = (1 - u) * az + u * (1 - v) * bz + u * v * cz
+    const y = (1 - u) * position.getY(a) + u * (1 - v) * position.getY(b) + u * v * position.getY(c)
+    const coverage = getForestLandUseCoverage(x, z)
+    if (y < -70 || coverage < 0.72 || isNearNonForestVegetation(x, z, 5)) continue
+    const edge = Math.min(x - grid.minX, grid.minX + (grid.width - 1) * grid.step - x,
+      grid.minZ + (grid.height - 1) * grid.step - z)
+    const distance = getNearestRouteProjection(x, z, points, route).nearestDistance
+    const weight = smooth(edge / 140) * smooth((distance - 300) / 70) * smooth((coverage - 0.65) / 0.3)
+    if (random(i, 0, 34) > weight) continue
+    const size = 0.8 + random(i, 0, 35) * 0.45
+    transform.position.set(x, y - 0.35, z)
+    transform.rotation.set(0, random(i, 0, 36) * Math.PI * 2, 0)
+    transform.scale.set(size, size * (0.83 + random(i, 0, 37) * 0.3), size)
+    transform.updateMatrix()
+    const shade = 0.82 + random(i, 0, 38) * 0.24
+    instances.push({ matrix: transform.matrix.clone(), color: new Color().setRGB(shade, shade, shade) })
+  }
+  return instances
+}
+
 // 100m森林区分に沿う遠景の林冠。樹木の位置と形は推定値。
 export const HORIZON_WOODLAND_SPACING = 16
 export const HORIZON_WOODLAND_DRAW_DISTANCE = 1800

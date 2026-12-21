@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""静岡県の公開標高から北側遠景を抽出する。Pillow が必要。"""
+"""静岡県の公開標高から周辺地形を抽出する。Pillow が必要。"""
 
 import argparse
 import io
@@ -8,6 +8,7 @@ import runpy
 import tempfile
 import time
 import urllib.request
+import urllib.error
 from functools import lru_cache
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 survey = runpy.run_path(str(ROOT / "scripts/survey-shizuoka-elevations.py"))
-MIN_X, MIN_Z, STEP, WIDTH, HEIGHT = -620, -2230, 20, 188, 104
+MIN_X, MIN_Z, STEP, WIDTH, HEIGHT = -620, -2230, 20, 188, 274
 MISSING = -32768
 
 
@@ -26,17 +27,26 @@ def main():
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     downloaded = 0
+    missing = set()
 
     @lru_cache(maxsize=96)
     def tile(x, y):
         nonlocal downloaded
+        if (x, y) in missing:
+            return None
         path = args.cache / f"17-{x}-{y}.webp"
         if not path.exists():
             request = urllib.request.Request(
                 survey["TILE_URL"].format(z=17, x=x, y=y), headers={"User-Agent": "xrift-route-survey/1.0"}
             )
-            with urllib.request.urlopen(request, timeout=40) as response:
-                data = response.read()
+            try:
+                with urllib.request.urlopen(request, timeout=40) as response:
+                    data = response.read()
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                missing.add((x, y))
+                return None
             if data[12:16] != b"VP8L":
                 raise ValueError("可逆 WebP 以外のタイルは使用できません")
             path.write_bytes(data)
@@ -48,7 +58,10 @@ def main():
             return image.convert("RGBA")
 
     def cell(x, y):
-        return survey["decode_height"](tile(x // 512, y // 512).getpixel((x % 512, y % 512)))
+        image = tile(x // 512, y // 512)
+        if image is None:
+            raise ValueError("標高タイルがありません")
+        return survey["decode_height"](image.getpixel((x % 512, y % 512)))
 
     lat, lon = survey["ORIGIN_LAT"], survey["ORIGIN_LON"]
     lon_scale = 111320 * math.cos(math.radians(lat))
@@ -71,11 +84,11 @@ def main():
         rows.append(", ".join(map(str, values)))
     args.output.write_text(
         "// 静岡県 VIRTUAL SHIZUOKA、産総研シームレス標高タイルを加工。CC BY 4.0。\n"
-        "// 北側遠景20m格子、単位0.1m、欠損値-32768。出典は docs/shizuoka-open-elevation.md。\n"
+        "// 周辺地形20m格子、単位0.1m、欠損値-32768。出典は docs/shizuoka-open-elevation.md。\n"
         f"export const HORIZON_GRID = {{ minX: {MIN_X}, minZ: {MIN_Z}, step: {STEP}, width: {WIDTH}, height: {HEIGHT} }} as const\n"
         "export const HORIZON_HEIGHTS = new Int16Array([\n" + ",\n".join(rows) + "\n])\n"
     )
-    print(f"北側遠景 {WIDTH}×{HEIGHT}格子 / 新規タイル {downloaded}")
+    print(f"周辺地形 {WIDTH}×{HEIGHT}格子 / 新規タイル {downloaded}")
 
 
 if __name__ == "__main__":

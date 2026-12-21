@@ -14,7 +14,8 @@ const bundle = await build({
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 assert.equal(d.HORIZON_HEIGHTS.length, d.HORIZON_GRID.width * d.HORIZON_GRID.height)
-assert.ok(d.HORIZON_HEIGHTS.every((v) => v !== -32768))
+// 北側の既存範囲には欠損がない。南側の海域などは欠損値を保持する。
+assert.ok(d.HORIZON_HEIGHTS.slice(0, d.HORIZON_GRID.width * 104).every((v) => v !== -32768))
 // 産総研の元タイルを別途読み取った照合点。
 for (const [x, z, height] of [[-220, -1830, 18.3], [500, -1230, 52.9], [1500, -830, 85.4], [2500, -430, 175.7]]) {
   assert.ok(Math.abs(d.getHorizonGroundHeight(x, z) - height) < 1e-6)

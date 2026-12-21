@@ -35,7 +35,7 @@ export const getHorizonSeamBounds = (points: readonly RoadPoint[]) => {
   }), { minX: Infinity, maxX: -Infinity, z: Infinity })
 }
 
-const getHorizonVertexHeight = (x: number, z: number, bounds: ReturnType<typeof getHorizonSeamBounds>,
+export const getHorizonVertexHeight = (x: number, z: number, bounds: ReturnType<typeof getHorizonSeamBounds>,
   points: readonly RoadPoint[], routeIndex: RouteSegmentIndexNode) => {
   const ground = getHorizonGroundHeight(Math.min(x, grid.minX + (grid.width - 1) * grid.step - 0.001),
     Math.min(z, grid.minZ + (grid.height - 1) * grid.step - 0.001))

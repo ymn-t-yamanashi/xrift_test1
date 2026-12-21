@@ -71,7 +71,9 @@ import { createRoadsideThicket, createThicketGeometry, createThicketInstances, c
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPatchMatrix } from './forestLeafLitter'
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
-import { createHorizonWoodland, createHorizonWoodlandGeometry, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
+import { createShizuokaSurroundings } from './shizuokaSurroundings'
+import { createSeaMaterial } from './seaAtmosphere'
+import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
@@ -2593,7 +2595,7 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
     castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
 }
 
-const Terrain = () => {
+const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
   const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true), [])
@@ -2621,22 +2623,29 @@ const Terrain = () => {
   }, [scene, visibility])
   const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
+  const surroundings = useMemo(() => createShizuokaSurroundings(ROAD_RENDER_POINTS), [])
+  const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
+  const surroundingTrees = useMemo(() => createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings])
+  const surroundingTreeGeometry = useMemo(createHorizonWoodlandGeometry, [])
   const terrainTexture = useMemo(createTerrainTexture, [])
   const terrainNormal = useMemo(createTerrainNormalTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
   const terrainMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, normalMap: terrainNormal, vertexColors: true, roughness: 1 }), [terrainTexture, terrainNormal])
   const horizonMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 }), [terrainTexture])
   const drainageMaterial = useMemo(() => new MeshStandardMaterial({ map: drainageTexture, roughness: 0.96 }), [drainageTexture])
-  const colliders = useMemo(() => [geometries.terrain, geometries.drainage, horizon].flatMap((geometry) => {
+  const colliders = useMemo(() => [geometries.terrain, geometries.drainage, horizon, surroundings].flatMap((geometry) => {
     const position = geometry.getAttribute('position')
     const index = geometry.getIndex()
     return position && index && index.count > 0 ? [[position.array, index.array] as [ArrayLike<number>, ArrayLike<number>]] : []
-  }), [geometries, horizon])
+  }), [geometries, horizon, surroundings])
   useEffect(() => () => {
     terrainCells.forEach(({ geometry }) => geometry.dispose())
     distantCells.forEach(({ geometry }) => geometry.dispose())
     horizonCells.forEach(({ geometry }) => geometry.dispose())
+    surroundingCells.forEach(({ geometry }) => geometry.dispose())
     horizon.dispose()
+    surroundings.dispose()
+    surroundingTreeGeometry.dispose()
     geometries.terrain.dispose()
     geometries.distant?.dispose()
     geometries.drainage.dispose()
@@ -2646,7 +2655,7 @@ const Terrain = () => {
     terrainTexture.dispose()
     terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, distantCells, horizonCells, horizon, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, surroundingCells, horizon, surroundings, surroundingTreeGeometry, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
@@ -2654,8 +2663,11 @@ const Terrain = () => {
       <group ref={renderCells}>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
         {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
+        {surroundingCells.map(({ key, geometry }) => <mesh key={`surroundings-${key}`} name="surroundings" geometry={geometry} material={horizonMaterial} dispose={null} />)}
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
+      <SpatialInstances instances={surroundingTrees} geometry={surroundingTreeGeometry} material={woodlandMaterial}
+        castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
     </RigidBody>
   )
 }
@@ -2701,11 +2713,12 @@ const RoadLeafLitter = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 const DistantLandscape = () => {
+  const sea = useMemo(() => createSeaMaterial(COLORS.sea), [])
+  useEffect(() => () => { sea.dispose() }, [sea])
   return (
     <group>
-      <mesh position={[1200, -73.87, 3300]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[4000, 1600]} />
-        <meshStandardMaterial color={COLORS.sea} roughness={1} metalness={0.05} />
+      <mesh position={[1200, -73.87, 11150]} rotation={[-Math.PI / 2, 0, 0]} material={sea}>
+        <planeGeometry args={[20000, 17700]} />
       </mesh>
     </group>
   )
@@ -3335,7 +3348,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
         <SunLight worldRootRef={worldRootRef} />
 
-        <Terrain />
+        <Terrain woodlandMaterial={woodlandMaterial} />
         <HorizonWoodland material={woodlandMaterial} />
         <DistantLandscape />
         <FujiLandscape worldRootRef={worldRootRef} />
