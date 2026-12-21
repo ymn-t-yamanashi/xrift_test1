@@ -20,10 +20,10 @@ import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { createDistancePostAtlas, createDistancePostLabelGeometry, createDistancePostPlacements } from './distancePosts'
-import { createTunnelLiningPixels, getTunnelLightStations, TUNNEL_LINING_LENGTH_METERS, TUNNEL_LINING_PERIMETER_METERS } from './tunnelSurface'
+import { createTunnelLiningPixels, getTunnelLightStations } from './tunnelSurface'
 import { createTunnelCoverData, createTunnelWalkwayData } from './tunnelCover'
+import { createTunnelLiningGeometry } from './tunnelLining'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
-import { TUNNEL_ARCH_RISE, TUNNEL_ARCH_SPRING_HEIGHT, TUNNEL_INNER_HALF_WIDTH } from './tunnelTerrain'
 import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBoundary } from './summitRoadSurface'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
@@ -2222,54 +2222,6 @@ const KilometerPosts = ({ points, anchors }: { points: readonly RoadPoint[]; anc
   )
 }
 
-const createTunnelLiningGeometry = (points: readonly RoadPoint[]) => {
-  const start = TUNNEL.fromMeters
-  const end = TUNNEL.toMeters
-  const stationCount = Math.ceil((end - start) / 2)
-  const archSegments = 12
-  const profile: Array<[number, number]> = [[-TUNNEL_INNER_HALF_WIDTH, 0]]
-  for (let index = 0; index <= archSegments; index += 1) {
-    const angle = -Math.PI / 2 + Math.PI * index / archSegments
-    profile.push([TUNNEL_INNER_HALF_WIDTH * Math.sin(angle), TUNNEL_ARCH_SPRING_HEIGHT + TUNNEL_ARCH_RISE * Math.cos(angle)])
-  }
-  profile.push([TUNNEL_INNER_HALF_WIDTH, 0])
-  const perimeter = [0]
-  for (let i = 1; i < profile.length; i += 1) {
-    perimeter.push(perimeter[i - 1] + Math.hypot(profile[i][0] - profile[i - 1][0], profile[i][1] - profile[i - 1][1]))
-  }
-
-  const vertices: number[] = []
-  const uvs: number[] = []
-  const indices: number[] = []
-  for (let stationIndex = 0; stationIndex <= stationCount; stationIndex += 1) {
-    const distance = start + (end - start) * stationIndex / stationCount
-    const frame = getRouteFrame(points, distance)
-    profile.forEach(([lateral, height], profileIndex) => {
-      vertices.push(
-        frame.point.x + frame.normal.x * lateral,
-        frame.point.y + height,
-        frame.point.z + frame.normal.z * lateral,
-      )
-      uvs.push((distance - start) / TUNNEL_LINING_LENGTH_METERS, perimeter[profileIndex] / TUNNEL_LINING_PERIMETER_METERS)
-    })
-  }
-
-  for (let stationIndex = 0; stationIndex < stationCount; stationIndex += 1) {
-    for (let profileIndex = 0; profileIndex < profile.length - 1; profileIndex += 1) {
-      const current = stationIndex * profile.length + profileIndex
-      const nextStation = current + profile.length
-      indices.push(current, nextStation, current + 1, current + 1, nextStation, nextStation + 1)
-    }
-  }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
 const TUNNEL_WALL_COLLIDER_SPACING_METERS = 2
 const TUNNEL_WALL_COLLIDER_HALF_THICKNESS_METERS = 0.08
 const TUNNEL_WALL_COLLIDER_HALF_HEIGHT_METERS = 2.05
@@ -2312,7 +2264,7 @@ const createTunnelWallColliders = (points: readonly RoadPoint[]) => {
 }
 
 const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
-  const geometry = useMemo(() => createTunnelLiningGeometry(points), [points])
+  const geometry = useMemo(() => createTunnelLiningGeometry(distance => getRouteFrame(points, distance), TUNNEL.fromMeters, TUNNEL.toMeters), [points])
   const wallColliders = useMemo(() => createTunnelWallColliders(points), [points])
   const cover = useMemo(() => {
     const index = createRouteSegmentIndex(points)

@@ -10,10 +10,13 @@
 
 内空幅9.6m、アーチ頂部5.25m、コンクリート坑門と路肩、打継ぎの質感は景観用の推定。8基の灯具を交互に配置し、近距離では最大3灯を点光源として使用する。灯具の色・配置・照度は設置計画を参考にした推定で、現地の照度や完成状態は未確認。内空の側壁と土被り・坑門・路肩に衝突形状を付ける。
 
+覆工の打継ぎは8m間隔、幅0.12m・深さ0.018mの浅い溝としてアーチから側壁まで連続させた。アーチの分割を12から24へ増やした。打継ぎの寸法と間隔は推定で、側壁の衝突境界は中心から4.8mの位置を維持する。
+
 ## ローカル検証
 
 ```sh
 node scripts/verify-tunnel-cover.mjs
+node scripts/verify-tunnel-lining.mjs
 node scripts/verify-road-shoulder-join.mjs
 node scripts/measure-local-render.mjs --tunnel --diagnose
 ```
