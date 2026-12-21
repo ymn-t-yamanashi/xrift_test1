@@ -25,15 +25,22 @@ export const getPhysicalGuardrailClearance = (station: number, side: number) => 
 }
 
 const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof createRouteSegmentIndex>>()
-const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, number>>()
+const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, Float64Array>>()
 
 // 路肩断面と同じ高さを使い、片勾配や擁壁脇でも梁の地上高を保つ。
 const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: number, side: number, clearance: number) => {
-  let heights = railGroundHeights.get(points)
-  if (!heights) { heights = new Map(); railGroundHeights.set(points, heights) }
-  const key = `${pointIndex}:${side}:${clearance}`
-  const cached = heights.get(key)
-  if (cached !== undefined) return cached
+  // 全断面の高さを調べるため、通常位置と仮想位置を固定長配列で共有する。
+  const physical = clearance === getPhysicalGuardrailClearance(points[pointIndex].distanceMeters, side)
+  const virtual = clearance === VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+  let heights: Float64Array | undefined
+  if (physical || virtual) {
+    let cache = railGroundHeights.get(points)
+    if (!cache) { cache = new Map(); railGroundHeights.set(points, cache) }
+    const key = `${side}:${physical ? 'physical' : 'virtual'}`
+    heights = cache.get(key)
+    if (!heights) { heights = new Float64Array(points.length).fill(NaN); cache.set(key, heights) }
+    if (Number.isFinite(heights[pointIndex])) return heights[pointIndex]
+  }
   let index = railGroundRoutes.get(points)
   if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
   const point = points[pointIndex], normal = getRoadCorridorNormal(points, pointIndex)
@@ -42,11 +49,11 @@ const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: numb
   const z = point.z + normal.z * (half + clearance) * side
   // 描画と同じ路肩三角形を優先する。
   const surface = getTerrainShoulderSurfaceHeight(x, z, points, index)
-  if (surface !== null) { heights.set(key, surface); return surface }
+  if (surface !== null) { if (heights) heights[pointIndex] = surface; return surface }
   const outer = (half + WORLD_CONFIG.terrainRoadCutMargin) * side
   const outerHeight = getTerrainHeight(point.x + normal.x * outer, point.z + normal.z * outer, points, index).height + 0.01
   const height = getShoulderSurfaceHeight(point, side, half + clearance, outerHeight)
-  heights.set(key, height)
+  if (heights) heights[pointIndex] = height
   return height
 }
 
@@ -97,11 +104,16 @@ export const getGuardrailSampleIndices = (
       return { x: p.x + n.x * offset, z: p.z + n.z * offset }
     }
     const start = edge(a), end = edge(b), dx = end.x - start.x, dz = end.z - start.z
-    let worst = 0.025, split = -1
+    const startY = getGuardrailCenter(points, a, side, clearance).y
+    const endY = getGuardrailCenter(points, b, side, clearance).y
+    let worst = 1, split = -1
     for (let i = a + 1; i < b; i++) {
       const p = edge(i), t = Math.max(0, Math.min(1,
         ((p.x - start.x) * dx + (p.z - start.z) * dz) / (dx * dx + dz * dz || 1)))
-      const error = Math.hypot(p.x - start.x - dx * t, p.z - start.z - dz * t)
+      const horizontal = Math.hypot(p.x - start.x - dx * t, p.z - start.z - dz * t)
+      const vertical = Math.abs(getGuardrailCenter(points, i, side, clearance).y - (startY + (endY - startY) * t))
+      // 曲線の平面誤差と地表に沿う梁の高さ誤差を別々に制限する。
+      const error = Math.max(horizontal / 0.025, vertical / 0.005)
       if (error > worst) { worst = error; split = i }
     }
     if (split < 0) selected.push(b)
