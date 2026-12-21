@@ -6,7 +6,7 @@ const variation = (seed: number) => {
 }
 
 // 枝に固定した湾曲面を交差させ、針葉の向きと枝先の垂れを表す。
-export const createDetailedConiferCanopyGeometry = () => {
+export const createDetailedConiferCanopyGeometry = (reduced = false) => {
   const positions: number[] = [], uvs: number[] = [], colors: number[] = []
   const vertex = (p: Vector3, u: number, v: number, color: number[]) => {
     positions.push(p.x, p.y, p.z)
@@ -32,7 +32,7 @@ export const createDetailedConiferCanopyGeometry = () => {
     const side = new Vector3(0, 1, 0).cross(axis).normalize().applyAxisAngle(axis, roll)
     const normal = axis.clone().cross(side).normalize()
     const rows: Vector3[][] = []
-    for (const t of [0, 0.5, 1]) {
+    for (const t of reduced ? [0, 1] : [0, 0.5, 1]) {
       const center = start.clone().lerp(end, t).addScaledVector(normal, Math.sin(t * Math.PI) * width * 0.20)
       rows.push([
         center.clone().addScaledVector(side, -width).addScaledVector(normal, -width * 0.18),
@@ -41,8 +41,9 @@ export const createDetailedConiferCanopyGeometry = () => {
       ])
     }
     const color = [shade, shade, shade]
-    for (let r = 0; r < 2; r += 1) for (let c = 0; c < 2; c += 1) {
-      const put = (row: number, col: number) => vertex(rows[row][col], 0.12 + col * 0.38, 0.03 + row * 0.47, color)
+    for (let r = 0; r < rows.length - 1; r += 1) for (let c = 0; c < 2; c += 1) {
+      const put = (row: number, col: number) => vertex(rows[row][col], 0.12 + col * 0.38,
+        0.03 + row / (rows.length - 1) * 0.94, color)
       put(r, c); put(r + 1, c); put(r, c + 1)
       put(r + 1, c); put(r + 1, c + 1); put(r, c + 1)
     }
@@ -60,7 +61,7 @@ export const createDetailedConiferCanopyGeometry = () => {
       const start = new Vector3(0, (height + nextHeight) * 0.5 + reach * 0.22, 0)
       const tip = new Vector3(Math.cos(angle) * reach, start.y - reach * 0.46, Math.sin(angle) * reach)
       spray(start, tip, reach * 0.34, 0.35, 0.82)
-      spray(start, tip, reach * 0.28, 1.45, 0.78)
+      if (!reduced) spray(start, tip, reach * 0.28, 1.45, 0.78)
     }
   }
   tiers.forEach(([height, radius], tier) => {
@@ -85,7 +86,7 @@ export const createDetailedConiferCanopyGeometry = () => {
       const shade = 0.76 + variation(seed + 12) * 0.22
       spray(start, end, reach * 0.30, 0, shade)
       spray(start.clone().lerp(end, 0.18), end, reach * 0.23, 1.15, shade * 0.92)
-      for (const side of [-1, 1]) {
+      for (const side of reduced ? [(branch + tier) % 2 ? -1 : 1] : [-1, 1]) {
         const base = start.clone().lerp(end, 0.28)
         const direction = angle + side * 0.48
         const tip = new Vector3(

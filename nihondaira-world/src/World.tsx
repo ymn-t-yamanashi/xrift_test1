@@ -3064,6 +3064,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const distantTrunkGeometry = useMemo(() => createTreeWoodGeometry(false, true), [])
   const distantBroadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true, true), [])
   const canopyGeometry = useMemo(createDetailedConiferCanopyGeometry, [])
+  const mediumConiferGeometry = useMemo(() => createDetailedConiferCanopyGeometry(true), [])
+  useEffect(() => () => mediumConiferGeometry.dispose(), [mediumConiferGeometry])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const detailedBroadleafGeometry = useMemo(createDetailedBroadleafCanopyGeometry, [])
   const woodlandCanopyGeometry = useMemo(() => createConiferCanopyGeometry(true), [])
@@ -3310,7 +3312,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <CanopyInstances instances={treeInstances.broadleafTrunks} nearGeometry={broadleafWoodGeometry}
         detailedGeometry={detailedBroadleafWoodGeometry}
         farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} individualDistance />
-      <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial} farMaterial={needleMaterial} individualDistance />
+      <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={mediumConiferGeometry}
+        detailedGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial}
+        farMaterial={needleMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
