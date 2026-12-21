@@ -71,7 +71,7 @@ export const createBroadleafFringe = (anchors: readonly BroadleafAnchor[]) => {
   return geometry
 }
 
-export const createTreeWoodGeometry = (includeBranches = true, distant = false) => {
+export const createTreeWoodGeometry = (includeBranches = true, distant = false, detailed = false) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
   const seams: Array<[number, number]> = []
   const addWood = (from: number[], to: number[], base: number, tip: number) => {
@@ -106,13 +106,34 @@ export const createTreeWoodGeometry = (includeBranches = true, distant = false) 
     [0, -0.22, 0, 0.20], [0.018, 0.24, -0.007, 0.14], [0.03, 1.65, 0.025, 0.09],
     [-0.04, 2.7, 0.02, 0.045], [0.04, 3.05, 0, 0.012],
   ]
-  const trunkRings = distant ? [fullTrunkRings[0], fullTrunkRings[2], fullTrunkRings[4]] : fullTrunkRings
-  const sides = distant ? 4 : 6
+  const rootRings = [
+    [0, -1.4, 0, 0.12], [0, -0.65, 0, 0.23], fullTrunkRings[0], [0.009, 0, -0.003, 0.17], fullTrunkRings[1],
+    [0.024, 0.65, 0.002, 0.125], [0.028, 1.15, 0.015, 0.105], ...fullTrunkRings.slice(2),
+  ]
+  const trunkRings = detailed && !distant ? rootRings
+    : distant ? [fullTrunkRings[0], fullTrunkRings[2], fullTrunkRings[4]] : fullTrunkRings
+  const sides = distant ? 4 : detailed ? 30 : 6
+  const roots = Array.from({ length: includeBranches ? 6 : 5 }, (_, i) => ({
+    angle: i * Math.PI * 2 / (includeBranches ? 6 : 5) + (variation(i + 81) - 0.5) * 0.5,
+    width: 0.19 + variation(i + 91) * 0.16,
+    reach: (includeBranches ? 0.13 : 0.08) + variation(i + 101) * (includeBranches ? 0.13 : 0.08),
+  }))
   for (const [ring, [cx, y, cz, base]] of trunkRings.entries()) {
     const first = vertices.length / 3
     for (let side = 0; side <= sides; side++) {
       const k = side % sides, angle = k / sides * Math.PI * 2
-      const radius = base * (ring === 0 ? 1.45 + variation(k + 41) * 0.85 : 0.96 + variation(k + 41) * 0.12)
+      let radius: number
+      if (detailed && !distant) {
+        const smoothAngle = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
+        const flare = Math.max(0, Math.min(1, (0.55 - y) / 0.77))
+          * Math.max(0, Math.min(1, (y + 1.4) / 0.75))
+        const root = roots.reduce((sum, r) => sum + r.reach * Math.exp(-((smoothAngle(angle, r.angle) / r.width) ** 2)), 0)
+        // 根張りを地中まで連続させ、幹に向けて細くする。
+        radius = base * (1 + 0.035 * Math.sin(angle * 3 + y * 1.7) + 0.025 * Math.cos(angle * 5 - y))
+          + root * flare * flare
+      } else {
+        radius = base * (ring === 0 ? 1.45 + variation(k + 41) * 0.85 : 0.96 + variation(k + 41) * 0.12)
+      }
       vertices.push(cx + Math.cos(angle) * radius, y, cz + Math.sin(angle) * radius)
       uvs.push(side / sides, y / BARK_TEXTURE_HEIGHT_METERS)
     }

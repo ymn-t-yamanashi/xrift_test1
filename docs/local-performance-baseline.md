@@ -304,3 +304,7 @@ Chromeのソフトウェア描画で3,400m地点の主描画三角形は2,307,76
 Chrome SwiftShaderの各24フレームで、2,288m・3,400m・4,560mの影の再描画は24→20、24→14、24→12回。平均フレーム時間は常時更新388→再利用406ms、756→742ms、731→712msだった。短時間の計測で差は変動し、XRift実機の性能は未確認。
 
 `node scripts/verify-sun-shadow-cache.mjs` で更新条件を検査する。`node scripts/measure-local-render.mjs --diagnose --shadow-validate` で静止時の影マップと強制更新時の一致、移動物体の影の変化を確認する。再描画数は `--shadow-cache` と `--shadow-always` で比較できる。
+
+### 根張りの近景形状
+
+`node scripts/measure-local-render.mjs --vegetation --diagnose` のChrome短時間診断では、696m・3,400m・6,641.735mの主描画は621,855・2,245,618・247,877三角形だった。各3フレームの参考値で、変更前との比較とXRift実機性能は未測定。
