@@ -30,8 +30,11 @@ export const AERIAL_YELLOW_CURVE_MARKINGS = [
   ] },
 ] as const
 
-// 4.8km付近の赤い山形。画像で形を追える箇所の推定値。
+// 3.52km・4.8km付近の赤い山形。画像で形を追える箇所の推定値。
 export const AERIAL_RED_CURVE_MARKINGS = [
+  { side: 1, direction: -1, marks: [
+    [3521.6, 0.0, 2.2, 2.1],
+  ] },
   { side: 1, direction: -1, marks: [
     [4804.4, 0.9, 1.2, 2.6], [4808.8, 0.9, 1.2, 3.0], [4812.4, 0.9, 1.2, 3.4],
     [4817.4, 0.6, 2.0, 3.4], [4820.6, 0.9, 2.0, 3.4], [4827.6, 0.9, 1.6, 3.0],

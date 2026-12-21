@@ -25,10 +25,10 @@ for (let i = 0; i < colors.count; i++) {
   minimumOpacity = Math.min(minimumOpacity, colors.getW(i))
   maximumOpacity = Math.max(maximumOpacity, colors.getW(i))
 }
-assert.ok(Math.abs(minimumOpacity - 0.72) < 1e-5 && maximumOpacity === 1, '塗装の透過率が不正です')
+assert.ok(Math.abs(minimumOpacity - 0.55) < 1e-5 && maximumOpacity === 1, '塗装の透過率が不正です')
 const sections = [...d.AERIAL_CURVE_MARKINGS, ...d.AERIAL_YELLOW_CURVE_MARKINGS, ...d.AERIAL_RED_CURVE_MARKINGS]
 const count = sections.reduce((n, s) => n + s.marks.length, 0)
-assert.equal(count, 52)
+assert.equal(count, 53)
 let clearance = Infinity
 for (let i = 0; i < vertices.count; i++) {
   const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i)

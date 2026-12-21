@@ -1358,7 +1358,7 @@ const AerialRoadLettering = ({ points, section }: { points: readonly RoadPoint[]
   useEffect(() => () => texture.dispose(), [texture])
   return (
     <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial map={texture} color="#d3d2c8" transparent opacity={0.9} alphaTest={0.02} depthWrite={false} roughness={1} side={DoubleSide} />
+      <meshStandardMaterial map={texture} color={section.tint ?? '#d3d2c8'} transparent opacity={0.9} alphaTest={0.02} depthWrite={false} roughness={1} side={DoubleSide} />
     </mesh>
   )
 }

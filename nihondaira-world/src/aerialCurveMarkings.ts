@@ -82,7 +82,9 @@ export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], i
       inner += side * Math.max(0, 0.45 - side * innerProjection.signedLateralDistance)
       const path: Pair[] = [[s, inner], [end, shift + side * (0.12 + pavedWidth / 2)],
         [s, shift + side * (pavedWidth + 0.12)]]
-      ribbon(path, stripeWidth, color, 0.04, opacity)
+      // 3.52kmの薄い山形は画像上で細い線として見える。
+      const faded = sections === AERIAL_RED_CURVE_MARKINGS && s < 4000
+      ribbon(path, faded ? 0.28 : stripeWidth, color, 0.04, faded ? 0.55 : opacity)
     }
   }
   singlePaint(AERIAL_YELLOW_CURVE_MARKINGS, new Color('#c9b879'), 0.43)

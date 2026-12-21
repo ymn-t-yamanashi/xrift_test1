@@ -15,7 +15,7 @@ def main():
     sampler = OrthoSampler(Path(args.cache), args.fetch)
     data = (ROOT / "nihondaira-world/src/aerialCurveMarkingsData.ts").read_text()
     before_red, red = data.split("export const AERIAL_RED_CURVE_MARKINGS =")
-    for source, is_red, expected, minimum, middle in [(before_red, False, 38, 20, 28), (red, True, 14, 4, 6)]:
+    for source, is_red, expected, minimum, middle in [(before_red, False, 38, 20, 28), (red, True, 15, 4, 6)]:
         sections = re.findall(r"side: (-?\d+), direction: (-?\d+), marks: \[(.*?)\] \}", source, re.S)
         scores = []
         for side, direction, marks in sections:
