@@ -68,6 +68,14 @@ const getTurnAngle = (points: readonly RouteWorldPoint[], index: number) => {
   return Math.acos(Math.min(1, Math.max(-1, dot)))
 }
 
+// 薄板の上下面は側面と頂点を分け、折り曲げた縁の法線を独立させる。
+const ringStride = GUARDRAIL_BEAM_PROFILE.length * 2 + 4
+const reverseTriangles = (entries: number[], start: number) => {
+  for (let i = start; i < entries.length; i += 3) {
+    const b = entries[i + 1]; entries[i + 1] = entries[i + 2]; entries[i + 2] = b
+  }
+}
+
 export const getGuardrailSampleIndices = (
   points: readonly RoadPoint[],
   side: number,
@@ -175,6 +183,7 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
     const sideStart = vertices.length / 3
     sampleIndices.forEach((pointIndex) => {
       const point = points[pointIndex]
+      const ringStart = vertices.length / 3
       const miter = getRoadCorridorNormal(points, pointIndex)
       const normalLength = Math.hypot(miter.x, miter.z) || 1
       const normalX = miter.x / normalLength
@@ -206,6 +215,15 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
           frontZ + normalZ * side * GUARDRAIL_GEOMETRY.beamThicknessMeters,
         )
       })
+      for (const original of [ringStart, ringStart + 1,
+        ringStart + (GUARDRAIL_BEAM_PROFILE.length - 1) * 2,
+        ringStart + (GUARDRAIL_BEAM_PROFILE.length - 1) * 2 + 1]) {
+        const duplicate = vertices.length / 3
+        vertices.push(...vertices.slice(original * 3, original * 3 + 3))
+        uvs.push(...uvs.slice(original * 2, original * 2 + 2))
+        const weatheredUv = weatheredUvs.get(original)
+        if (weatheredUv) weatheredUvs.set(duplicate, weatheredUv)
+      }
     })
 
     const segmentEnabled = sampleIndices.slice(0, -1).map((pointIndex, sampleIndex) => {
@@ -214,7 +232,7 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
     })
 
     const appendCap = (sampleIndex: number) => {
-      const ringStart = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
+      const ringStart = sideStart + sampleIndex * ringStride
       const capStart = vertices.length / 3
       // 波形の薄板に沿って端面を帯状に閉じ、側面と端面の法線を分ける。
       const isStart = sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]
@@ -238,8 +256,9 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
       const weathered = isWeatheredGuardrailAt(midpoint, side)
       const segmentIndices = weathered ? weatheredIndices : indices
       const nearStart = indices.length
-      const current = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
-      const next = current + GUARDRAIL_BEAM_PROFILE.length * 2
+      const current = sideStart + sampleIndex * ringStride
+      const next = current + ringStride
+      const segmentStart = segmentIndices.length
       for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex += 1) {
         const currentFront = current + profileIndex * 2
         const currentBack = currentFront + 1
@@ -261,13 +280,13 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
         )
       }
       const lastProfileIndex = GUARDRAIL_BEAM_PROFILE.length - 1
-      const currentBottomFront = current
-      const currentBottomBack = current + 1
-      const nextBottomFront = next
-      const nextBottomBack = next + 1
-      const currentTopFront = current + lastProfileIndex * 2
+      const currentBottomFront = current + lastProfileIndex * 2 + 2
+      const currentBottomBack = currentBottomFront + 1
+      const nextBottomFront = next + lastProfileIndex * 2 + 2
+      const nextBottomBack = nextBottomFront + 1
+      const currentTopFront = currentBottomFront + 2
       const currentTopBack = currentTopFront + 1
-      const nextTopFront = next + lastProfileIndex * 2
+      const nextTopFront = nextBottomFront + 2
       const nextTopBack = nextTopFront + 1
       segmentIndices.push(
         currentBottomFront, currentBottomBack, nextBottomBack,
@@ -275,6 +294,7 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
         currentTopFront, nextTopFront, nextTopBack,
         currentTopFront, nextTopBack, currentTopBack,
       )
+      if (side > 0) reverseTriangles(segmentIndices, segmentStart)
       const capStart = indices.length
       if (sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]) appendCap(sampleIndex)
       if (sampleIndex === segmentEnabled.length - 1 || !segmentEnabled[sampleIndex + 1]) appendCap(sampleIndex + 1)
@@ -285,10 +305,12 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
         cell.near.push(...indices.slice(nearStart))
         // 遠景では前面の山と谷を残す。端面と風化区間の材質は維持する。
         if (!weathered) {
+          const farStart = cell.far.length
           for (let j = 0; j < lastProfileIndex; j += 2) {
             const a = current + j * 2, b = next + j * 2
             cell.far.push(a, b, b + 4, a, b + 4, a + 4)
           }
+          if (side > 0) reverseTriangles(cell.far, farStart)
         }
         cell.far.push(...indices.slice(capStart))
       }
