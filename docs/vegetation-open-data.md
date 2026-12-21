@@ -87,3 +87,20 @@ node scripts/verify-canopy-crown-widths.mjs
 python3 scripts/extract-shizuoka-canopy.py --outer --cache /path/to/ortho-cache --output /tmp/outerCanopyData.ts
 node scripts/verify-outer-canopy.mjs
 ```
+
+### 県の点群による樹冠高
+
+[静岡県 VIRTUAL SHIZUOKA 中・西部点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年LPオリジナル点群と地表格子を加工した。CC BY 4.0を選択した。対象24図郭と取得元は [一覧](data/shizuoka-canopy-height-sources.json) に記録した。
+
+各図郭の点番号を32区間に分け、各区間の先頭12,000点を取得する。原点群の非地表点のうち、候補位置の半径1.6m以内に8点以上ある場合に、標高の90百分位から0.5m地表格子の補間値を引く。異なる点番号群で各4点以上あるときは、両群の90百分位の差が4mを超える候補を除く。地表点と格子の照合も行う。点の偏り、近隣の樹冠や建物、斜面、候補位置と座標変換の誤差が残るため、個体の実測樹高とは扱わない。
+
+高さは推定値として樹形の縦方向に反映する。横幅と幹位置を維持し、元の樹形に対する縦倍率は0.83〜1.68倍に抑える。条件を満たさない候補は従来の推定を維持する。架空線との余裕は補正後の樹高も使って確認する。
+
+```sh
+# numpy、pyproj、scipy が必要。初回取得は --fetch を付ける。
+python3 scripts/extract-shizuoka-canopy-heights.py --las-cache /path/to/las-samples --grid-cache /path/to/grid-cache --fetch
+python3 scripts/extract-shizuoka-canopy-heights.py --las-cache /path/to/las-samples --grid-cache /path/to/grid-cache --check
+node scripts/verify-shizuoka-canopy-heights.mjs
+```
+
+非圧縮ZIPは部分取得する。Deflate圧縮の図郭は展開のため原本の圧縮データ全体を読み込む。今回の圧縮図郭7件の合計は約1.25GBだった。沿道1,806候補、外側2,720候補に高さを推定した。通常のワールド実行とローカル検証では取得しない。

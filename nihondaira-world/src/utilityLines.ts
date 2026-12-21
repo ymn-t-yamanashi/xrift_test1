@@ -73,10 +73,10 @@ export const getUtilityWirePoint = (span: UtilitySpan, side: 'leftTop' | 'rightT
 // 枝と電線が重なる樹木や、電柱に接する樹木を除く。
 export const isTreeClearOfUtilityLines = (
   x: number, ground: number, z: number, scale: number, layout: ReturnType<typeof createUtilityLayout>,
-  horizontalScale = scale,
+  horizontalScale = scale, verticalScale = scale, minimumVerticalScale = verticalScale,
 ) => {
   const radius = horizontalScale * 1.2 + 0.35
-  const crownBottom = ground + scale * 0.9, crownTop = ground + scale * 4.2
+  const crownBottom = ground + minimumVerticalScale * 0.9, crownTop = ground + verticalScale * 4.2
   for (const pole of layout.poles) {
     if (Math.hypot(x - pole.base[0], z - pole.base[2]) < radius
       && crownBottom < pole.base[1] + pole.height && crownTop > pole.base[1]) return false

@@ -5,6 +5,7 @@ import { ROAD_CENTERLINE_POINTS } from './route'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getForestLandUseCoverage } from './landUseTint'
 import { OUTER_CANOPY_CANDIDATES, OUTER_CANOPY_COVERAGE } from './outerCanopyData'
+import { AERIAL_CANOPY_HEIGHTS_DM, OUTER_CANOPY_HEIGHTS_DM } from './shizuokaCanopyHeights'
 
 export const isAerialCanopyCovered = (station: number) =>
   AERIAL_CANOPY_COVERAGE.some(([from, to]) => station >= from && station < to)
@@ -37,6 +38,15 @@ export const getCanopyTreeScale = (
   scale * crownWidthFactor * xShape, scale * heightShape, scale * crownWidthFactor * zShape,
 ]
 
+// 点群から得た樹冠高は個体の実測樹高ではない。横幅を保ち、高さの補正量を制限する。
+export const getCanopyTreeHeightScale = (scale: number, species: 'conifer' | 'broadleaf', heightDm: number) => {
+  if (!heightDm) return scale
+  const modelHeight = species === 'conifer' ? 4.08 : 3.30
+  const ratio = heightDm / 10 / (modelHeight * scale)
+  const limited = Math.max(0.8, Math.min(1.8, ratio))
+  return scale * (1 + (limited - 1) * 0.85)
+}
+
 // 画像抽出と同じ暫定中心線・前後0.5mの方向で世界座標へ戻す。
 export const getAerialCanopyPosition = (station: number, offset: number) => {
   const point = getRoadRenderPointAtDistance(station, ROAD_CENTERLINE_POINTS)
@@ -61,7 +71,7 @@ export const createAerialCanopyTrees = (
   const mapped = getVegetationKind(x, z)
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
-  return [{ x, z, scale, crownWidthFactor, species, station, offset,
+  return [{ x, z, scale, crownWidthFactor, species, station, offset, heightDm: AERIAL_CANOPY_HEIGHTS_DM[index] ?? 0,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })
 
@@ -77,6 +87,6 @@ export const createOuterCanopyTrees = (
   if (isNearNonForestVegetation(x, z, clearanceScale * 0.6) || !canPlace(x, z, clearanceScale)) return []
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
-  return [{ x, z, scale, crownWidthFactor, species, station, offset,
+  return [{ x, z, scale, crownWidthFactor, species, station, offset, heightDm: OUTER_CANOPY_HEIGHTS_DM[index] ?? 0,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })

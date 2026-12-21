@@ -29,6 +29,11 @@ for (const pole of poles) {
   assert.equal(data.isTreeClearOfUtilityLines(x, y, z, 2, { poles, spans }), false, '電柱と樹木が重なっています')
 }
 assert.equal(data.isTreeClearOfUtilityLines(1e6, 0, 1e6, 2, { poles, spans }), true)
+const wireMidpoint = data.getUtilityWirePoint(spans[0], 'leftTop', 0.5)
+assert.equal(data.isTreeClearOfUtilityLines(wireMidpoint[0], wireMidpoint[1] - 10, wireMidpoint[2], 1,
+  { poles, spans }, 1, 1), true)
+assert.equal(data.isTreeClearOfUtilityLines(wireMidpoint[0], wireMidpoint[1] - 10, wireMidpoint[2], 1,
+  { poles, spans }, 1, 3), false, '樹高補正後の電線との重なりを検出してください')
 let shortest = Infinity, longest = 0, minimumClearance = Infinity
 for (const span of spans) {
   const length = Math.hypot(span.to.base[0] - span.from.base[0], span.to.base[2] - span.from.base[2])
