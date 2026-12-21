@@ -148,7 +148,7 @@ if (anchors.some((anchor) => {
 if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1")) {
   throw new Error("1ワールド単位=1mの設定がありません");
 }
-const worldSource = ["src/World.tsx", "src/guardrailGeometry.ts", "src/roadMesh.ts"].map((file) => fs.readFileSync(file, "utf8")).join("\n");
+const worldSource = ["src/World.tsx", "src/guardrailGeometry.ts", "src/roadMesh.ts", "src/terrainGeometry.ts"].map((file) => fs.readFileSync(file, "utf8")).join("\n");
 const minimapSource = fs.readFileSync("src/components/RouteMinimap.tsx", "utf8");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
@@ -341,6 +341,7 @@ node "${repo_root}/scripts/verify-terrain-tint.mjs"
 node "${repo_root}/scripts/verify-terrain-surface.mjs"
 node "${repo_root}/scripts/verify-land-use-tint.mjs"
 node "${repo_root}/scripts/verify-terrain-reference.mjs"
+node "${repo_root}/scripts/verify-terrain-reference-spacing.mjs"
 node "${repo_root}/scripts/verify-folded-terrain.mjs"
 node "${repo_root}/scripts/verify-terrain-relief.mjs"
 node "${repo_root}/scripts/verify-shizuoka-ground-profile.mjs"

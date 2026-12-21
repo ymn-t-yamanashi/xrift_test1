@@ -7,7 +7,8 @@ import path from 'node:path'
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceDirectory = path.join(repositoryRoot, 'nihondaira-world', 'src')
 const minimapSource = fs.readFileSync(path.join(sourceDirectory, 'components', 'RouteMinimap.tsx'), 'utf8')
-const worldSource = fs.readFileSync(path.join(sourceDirectory, 'World.tsx'), 'utf8') + '\n' + fs.readFileSync(path.join(sourceDirectory, 'guardrailGeometry.ts'), 'utf8')
+const worldSource = ['World.tsx', 'guardrailGeometry.ts', 'terrainGeometry.ts']
+  .map(file => fs.readFileSync(path.join(sourceDirectory, file), 'utf8')).join('\n')
 const roadGeometrySource = fs.readFileSync(path.join(sourceDirectory, 'roadGeometry.ts'), 'utf8')
 const entry = `
   export { HISTORIC_TOLL_SITES } from './route.ts'

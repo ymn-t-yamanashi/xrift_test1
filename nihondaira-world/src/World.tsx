@@ -12,11 +12,9 @@ import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
-import { getTerrainCellTriangles, getTerrainPlacementGrid, getTerrainPlacementHeight, type TerrainGridPoint } from './terrainPlacement'
-import { getTerrainCutFraction, getTerrainRoadCutDistance } from './terrainCut'
+import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
-import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { createDistancePostAtlas, createDistancePostLabelGeometry, createDistancePostPlacements } from './distancePosts'
@@ -30,8 +28,7 @@ import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
 import { getSummitVirtualFencePath, isSummitVirtualFenceStation } from './summitVirtualFence'
 import { getRoadMeshSampleIndices, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
-import { createDrainageGeometry } from './terrainShoulder'
-import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
+import { createTerrainGeometry } from './terrainGeometry'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createRetainingWallColliders, createRetainingWallGeometry, getRetainingWallFrame, RETAINING_WALLS } from './retainingWallGeometry'
 import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
@@ -306,127 +303,6 @@ const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly 
   return geometry
 }
 
-
-const createTerrainGeometry = (points: readonly RoadPoint[]) => {
-  const routeSegmentIndex = createRouteSegmentIndex(points)
-  const grid = getTerrainPlacementGrid(points)
-  const { cellsX, cellsZ } = grid
-  const vertices: number[] = []
-  const indices: number[] = []
-  const roadDistances: number[] = []
-  const roadCutDistances: number[] = []
-  const clippedEdgeVertices = new Map<string, number>()
-  for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
-    for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
-      const x = grid.minX + xIndex * grid.stepX
-      const z = grid.minZ + zIndex * grid.stepZ
-      const terrainSample = getTerrainHeight(x, z, points, routeSegmentIndex)
-      vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, terrainSample), z)
-      roadDistances.push(terrainSample.distanceToRoad)
-      roadCutDistances.push(getTerrainRoadCutDistance(terrainSample.distanceMeters))
-    }
-  }
-
-  const addedGridVertices = new Map<number, number>()
-  const getGridVertex = (halfColumn: number, halfRow: number) => {
-    if (halfColumn % 2 === 0 && halfRow % 2 === 0) return halfRow / 2 * (cellsX + 1) + halfColumn / 2
-    const key = halfRow * (cellsX * 2 + 1) + halfColumn
-    const cached = addedGridVertices.get(key)
-    if (cached !== undefined) return cached
-    const x = grid.minX + halfColumn * grid.stepX / 2, z = grid.minZ + halfRow * grid.stepZ / 2
-    const sample = getTerrainHeight(x, z, points, routeSegmentIndex)
-    const vertex = vertices.length / 3
-    vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, sample), z)
-    roadDistances[vertex] = sample.distanceToRoad
-    roadCutDistances[vertex] = getTerrainRoadCutDistance(sample.distanceMeters)
-    addedGridVertices.set(key, vertex)
-    return vertex
-  }
-
-  const getClippedEdgeVertex = (firstIndex: number, secondIndex: number, level: number) => {
-    const lowIndex = Math.min(firstIndex, secondIndex)
-    const highIndex = Math.max(firstIndex, secondIndex)
-    const key = `${lowIndex}:${highIndex}:${level}`
-    const existingIndex = clippedEdgeVertices.get(key)
-    if (existingIndex !== undefined) return existingIndex
-
-    const lowOffset = lowIndex * 3
-    const highOffset = highIndex * 3
-    const lowClearance = roadDistances[lowIndex] - roadCutDistances[lowIndex]
-    const highClearance = roadDistances[highIndex] - roadCutDistances[highIndex]
-    const fraction = getTerrainCutFraction(lowClearance - level, highClearance - level)
-    const clippedIndex = vertices.length / 3
-    const x = vertices[lowOffset] + (vertices[highOffset] - vertices[lowOffset]) * fraction
-    const z = vertices[lowOffset + 2] + (vertices[highOffset + 2] - vertices[lowOffset + 2]) * fraction
-    // 急な斜面では格子点間の高さ補間が路肩との接続に合わないため境界で再取得する。
-    const ground = getTerrainHeight(x, z, points, routeSegmentIndex)
-    const y = getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, ground)
-    vertices.push(x, y, z)
-    roadDistances[clippedIndex] = level
-    roadCutDistances[clippedIndex] = 0
-    clippedEdgeVertices.set(key, clippedIndex)
-    return clippedIndex
-  }
-
-  const appendTerrainTriangle = (triangle: [number, number, number]) => {
-    const clearance = (i: number) => roadDistances[i] - roadCutDistances[i]
-    if (triangle.every(i => clearance(i) >= WORLD_CONFIG.terrainRoadCutOverlap)) {
-      indices.push(...triangle)
-      return
-    }
-    if (triangle.every(i => clearance(i) < 0)) return
-    const clip = (polygon: number[], level: number, above: boolean) => {
-      const result: number[] = []
-      for (let i = 0; i < polygon.length; i++) {
-        const a = polygon[i], b = polygon[(i + 1) % polygon.length]
-        const insideA = above ? clearance(a) >= level : clearance(a) <= level
-        const insideB = above ? clearance(b) >= level : clearance(b) <= level
-        if (insideA !== insideB) result.push(getClippedEdgeVertex(a, b, level))
-        if (insideB) result.push(b)
-      }
-      return result
-    }
-    const clipped = clip(triangle, 0, true)
-    // 路肩との重なりを外端で分割し、急斜面の三角形が路肩へ突き出すのを防ぐ。
-    const level = WORLD_CONFIG.terrainRoadCutOverlap
-    for (const polygon of [clip(clipped, level, false), clip(clipped, level, true)]) {
-      for (let i = 1; i < polygon.length - 1; i++) indices.push(polygon[0], polygon[i], polygon[i + 1])
-    }
-  }
-
-  for (let zIndex = 0; zIndex < cellsZ; zIndex += 1) {
-    for (let xIndex = 0; xIndex < cellsX; xIndex += 1) {
-      const vertex = (p: TerrainGridPoint) => getGridVertex(xIndex * 2 + p[0], zIndex * 2 + p[1])
-      for (const [a, b, c] of getTerrainCellTriangles(grid, xIndex, zIndex, points, routeSegmentIndex)) {
-        appendTerrainTriangle([vertex(a), vertex(b), vertex(c)])
-      }
-    }
-  }
-
-  const channelIndices: number[] = []
-  const channelUvs = new Map<number, [number, number]>()
-  appendTerrainShoulderSurface(points, routeSegmentIndex, vertices, indices, channelIndices, channelUvs)
-  const drainageGeometry = createDrainageGeometry(vertices, channelIndices, channelUvs)
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  const normals = geometry.getAttribute('normal')
-  const uvs: number[] = []
-  const colors: number[] = []
-  for (let index = 0; index < vertices.length; index += 3) {
-    uvs.push(vertices[index] / TERRAIN_TEXTURE_METERS, vertices[index + 2] / TERRAIN_TEXTURE_METERS)
-    const tint = getTerrainTint(vertices[index], vertices[index + 2])
-    const landUse = getLandUseTint(vertices[index], vertices[index + 2])
-    const vegetation = getVegetationGroundTint(vertices[index], vertices[index + 2])
-    const slope = getTerrainSlopeTint(vertices[index], vertices[index + 2], normals.getY(index / 3))
-    colors.push(tint[0] * landUse[0] * vegetation[0] * slope[0], tint[1] * landUse[1] * vegetation[1] * slope[1], tint[2] * landUse[2] * vegetation[2] * slope[2])
-  }
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return { terrain: geometry, drainage: drainageGeometry }
-}
 
 const RoadMarkings = ({ points, samples, paint }: { points: readonly RoadPoint[]; samples: readonly number[]; paint: CanvasTexture }) => {
   const edgeGeometry = useMemo(() => createRoadEdgeGeometry(points, samples), [points, samples])

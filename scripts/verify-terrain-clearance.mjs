@@ -3,7 +3,8 @@ import { readRoadWidthProfile } from './read-road-width-profile.mjs'
 
 const routeSource = fs.readFileSync(new URL('../nihondaira-world/src/route.ts', import.meta.url), 'utf8')
 const constantsSource = fs.readFileSync(new URL('../nihondaira-world/src/constants.ts', import.meta.url), 'utf8')
-const worldSource = fs.readFileSync(new URL('../nihondaira-world/src/World.tsx', import.meta.url), 'utf8')
+const worldSource = ['World.tsx', 'terrainGeometry.ts']
+  .map(file => fs.readFileSync(new URL(`../nihondaira-world/src/${file}`, import.meta.url), 'utf8')).join('\n')
 const centerlineBlock = routeSource.match(/export const ROAD_CENTERLINE_POINTS[^=]*= \[(.*?)\] as const/s)?.[1] ?? ''
 const rawPoints = [...centerlineBlock.matchAll(/\{ distanceMeters: ([\d.]+), x: ([\d.-]+), y: ([\d.-]+), z: ([\d.-]+) \}/g)]
   .map((match) => ({ distance: Number(match[1]), x: Number(match[2]), y: Number(match[3]), z: Number(match[4]) }))

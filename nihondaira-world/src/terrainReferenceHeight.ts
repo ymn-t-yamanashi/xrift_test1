@@ -2,22 +2,24 @@ import { createRouteSegmentIndex, type RouteSegmentIndexNode, type RouteSegmentP
 import { WORLD_CONFIG } from './constants'
 
 interface HeightRoute { points: readonly RouteSegmentPoint[]; index: RouteSegmentIndexNode }
-const routes = new WeakMap<readonly RouteSegmentPoint[], HeightRoute>()
+const routes = new WeakMap<readonly RouteSegmentPoint[], Map<number, HeightRoute>>()
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value))
   return t * t * (3 - 2 * t)
 }
 
-const getHeightRoute = (points: readonly RouteSegmentPoint[]) => {
-  const cached = routes.get(points)
+const getHeightRoute = (points: readonly RouteSegmentPoint[], spacing: number) => {
+  let cache = routes.get(points)
+  if (!cache) { cache = new Map(); routes.set(points, cache) }
+  const cached = cache.get(spacing)
   if (cached) return cached
   const sampled = [points[0]]
   for (const point of points) {
-    if (point.distanceMeters - sampled[sampled.length - 1].distanceMeters >= 5) sampled.push(point)
+    if (point.distanceMeters - sampled[sampled.length - 1].distanceMeters >= spacing) sampled.push(point)
   }
   if (sampled[sampled.length - 1] !== points[points.length - 1]) sampled.push(points[points.length - 1])
   const route = { points: sampled, index: createRouteSegmentIndex(sampled) }
-  routes.set(points, route)
+  cache.set(spacing, route)
   return route
 }
 
@@ -28,14 +30,14 @@ const boundsDistanceSquared = (x: number, z: number, node: RouteSegmentIndexNode
 }
 
 // 道路から離れた地点では近い区間の高さを距離に応じて連続的に補間する。
-export const getTerrainReferenceHeight = (
+export const getTerrainReferenceHeightAtSpacing = (
   x: number, z: number, points: readonly RouteSegmentPoint[],
-  nearestHeight: number, nearestDistance: number, roadHalfWidth: number,
+  nearestHeight: number, nearestDistance: number, roadHalfWidth: number, spacing: number,
 ) => {
   const shoulderBlend = Math.max(0, Math.min(1,
     (nearestDistance - roadHalfWidth - WORLD_CONFIG.terrainRoadCutMargin) / 10))
   if (shoulderBlend === 0) return nearestHeight
-  const route = getHeightRoute(points)
+  const route = getHeightRoute(points, spacing)
   const transition = Math.max(12, Math.min(80, nearestDistance * 0.25))
   const limitSquared = (nearestDistance + transition) ** 2
   let weightedHeight = 0, weightedHeightSquared = 0, totalWeight = 0
@@ -74,4 +76,17 @@ export const getTerrainReferenceHeight = (
     * smooth((nearestDistance - roadHalfWidth - WORLD_CONFIG.terrainRoadCutMargin) / 2)
   const protection = originalProtection + (1 - originalProtection) * fold
   return nearestHeight + (mean - nearestHeight) * protection
+}
+
+// 道路から離れた地形では駅程の標本間隔を広げ、境界を滑らかにつなぐ。
+export const getTerrainReferenceHeight = (
+  x: number, z: number, points: readonly RouteSegmentPoint[],
+  nearestHeight: number, nearestDistance: number, roadHalfWidth: number,
+) => {
+  const args = [x, z, points, nearestHeight, nearestDistance, roadHalfWidth] as const
+  if (nearestDistance <= 120) return getTerrainReferenceHeightAtSpacing(...args, 5)
+  const coarse = getTerrainReferenceHeightAtSpacing(...args, 10)
+  if (nearestDistance >= 200) return coarse
+  const fine = getTerrainReferenceHeightAtSpacing(...args, 5)
+  return fine + (coarse - fine) * smooth((nearestDistance - 120) / 80)
 }
