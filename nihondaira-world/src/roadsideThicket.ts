@@ -142,6 +142,14 @@ export const createDistantRoadsideShrubGeometry = () => {
   return geometry
 }
 
+// 道肩の低木は地面を原点にする。遠景形状も同じ座標へ戻して共有する。
+export const createDistantThicketGeometry = () => {
+  const geometry = createDistantRoadsideShrubGeometry()
+  geometry.translate(0, 0.48, 0)
+  geometry.scale(1 / 0.97, 1 / 0.85, 1 / 0.97)
+  return geometry
+}
+
 export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
   const index = createRouteSegmentIndex(points)
   const plants: Array<{ position: [number, number, number]; distanceMeters: number; side: number; scale: number; heightScale: number; yaw: number; tint: string }> = []

@@ -33,8 +33,8 @@ export const createCanopyLodCell = (
   const near = new InstancedMesh(nearGeometry, material, entries.length)
   const far = new InstancedMesh(farGeometry, farMaterial ?? material, entries.length)
   const detailed = detailedGeometry ? new InstancedMesh(detailedGeometry, detailedMaterial ?? material, entries.length) : undefined
-  const localNear = detailed ? new InstancedMesh(nearGeometry, material, entries.length) : undefined
-  const meshes = detailed && localNear ? [detailed, localNear, near, far] : [near, far]
+  const localNear = detailed ? individualDistance ? near : new InstancedMesh(nearGeometry, material, entries.length) : undefined
+  const meshes = detailed && localNear ? localNear === near ? [detailed, near, far] : [detailed, localNear, near, far] : [near, far]
   const relative = new Matrix4()
   const localMatrices: Matrix4[] = []
   const anchors: Vector3[] = []
@@ -90,7 +90,8 @@ export const createCanopyLodCell = (
       cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
       let changed = false
       for (let i = 0; i < entries.length; i++) {
-        const threshold = nearDistance / (flags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
+        // 遠景へ移った株は、切替距離より十分近づいてから近景に戻す。
+        const threshold = nearDistance * (flags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
         const flag = Number(cameraPosition.distanceToSquared(positions[i]) >= threshold * threshold)
         if (flag !== flags[i]) { flags[i] = flag; changed = true }
       }
@@ -121,12 +122,22 @@ export const createCanopyLodCell = (
   if (detailed && localNear) {
     const closeGroup = new Group()
     closeGroup.add(detailed, localNear)
+    const localFar = individualDistance ? new InstancedMesh(farGeometry, farMaterial ?? material, entries.length) : undefined
+    if (localFar) {
+      localFar.castShadow = castShadow
+      localFar.receiveShadow = receiveShadow
+      localFar.boundingSphere = far.boundingSphere?.clone() ?? null
+      localFar.count = 0
+      localFar.visible = false
+      closeGroup.add(localFar)
+    }
     detailed.count = 0
     detailed.visible = false
-    near.visible = false
+    if (near !== localNear) near.visible = false
     lod.addLevel(closeGroup, 0)
-    lod.addLevel(near, CANOPY_DETAIL_DISTANCE_METERS + detailRadius)
+    if (!localFar) lod.addLevel(near, CANOPY_DETAIL_DISTANCE_METERS + detailRadius)
     const detailedFlags = new Uint8Array(entries.length)
+    const farFlags = new Uint8Array(entries.length)
     const cameraPosition = new Vector3()
     const inverse = new Matrix4()
     const white = new Color(0xffffff)
@@ -141,19 +152,27 @@ export const createCanopyLodCell = (
         const threshold = CANOPY_DETAIL_DISTANCE_METERS / (detailedFlags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
         const flag = Number(cameraPosition.distanceToSquared(anchors[i]) < threshold * threshold)
         if (flag !== detailedFlags[i]) { detailedFlags[i] = flag; changed = true }
+        if (localFar) {
+          const farThreshold = nearDistance * (farFlags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
+          const farFlag = Number(!flag && cameraPosition.distanceToSquared(anchors[i]) >= farThreshold * farThreshold)
+          if (farFlag !== farFlags[i]) { farFlags[i] = farFlag; changed = true }
+        }
       }
       if (!changed) return
       let detailCount = 0
       let nearCount = 0
+      let farCount = 0
       for (let i = 0; i < entries.length; i++) {
-        const mesh = detailedFlags[i] ? detailed : localNear
-        const index = detailedFlags[i] ? detailCount++ : nearCount++
+        const mesh = detailedFlags[i] ? detailed : farFlags[i] && localFar ? localFar : localNear
+        const index = detailedFlags[i] ? detailCount++ : farFlags[i] && localFar ? farCount++ : nearCount++
         mesh.setMatrixAt(index, localMatrices[i])
+        if (localFar && entries[i].color && !mesh.instanceColor) mesh.setColorAt(index, white)
         if (mesh.instanceColor) mesh.setColorAt(index, entries[i].color ?? white)
       }
       detailed.count = detailCount
       localNear.count = nearCount
-      for (const mesh of [detailed, localNear]) {
+      if (localFar) localFar.count = farCount
+      for (const mesh of localFar ? [detailed, localNear, localFar] : [detailed, localNear]) {
         mesh.visible = mesh.count > 0
         mesh.instanceMatrix.needsUpdate = true
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
@@ -162,7 +181,7 @@ export const createCanopyLodCell = (
   } else {
     lod.addLevel(near, 0)
   }
-  lod.addLevel(far, nearDistance + radius, CANOPY_LOD_HYSTERESIS)
+  lod.addLevel(far, nearDistance + (detailed && individualDistance ? Math.max(radius, detailRadius) : radius), CANOPY_LOD_HYSTERESIS)
   if (maxDistance !== undefined) lod.addLevel(new Object3D(), maxDistance + radius, CANOPY_LOD_HYSTERESIS)
   return lod
 }

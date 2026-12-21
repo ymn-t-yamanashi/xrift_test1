@@ -67,7 +67,7 @@ import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCross
 import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createGeometryVisibility } from './geometryVisibility'
 import { createWallVineGeometry } from './wallVines'
-import { createRoadsideThicket, createThicketGeometry, createThicketInstances, createRoadsideShrubGeometry, createDistantRoadsideShrubGeometry } from './roadsideThicket'
+import { createRoadsideThicket, createThicketGeometry, createThicketInstances, createRoadsideShrubGeometry, createDistantRoadsideShrubGeometry, createDistantThicketGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPatchMatrix } from './forestLeafLitter'
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
@@ -2658,11 +2658,13 @@ const RoadsideThicket = ({ points, surface }: { points: readonly RoadPoint[]; su
   const plants = useMemo(() => createRoadsideThicket(points), [points])
   const instances = useMemo(() => createThicketInstances(plants), [plants])
   const geometry = useMemo(createThicketGeometry, [])
+  const distantGeometry = useMemo(createDistantThicketGeometry, [])
   const material = useMemo(() => new MeshStandardMaterial({
     map: surface, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.36,
   }), [surface])
-  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
-  return <SpatialInstances instances={instances} geometry={geometry} material={material} />
+  useEffect(() => () => { geometry.dispose(); distantGeometry.dispose(); material.dispose() }, [geometry, distantGeometry, material])
+  return <CanopyInstances instances={instances} nearGeometry={geometry} farGeometry={distantGeometry}
+    material={material} nearDistance={35} cellSize={32} individualDistance />
 }
 
 const RoadLeafLitter = ({ points }: { points: readonly RoadPoint[] }) => {
@@ -3258,9 +3260,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <CanopyInstances instances={treeInstances.broadleafTrunks} nearGeometry={broadleafWoodGeometry}
         farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} individualDistance />
       <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial} farMaterial={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />
+      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />
+      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
       <CanopyInstances instances={shrubInstances} nearGeometry={shrubGeometry} farGeometry={distantShrubGeometry}
         material={shrubMaterial} nearDistance={18} cellSize={64} individualDistance />
       <UnderstoryInstances instances={roadsideGrassInstances} near={roadsideGrassGeometry} far={distantRoadsideGrassGeometry}

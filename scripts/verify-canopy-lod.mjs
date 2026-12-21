@@ -130,6 +130,32 @@ for (const [near, far] of pairs) {
   assert.equal(individual.getCurrentLevel(), 0)
   assert.equal(nearMesh.count, 1)
   data.disposeCanopyLodCell(individual)
+  // 近景の枝葉・通常樹冠・遠景を同じ区画内で個別に選ぶ。
+  const threeTier = data.createCanopyLodCell(spread, near, far, material, near, material, undefined,
+    true, 90, undefined, true, true)
+  threeTier.updateMatrixWorld(true)
+  const tiers = threeTier.levels[0].object.children
+  const selectTiers = x => {
+    camera.position.set(x, 2.6, 0)
+    camera.updateMatrixWorld(true)
+    threeTier.update(camera)
+    return tiers.map(mesh => mesh.count)
+  }
+  assert.deepEqual(selectTiers(0), [1, 1, 1])
+  assert.deepEqual(selectTiers(71), [1, 1, 1])
+  assert.deepEqual(selectTiers(69), [1, 1, 1], '樹冠の遠景境界でちらつきます')
+  assert.deepEqual(selectTiers(85), [1, 2, 0])
+  assert.deepEqual(selectTiers(0), [1, 1, 1])
+  const seenTiers = new Set()
+  for (const mesh of tiers) for (let i = 0; i < mesh.count; i++) {
+    const matrix = new data.Matrix4(), color = new data.Color()
+    mesh.getMatrixAt(i, matrix); matrix.premultiply(threeTier.matrixWorld); mesh.getColorAt(i, color)
+    const match = spread.findIndex(entry => entry.matrix.elements.every((v, j) => Math.abs(v - matrix.elements[j]) < 1e-5)
+      && Math.abs(entry.color.r - color.r) < 1e-6)
+    assert.ok(match >= 0 && !seenTiers.has(match)); seenTiers.add(match)
+  }
+  assert.equal(seenTiers.size, spread.length)
+  data.disposeCanopyLodCell(threeTier)
   assert.throws(() => data.createCanopyLodCell([], near, far, material), RangeError)
   data.disposeCanopyLodCell(lod)
   near.dispose()

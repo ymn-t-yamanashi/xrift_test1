@@ -34,9 +34,10 @@ const widthTransition = new URLSearchParams(location.search).get('width-transiti
 const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
 const hillsideBench = new URLSearchParams(location.search).get('hillside') === '1'
 const orchard = new URLSearchParams(location.search).get('orchard') === '1'
+const thicketBench = new URLSearchParams(location.search).get('thicket') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
 const stations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
-  : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
+  : thicketBench ? [1190, 3700, 4215] : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
@@ -45,6 +46,7 @@ const coastPreview = new URLSearchParams(location.search).get('preview-coast') =
 const fujiPreview = new URLSearchParams(location.search).get('preview-fuji') === '1'
 const tunnelPreview = new URLSearchParams(location.search).get('preview-tunnel')
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
+const thicketPreview = new URLSearchParams(location.search).get('preview-thicket')
 const hillsidePreview = new URLSearchParams(location.search).get('preview-hillside')
 const guardrailPreview = new URLSearchParams(location.search).get('preview-guardrail')
 const courseEndPreview = new URLSearchParams(location.search).get('preview-course-end') === '1'
@@ -131,7 +133,9 @@ const views = stations.map((distance) => {
   const side = distance === 3200 ? -1 : 1
   return {
     position: new Vector3(point.x, point.y + 1.65, point.z),
-    target: hillsideBench
+    target: thicketBench
+      ? new Vector3(ahead.x - Math.cos(ahead.heading) * 6, ahead.y + 1.2, ahead.z + Math.sin(ahead.heading) * 6)
+      : hillsideBench
       ? new Vector3(point.x - Math.cos(point.heading) * 20 * side, point.y + 4, point.z + Math.sin(point.heading) * 20 * side)
       : vegetation || orchard ? plantTarget(distance, new Vector3(ahead.x, ahead.y + 1.4, ahead.z)) : new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
   }
@@ -273,6 +277,12 @@ function VegetationPreview() {
       const x = frame.x - Math.cos(frame.heading) * 20 * side
       const z = frame.z + Math.sin(frame.heading) * 20 * side
       target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 1, z)
+    } else if (thicketPreview) {
+      const frame = getRoadRenderPointAtDistance(thicketPreview === 'far' ? 3650 : 3690)
+      const targetFrame = getRoadRenderPointAtDistance(3705)
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      target.set(targetFrame.x - Math.cos(targetFrame.heading) * 6, targetFrame.y + 1.2,
+        targetFrame.z + Math.sin(targetFrame.heading) * 6)
     } else if (roadsidePreview) {
       const frame = getRoadRenderPointAtDistance(3580)
       position.set(frame.x, frame.y + 1.65, frame.z)
@@ -471,7 +481,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

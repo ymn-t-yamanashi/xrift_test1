@@ -7,6 +7,8 @@ const bundle = await build({
       export * from './roadsideThicket'
       export { createThicketSurfaceTexture, BROADLEAF_LEAF_UV } from './broadleafSurface'
       export { groupSpatialInstances } from './spatialInstances'
+      export { createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
+      export { Matrix4, Color, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
@@ -39,6 +41,43 @@ assert.ok(radius <= 0.92 && height > 1 && height < 1.6, '低木の外形が配�
 const triangles = position.count / 3
 assert.ok(triangles < 800, '低木形状の三角形数が予算を超えています')
 geometry.dispose()
+const nearThicket = data.createThicketGeometry(), farThicket = data.createDistantThicketGeometry()
+const triangleCount = g => (g.index?.count ?? g.getAttribute('position').count) / 3
+assert.ok(triangleCount(farThicket) < triangleCount(nearThicket) * 0.35, '遠景の面数を削減できていません')
+for (const g of [nearThicket, farThicket]) {
+  g.computeBoundingBox()
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    const attr = g.getAttribute(name)
+    assert.equal(attr.count, g.getAttribute('position').count)
+    assert.ok([...attr.array].every(Number.isFinite))
+  }
+}
+for (const axis of ['x', 'y', 'z']) for (const bound of ['min', 'max']) {
+  assert.ok(Math.abs(nearThicket.boundingBox[bound][axis] - farThicket.boundingBox[bound][axis]) < 0.3,
+    `低木の近景・遠景の外形差 ${axis} ${bound}`)
+}
+const lodMaterial = new data.MeshStandardMaterial()
+const lodEntries = [0, 55].map(x => ({ matrix: new data.Matrix4().makeTranslation(x, 0, 0), color: new data.Color(0xffffff) }))
+const lod = data.createCanopyLodCell(lodEntries, nearThicket, farThicket, lodMaterial,
+  undefined, undefined, undefined, true, 35, undefined, true, true)
+lod.updateMatrixWorld(true)
+const camera = new data.PerspectiveCamera()
+const select = x => {
+  camera.position.set(x, 0, 0)
+  camera.updateMatrixWorld(true)
+  lod.update(camera)
+  return lod.levels[0].object.children.map(mesh => mesh.count)
+}
+assert.deepEqual(select(0), [1, 1])
+assert.deepEqual(select(36), [1, 1])
+assert.deepEqual(select(34), [1, 1], '切替境界で遠景がちらつきます')
+assert.deepEqual(select(30), [2, 0], '近づいた株が近景に戻りません')
+assert.deepEqual(select(34), [2, 0], '近景へ戻った株が境界でちらつきます')
+assert.deepEqual(select(55), [1, 1])
+assert.equal(lod.getCurrentLevel(), 0)
+assert.ok(lod.levels[0].object.children.every(mesh => mesh.castShadow && mesh.receiveShadow))
+data.disposeCanopyLodCell(lod)
+nearThicket.dispose(); farThicket.dispose(); lodMaterial.dispose()
 for (const [name, shrub] of [
   ['近景', data.createRoadsideShrubGeometry()],
   ['遠景', data.createDistantRoadsideShrubGeometry()],
