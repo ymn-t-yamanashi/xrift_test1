@@ -43,7 +43,7 @@ import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, 
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
-import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
+import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
 import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getDistantForestTint, getForestCanopyColor } from './vegetationAppearance'
 import { getVegetationGroundTint } from './vegetationGroundTint'
@@ -3047,6 +3047,10 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     emissive: '#25351a', emissiveIntensity: 0.16,
   }), [teaTexture])
   const teaGeometry = useMemo(createTeaHedgeGeometry, [])
+  const teaSprigGeometry = useMemo(createTeaSprigGeometry, [])
+  const teaSprigMaterial = useMemo(() => new MeshStandardMaterial({
+    vertexColors: true, roughness: 0.53, side: DoubleSide,
+  }), [])
   const bambooGeometry = useMemo(createBambooGeometry, [])
   const mappedShrubGeometry = useMemo(createMappedShrubGeometry, [])
   const orchardNear = useMemo(() => createOrchardTreeGeometry(), [])
@@ -3170,14 +3174,21 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   ], [treeMatrices, nearInfillInstances, distantInstances])
   const cultivatedInstances = useMemo(() => {
     const tea: SpatialInstance[] = [], bamboo: SpatialInstance[] = [], shrub: SpatialInstance[] = [], orchard: SpatialInstance[] = []
+    const teaSprigs: SpatialInstance[] = []
+    const reverseSprigs = new Matrix4().makeRotationY(Math.PI)
     for (const plant of forestPlacements.cultivated) {
       const rotation = new Quaternion().setFromEuler(new Euler(0, -plant.angle, plant.slope, 'YXZ'))
       const matrix = plant.kind === 'tea' ? getTeaHedgeMatrix(plant)
         : new Matrix4().compose(new Vector3(plant.x, plant.y, plant.z), rotation, new Vector3(plant.scale, plant.scale, plant.scale))
       const entry = { matrix, color: new Color().setRGB(plant.shade, plant.shade, plant.shade) }
       ;(plant.kind === 'tea' ? tea : plant.kind === 'bamboo' ? bamboo : plant.kind === 'orchard' ? orchard : shrub).push(entry)
+      if (plant.kind === 'tea') {
+        // 剪定面の形を保ったまま、共有した葉の向きを区間ごとに変える。
+        const reverse = Math.abs(Math.floor(plant.x * 13) + Math.floor(plant.z * 17)) % 2 === 0
+        teaSprigs.push({ ...entry, matrix: reverse ? matrix.clone().multiply(reverseSprigs) : matrix })
+      }
     }
-    return { tea, bamboo, shrub, orchard }
+    return { tea, teaSprigs, bamboo, shrub, orchard }
   }, [forestPlacements])
   const shrubInstances = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) => {
     const yaw = Math.sin(position[0] * 0.73 + position[2] * 0.37) * Math.PI
@@ -3237,6 +3248,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     teaHedgeMaterial.dispose()
     teaTexture.dispose()
     teaGeometry.dispose()
+    teaSprigGeometry.dispose()
+    teaSprigMaterial.dispose()
     bambooGeometry.dispose()
     mappedShrubGeometry.dispose()
     orchardNear.dispose()
@@ -3253,7 +3266,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, teaSprigGeometry, teaSprigMaterial, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -3262,6 +3275,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <WoodlandInstances instances={forestPlacements.terrainWoodland} material={terrainWoodlandMaterial} />
       <SpatialInstances instances={cultivatedInstances.tea} geometry={teaGeometry} material={teaHedgeMaterial}
         maxDistance={240} cellSize={64} castShadow={false} />
+      <SpatialInstances instances={cultivatedInstances.teaSprigs} geometry={teaSprigGeometry} material={teaSprigMaterial}
+        maxDistance={14} cellSize={16} castShadow={false} />
       <SpatialInstances instances={cultivatedInstances.orchard} geometry={orchardSprigs} material={detailedBroadleafMaterial}
         maxDistance={18} cellSize={16} castShadow={false} />
       <CanopyInstances instances={cultivatedInstances.orchard} nearGeometry={orchardNear} farGeometry={orchardFar}

@@ -135,6 +135,55 @@ export const createTeaHedgeGeometry = () => {
   return geometry
 }
 
+// 近景の剪定面に、茶葉の細長い形と中央の折れを加える。
+export const createTeaSprigGeometry = () => {
+  const positions: number[] = [], colors: number[] = []
+  const profile = [[-0.62, 0.04], [-0.60, 0.42], [-0.38, 0.74], [0, 0.83],
+    [0.38, 0.74], [0.60, 0.42], [0.62, 0.04]]
+  const lengths = profile.slice(1).map(([z, y], i) => Math.hypot(z - profile[i][0], y - profile[i][1]))
+  const total = lengths.reduce((a, b) => a + b, 0)
+  const palette = ['#536f32', '#63803b', '#718849', '#48652e'].map(c => new Color(c))
+  for (let leaf = 0; leaf < 88; leaf++) {
+    const seed = leaf
+    const x = ((leaf % 11 + 0.15 + random(seed, 1, 71) * 0.7) / 11 - 0.5)
+      * (TEA_HEDGE_SEGMENT_LENGTH - 0.18)
+    let along = ((Math.floor(leaf / 11) + random(seed, 2, 73)) / 8) * total
+    let section = 0
+    while (section < lengths.length - 1 && along > lengths[section]) {
+      along -= lengths[section]; section++
+    }
+    const [za, ya] = profile[section], [zb, yb] = profile[section + 1]
+    const t = along / lengths[section]
+    const normal = new Vector3(0, zb - za, ya - yb).normalize()
+    const cross = new Vector3(0, yb - ya, zb - za).normalize()
+    const root = new Vector3(x, ya + (yb - ya) * t, za + (zb - za) * t).addScaledVector(normal, -0.014)
+    const angle = random(seed, 3, 79) * Math.PI * 2
+    const forward = new Vector3(Math.cos(angle), 0, 0).addScaledVector(cross, Math.sin(angle))
+      .addScaledVector(normal, 0.30 + random(seed, 4, 83) * 0.35).normalize()
+    const side = new Vector3().crossVectors(forward, normal).normalize()
+    const length = 0.085 + random(seed, 5, 89) * 0.045
+    const width = 0.015 + random(seed, 6, 97) * 0.009
+    const tip = root.clone().addScaledVector(forward, length)
+    const left1 = root.clone().addScaledVector(forward, length * 0.30).addScaledVector(side, width * 0.82)
+    const right1 = root.clone().addScaledVector(forward, length * 0.30).addScaledVector(side, -width * 0.82)
+    const left2 = root.clone().addScaledVector(forward, length * 0.65).addScaledVector(side, width)
+    const right2 = root.clone().addScaledVector(forward, length * 0.65).addScaledVector(side, -width)
+    const ridge1 = root.clone().addScaledVector(forward, length * 0.30).addScaledVector(normal, 0.006)
+    const ridge2 = root.clone().addScaledVector(forward, length * 0.65).addScaledVector(normal, 0.008)
+    const color = palette[Math.floor(random(seed, 7, 101) * palette.length)]
+    for (const v of [root, left1, ridge1, root, ridge1, right1,
+      left1, left2, ridge2, left1, ridge2, ridge1, ridge1, ridge2, right2, ridge1, right2, right1,
+      left2, tip, ridge2, ridge2, tip, right2]) {
+      positions.push(v.x, v.y, v.z); colors.push(color.r, color.g, color.b)
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 // 茶葉の細かな明暗を周期的な画像として生成する。
 export const createTeaLeafTexture = () => {
   const size = 256, pixels = new Uint8Array(size * size * 4)

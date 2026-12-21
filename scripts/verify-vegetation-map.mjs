@@ -69,6 +69,23 @@ for (let i = 0; i < teaColors.count; i++) {
 }
 assert.ok(teaColors.getY(3) > teaColors.getY(0), '剪定面は畝の下部より明るくする')
 const { Vector3 } = await import('../nihondaira-world/node_modules/three/build/three.module.js')
+const variants = [d.createTeaSprigGeometry(), d.createTeaSprigGeometry()]
+for (const geometry of variants) {
+  const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
+  assert.equal(position.count, 88 * 24, '茶葉の三角形数')
+  assert.ok([...position.array, ...normal.array].every(Number.isFinite))
+  for (let i = 0; i < position.count; i += 24) {
+    const root = new Vector3().fromBufferAttribute(position, i)
+    for (let j = 0; j < 24; j++) {
+      const vertex = new Vector3().fromBufferAttribute(position, i + j)
+      assert.ok(vertex.distanceTo(root) < 0.14, '茶葉の寸法')
+      assert.ok(Math.abs(vertex.x) < 1.22 && Math.abs(vertex.z) < 0.78 && vertex.y < 0.99,
+        '茶葉が畝から離れすぎています')
+    }
+  }
+}
+assert.deepEqual(variants[0].getAttribute('position').array, variants[1].getAttribute('position').array)
+variants.forEach(geometry => geometry.dispose())
 const teaPositions = tea.getAttribute('position'), ends = new Map()
 let joined = 0, maxJoinError = 0
 for (const plant of plants.filter(p => p.kind === 'tea')) {
