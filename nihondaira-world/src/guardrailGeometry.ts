@@ -3,9 +3,24 @@ import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getTerrainHeight } from './terrainHeight'
 import { getShoulderSurfaceHeight } from './terrainShoulder'
+import { getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint, RouteWorldPoint } from './route'
-import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
+import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
+
+// 低い擁壁の背面を通り、両端の手前から通常の柵位置へ滑らかにつなぐ。
+export const getPhysicalGuardrailClearance = (station: number, side: number) => {
+  let clearance: number = GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+  const smooth = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u) }
+  for (const wall of OBSERVED_LOW_RETAINING_WALLS) {
+    if (wall.side !== side || ('replacesGuardrail' in wall && wall.replacesGuardrail)) continue
+    const blend = smooth(Math.min(station - wall.fromDistanceMeters + 4, wall.toDistanceMeters + 4 - station) / 4)
+    const behindWall = wall.centerOffsetFromRoadEdgeMeters + 0.22 + 0.10
+    clearance = Math.max(clearance, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+      + (behindWall - GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS) * blend)
+  }
+  return clearance
+}
 
 const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof createRouteSegmentIndex>>()
 const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, number>>()
@@ -21,6 +36,11 @@ const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: numb
   if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
   const point = points[pointIndex], normal = getRoadCorridorNormal(points, pointIndex)
   const half = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
+  const x = point.x + normal.x * (half + clearance) * side
+  const z = point.z + normal.z * (half + clearance) * side
+  // 描画と同じ路肩三角形を優先する。
+  const surface = getTerrainShoulderSurfaceHeight(x, z, points, index)
+  if (surface !== null) { heights.set(key, surface); return surface }
   const outer = (half + WORLD_CONFIG.terrainRoadCutMargin) * side
   const outerHeight = getTerrainHeight(point.x + normal.x * outer, point.z + normal.z * outer, points, index).height + 0.01
   const height = getShoulderSurfaceHeight(point, side, half + clearance, outerHeight)
@@ -69,7 +89,9 @@ export const getGuardrailSampleIndices = (
       ? VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
     const edge = (i: number) => {
       const p = points[i], n = getRoadCorridorNormal(points, i)
-      const offset = (getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2 + clearance) * side
+      const actualClearance = clearance === GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+        ? getPhysicalGuardrailClearance(p.distanceMeters, side) : clearance
+      const offset = (getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2 + actualClearance) * side
       return { x: p.x + n.x * offset, z: p.z + n.z * offset }
     }
     const start = edge(a), end = edge(b), dx = end.x - start.x, dz = end.z - start.z
@@ -95,10 +117,12 @@ export const getGuardrailCenter = (
 ) => {
   const point = points[pointIndex]
   const miter = getRoadCorridorNormal(points, pointIndex)
-  const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)
+  const clearance = roadEdgeClearanceMeters === GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+    ? getPhysicalGuardrailClearance(point.distanceMeters, side) : roadEdgeClearanceMeters
+  const offset = getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), clearance)
   return {
     x: point.x + miter.x * offset * side,
-    y: getGuardrailGroundHeight(points, pointIndex, side, roadEdgeClearanceMeters) + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
+    y: getGuardrailGroundHeight(points, pointIndex, side, clearance) + GUARDRAIL_GEOMETRY.beamCenterHeightMeters,
     z: point.z + miter.z * offset * side,
   }
 }

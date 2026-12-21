@@ -371,7 +371,7 @@ assert.equal(guardrailPostDistances.at(-1), Math.floor(ROUTE_LENGTH_METERS / GUA
 assert.ok(guardrailPostDistances.every((distance, index) => distance % GUARDRAIL_POST_SPACING_METERS === 0 && (index === 0 || distance - guardrailPostDistances[index - 1] === GUARDRAIL_POST_SPACING_METERS)), 'ガードレール支柱の間隔')
 assert.ok(worldSource.includes('getGuardrailPostDistances(ROUTE_LENGTH_METERS)'), 'ガードレール支柱配置がルート長に接続されていません')
 assert.ok(worldSource.includes('appendTerrainShoulderSurface(points, routeSegmentIndex') && worldSource.includes('createDrainageGeometry(vertices, channelIndices, channelUvs)'), 'Street Viewで確認した擁壁沿い側溝の近似形状がありません')
-assert.ok(worldSource.includes('const getGuardrailCenter =') && worldSource.includes('getRoadCorridorNormal(points, pointIndex)') && roadGeometrySource.includes('export const getRoadCorridorNormal') && worldSource.includes('getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), roadEdgeClearanceMeters)'), '路肩を含む道路端から柵位置を算出する共通計算がありません')
+assert.ok(worldSource.includes('const getGuardrailCenter =') && worldSource.includes('getRoadCorridorNormal(points, pointIndex)') && roadGeometrySource.includes('export const getRoadCorridorNormal') && worldSource.includes('getGuardrailOffsetFromCenterline(getRoadSurfaceWidthAtDistance(point.distanceMeters), clearance)') && worldSource.includes('getPhysicalGuardrailClearance(point.distanceMeters, side)'), '路肩を含む道路端から柵位置を算出する共通計算がありません')
 assert.ok(worldSource.includes('pointIndexByDistance.get(distanceMeters)'), '支柱位置の距離アンカー索引がありません')
 assert.ok(worldSource.includes('getGuardrailCenter(points, pointIndex, side)'), '支柱がビームと共通のミター線形にありません')
 assert.ok(worldSource.includes('GUARDRAIL_BEAM_PROFILE'), 'ビームの波形断面がありません')
