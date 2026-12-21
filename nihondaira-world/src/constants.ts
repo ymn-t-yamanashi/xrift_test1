@@ -1,4 +1,5 @@
 import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
+import { getObservedRoadWidth } from './observedRoadWidths'
 
 export const WORLD_CONFIG = {
   terrainMargin: 120,
@@ -28,7 +29,7 @@ export const ROAD_SHOULDER_WIDTH_PER_SIDE_METERS = 0.5
 export const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14
 export const ROAD_SURFACE_Y_OFFSET_METERS = 0.02
 
-export const getRoadWidthAtDistance = (distanceMeters: number) => {
+export const getCensusRoadWidthAtDistance = (distanceMeters: number) => {
   let widthMeters: number = ROAD_WIDTH_PROFILE[0].widthMeters
   for (const segment of ROAD_WIDTH_PROFILE.slice(1)) {
     const start = segment.fromDistanceMeters - ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS
@@ -43,6 +44,10 @@ export const getRoadWidthAtDistance = (distanceMeters: number) => {
   }
   return widthMeters
 }
+
+// 航空画像で両側の白線を照合できた区間だけ、代表幅を補正する。
+export const getRoadWidthAtDistance = (distanceMeters: number) =>
+  getObservedRoadWidth(distanceMeters, getCensusRoadWidthAtDistance(distanceMeters))
 
 export const getRoadSurfaceWidthAtDistance = (distanceMeters: number) =>
   getRoadWidthAtDistance(distanceMeters) + ROAD_SHOULDER_WIDTH_PER_SIDE_METERS * 2

@@ -60,3 +60,17 @@ node scripts/verify-aerial-road-markings.mjs
 ```
 
 ローカル画面は `/bench/?preview-aerial-marks=4434` または `/bench/?preview-aerial-marks=5241` で確認できる。
+
+## オルソ画像を参考にした道路幅
+
+同じ静岡県の2021年オルソ画像を中心線に沿って5m間隔で照合し、左右の白線らしい明部を抽出した。白線中心と横方向に0.6m離れた位置の明度差を周辺1.2mで比較した。照合した57断面の白線候補の明度差中央値は62.4。候補の左右位置と評価値は [CSV](data/shizuoka-ortho-road-widths.csv) に記録した。明度差は白線であることや現地寸法を保証しない。
+
+画像で幅の変化を確認しやすい5区間に推定値を適用した。中心線から左右対称の車道幅を使い、白線中心間隔にモデル上の線位置分0.36mを加える。断面間と代表幅への接続は滑らかに補間する。左右各0.5mの路肩は従来の仮定を維持する。樹冠、影、線の取り違え、中心線との位置差や撮影後の変更が誤差となる。画像上の左右非対称や実際の路肩幅は再現していない。中心線と縦断標高は変更していない。
+
+```sh
+# 取得済みデータで再照合。未取得の図郭が必要な場合のみ --fetch を付ける
+python3 scripts/audit-shizuoka-ortho-widths.py --cache /path/to/ortho-cache
+node scripts/verify-observed-road-widths.mjs
+```
+
+幅の広い区間は `/bench/?preview-aerial-marks=3625` と `/bench/?preview-aerial-marks=4805` で確認できる。
