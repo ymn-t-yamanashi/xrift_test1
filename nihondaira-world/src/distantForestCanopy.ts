@@ -25,9 +25,12 @@ export const getDistantForestCoverage = (x: number, z: number) =>
   getVegetationForestCoverage(x, z, getForestLandUseCoverage(x, z))
 
 // 遠景の森林区分に、地表と連続する推定林冠を重ねる。
-export const createDistantForestCanopy = (surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4) => {
+export const createDistantForestCanopy = (
+  surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4, adaptive = false,
+) => {
   if (!Number.isInteger(subdivisions) || subdivisions < 1 || subdivisions > 4)
     throw new RangeError('林冠の分割数が不正です')
+  if (adaptive && subdivisions !== 4) throw new RangeError('可変分割には4分割が必要です')
   const p = surface.getAttribute('position'), faces = surface.getIndex()
   if (!p || !faces) throw new Error('林冠には地形の三角面が必要です')
   const route = createRouteSegmentIndex(points), grid = getTerrainPlacementGrid(points)
@@ -94,19 +97,38 @@ export const createDistantForestCanopy = (surface: BufferGeometry, points: reado
       getDistantForestCoverage(bx, bz), getDistantForestCoverage(cx, cz)) < 0.35) continue
     const distance = getNearestRouteProjection(mx, mz, points, route).nearestDistance
     if (distance + radius < 300 || distance - radius > 2300) continue
+    const at = (u: number, v: number) => vertex(ax * (1 - u - v) + bx * u + cx * v,
+      ay * (1 - u - v) + by * u + cy * v, az * (1 - u - v) + bz * u + cz * v)
+    // 道路周辺と地形の接続線は細かく保つ。共有辺は中点の座標で同じ分割数を選ぶ。
+    const edgeDivisions = (x: number, z: number) => {
+      if (!adaptive) return subdivisions
+      const east = grid.minX + grid.cellsX * grid.stepX, south = grid.minZ + grid.cellsZ * grid.stepZ
+      const seam = Math.min(Math.abs(x - grid.minX), Math.abs(x - east), Math.abs(z - grid.minZ), Math.abs(z - south))
+      return seam < 60 || getNearestRouteProjection(x, z, points, route).nearestDistance < 750 ? 4 : 2
+    }
+    const divisions = [edgeDivisions((ax + bx) / 2, (az + bz) / 2),
+      edgeDivisions((bx + cx) / 2, (bz + cz) / 2), edgeDivisions((cx + ax) / 2, (cz + az) / 2)]
+    if (divisions.some(n => n !== divisions[0])) {
+      // 分割数が異なる辺の間は中心から結び、隣の三角形との隙間を防ぐ。
+      const corners = [[0, 0], [1, 0], [0, 1]]
+      const perimeter = divisions.flatMap((n, edge) => Array.from({ length: n }, (_, j) => {
+        const a = corners[edge], b = corners[(edge + 1) % 3], t = j / n
+        return at(a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t)
+      }))
+      const center = at(1 / 3, 1 / 3)
+      for (let j = 0; j < perimeter.length; j++) triangle(center, perimeter[j], perimeter[(j + 1) % perimeter.length])
+      continue
+    }
+    const count = divisions[0]
     const rows: ReturnType<typeof vertex>[][] = []
-    for (let u = 0; u <= subdivisions; u++) {
+    for (let u = 0; u <= count; u++) {
       const row: ReturnType<typeof vertex>[] = []
-      for (let v = 0; v <= subdivisions - u; v++) {
-        const s = u / subdivisions, t = v / subdivisions
-        row.push(vertex(ax * (1 - s - t) + bx * s + cx * t,
-          ay * (1 - s - t) + by * s + cy * t, az * (1 - s - t) + bz * s + cz * t))
-      }
+      for (let v = 0; v <= count - u; v++) row.push(at(u / count, v / count))
       rows.push(row)
     }
-    for (let u = 0; u < subdivisions; u++) for (let v = 0; v < subdivisions - u; v++) {
+    for (let u = 0; u < count; u++) for (let v = 0; v < count - u; v++) {
       triangle(rows[u][v], rows[u + 1][v], rows[u][v + 1])
-      if (v < subdivisions - u - 1) triangle(rows[u + 1][v], rows[u + 1][v + 1], rows[u][v + 1])
+      if (v < count - u - 1) triangle(rows[u + 1][v], rows[u + 1][v + 1], rows[u][v + 1])
     }
   }
   const geometry = new BufferGeometry()

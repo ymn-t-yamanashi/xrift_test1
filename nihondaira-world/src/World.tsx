@@ -2592,8 +2592,8 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
   const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
   const forestCanopies = useMemo(() => [
     createDistantForestCanopy(geometries.terrain, ROAD_RENDER_POINTS, 1),
-    createDistantForestCanopy(horizon, ROAD_RENDER_POINTS),
-    createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS),
+    createDistantForestCanopy(horizon, ROAD_RENDER_POINTS, 4, true),
+    createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS, 4, true),
   ], [geometries, horizon, surroundings])
   const forestCanopyCells = useMemo(() => forestCanopies.flatMap(surface =>
     partitionIndexedGeometry(surface, 480)), [forestCanopies])
