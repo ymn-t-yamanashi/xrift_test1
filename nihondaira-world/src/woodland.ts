@@ -1,5 +1,6 @@
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { getWoodlandLandUseWeight } from './landUseTint'
+import { getFarmlandInfluence } from './farmland'
 import { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
@@ -67,6 +68,7 @@ export const createWoodlandTrees = (
         const patch = (Math.sin(x / 39 + 0.6) * Math.cos(z / 47) + 1) / 2
         if (sample(station, side, row, 2) > fade * (0.66 + 0.32 * patch)) continue
         // 林内の追加配置だけに土地利用を使い、道路際の既存の樹木は維持する。
+        if (sample(station, side, row, 12) < getFarmlandInfluence(x, z)) continue
         const mapped = getVegetationKind(x, z)
         if (mapped !== null && !isMappedForest(mapped)) continue
         if (mapped === null && sample(station, side, row, 7) > getWoodlandLandUseWeight(x, z)) continue

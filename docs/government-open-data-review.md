@@ -69,3 +69,19 @@ node scripts/verify-summit-parking.mjs
 ```sh
 node scripts/verify-summit-parking-simplification.mjs
 ```
+
+## 農林水産省の筆ポリゴン
+
+[筆ポリゴンデータ（2026年度公開）](https://www.maff.go.jp/j/tokei/census/shuraku_data/2025/mb/index.html)の静岡県分を使用した。[利用規約](https://www.maff.go.jp/j/tokei/porigon/attach/pdf/hudeporidl-1.pdf)は出典表示と加工の明記を求め、商用利用も認めている。ワールドの出典欄に提供元と加工内容を表示する。
+
+公開データの区画をルートから320m以内で抽出し、1mで簡略化して0.5m単位のモデル座標に変換した。306区画のうち田は5区画。畑の作物は区別できないため、茶畑の位置は確定しない。画像由来の樹冠と道路・地形の高さは維持し、手続き生成の林内樹木だけを農地内で抑え、境界の外側4mで徐々に通常の配置へ戻す。比較検査では農地内の追加樹木候補92本が除外された。
+
+筆ポリゴンは空中写真等の目視判読に基づき、現地測量や権利境界の確認は行われていない。区画の形状や地目は現況と異なる場合がある。農地の実際の作物、個々の樹木位置、茶畝の向きは未確認。
+
+```sh
+# 静岡県の分割ZIPを番号順に結合して展開した FlatGeobuf を指定する
+uv run --no-project --with pyogrio --with shapely --with pyproj python scripts/extract-maff-farmland.py --input /path/to/MB0001_2026_2025_22.fgb --check
+node scripts/verify-maff-farmland.mjs
+```
+
+[国土数値情報の河川データ](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W05.html)は非商用の利用条件が示されているため、ワールドには採用していない。[静岡市河川水路網図](https://opendata.pref.shizuoka.jp/dataset/12310.html)はカタログにCC BYとあるが、案内先を取得できず形状を照合できなかった。

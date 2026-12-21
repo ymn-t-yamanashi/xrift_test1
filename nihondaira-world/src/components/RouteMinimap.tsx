@@ -423,6 +423,11 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             （加工）
           </span>
           <span>
+            <a href="https://www.maff.go.jp/j/tokei/porigon/" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>農林水産省 筆ポリゴンデータ（2026年度公開）</a>
+            （農地形状を加工）
+          </span>
+          <span>
             海岸線 · <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 国土数値情報 行政区域（2025年）</a>
             {' · '}<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener noreferrer"

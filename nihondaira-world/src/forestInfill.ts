@@ -2,6 +2,7 @@ import { Color, CylinderGeometry, DataTexture, Float32BufferAttribute, LinearFil
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry } from './forestGeometry'
 import { getForestLandUseCoverage } from './landUseTint'
+import { getFarmlandInfluence } from './farmland'
 import { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -62,6 +63,7 @@ export const createForestInfill = (
       const x = (col + 0.5 + (random(col, row, 1) - 0.5) * 0.85) * spacing
       const z = (row + 0.5 + (random(col, row, 2) - 0.5) * 0.85) * spacing
       if (x < grid.minX + 2 || x > maxX - 2 || z < grid.minZ + 2 || z > maxZ - 2) continue
+      if (random(col, row, 12) < getFarmlandInfluence(x, z)) continue
       const mapped = getVegetationKind(x, z)
       const coverage = mapped === null ? getForestLandUseCoverage(x, z) : isMappedForest(mapped) ? 1 : 0
       if (coverage < 0.72 || random(col, row, 3) > coverage * 0.94) continue
