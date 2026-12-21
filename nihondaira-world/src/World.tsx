@@ -94,6 +94,7 @@ import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTextu
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
+import { createAerialRoadLetteringGeometry, createAerialRoadLetteringTexture } from './aerialRoadLettering'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
 import { createSummitApproachMarkings } from './summitApproachMarkings'
 import { createAerialCanopyTrees, createOuterCanopyTrees, getCanopyTreeHeightScale, getCanopyTreeScale, isAerialCanopyCovered } from './aerialCanopy'
@@ -1350,6 +1351,18 @@ const AerialCurveMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const AerialRoadLettering = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createAerialRoadLetteringGeometry(points, createRouteSegmentIndex(points)), [points])
+  const texture = useMemo(createAerialRoadLetteringTexture, [])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => () => texture.dispose(), [texture])
+  return (
+    <mesh geometry={geometry} receiveShadow>
+      <meshStandardMaterial map={texture} color="#d3d2c8" transparent opacity={0.9} alphaTest={0.02} depthWrite={false} roughness={1} side={DoubleSide} />
+    </mesh>
+  )
+}
+
 const AerialRoadMedian = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createAerialMedianGeometry(points), [points])
   useEffect(() => () => geometry.dispose(), [geometry])
@@ -2009,6 +2022,7 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
       <ObservedPavementChevrons points={points} />
       <AerialRoadChevrons points={points} />
       <AerialCurveMarkings points={points} />
+      <AerialRoadLettering points={points} />
       <AerialRoadMedian points={points} />
       <SummitApproachMarkings points={points} />
       <ObservedParkwayCrosswalk points={points} />
