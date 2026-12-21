@@ -21,6 +21,7 @@ export const SunLight = ({ worldRootRef }: { worldRootRef: RefObject<Group | nul
     <>
       <primitive object={target} />
       <directionalLight name="WorldSun" ref={lightRef} target={target} position={[...SUN_OFFSET]} intensity={1.7} castShadow
+        shadow-bias={-0.0005} shadow-normalBias={0.15}
         shadow-mapSize-width={SUN_SHADOW_SIZE} shadow-mapSize-height={SUN_SHADOW_SIZE}
         shadow-camera-far={140} shadow-camera-left={SUN_SHADOW_BOUNDS.left}
         shadow-camera-right={SUN_SHADOW_BOUNDS.right} shadow-camera-top={SUN_SHADOW_BOUNDS.top}

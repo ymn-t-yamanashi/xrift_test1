@@ -10,6 +10,7 @@ import { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summit
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getBuildingRoofLayout } from './buildingRoof'
+import { getBuildingRooftopEquipment } from './buildingRooftop'
 import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
 import { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
@@ -169,6 +170,8 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
   const windowColor = new Color('#70838a'), frameColor = new Color('#96988e')
   const skyReflection = new Color('#a4b4b7')
   const foundationColor = new Color('#858176'), foundationJoint = new Color('#77736a')
+  const equipmentWall = new Color('#a6a599'), equipmentBase = new Color('#696b65')
+  const grille = new Color('#515958'), grilleSlat = new Color('#848b86')
   for (const site of getMappedBuildingSites()) {
     const { outline } = site
     const ground = (x: number, z: number) => {
@@ -221,7 +224,40 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
     } else {
       const roofPoints = outline.map(([x, z]): Vertex => [x, top, z])
       const triangles = ShapeUtils.triangulateShape(outline.map(([x, z]) => new Vector2(x, z)), [])
-      face(body, roofPoints, roof, triangles)
+      // 三角形分割の向きを上向きにそろえ、影の法線補正にも使う。
+      face(body, roofPoints, roof, triangles.map(t => [...t].reverse()))
+      if (site.source === 'plateau') for (const equipment of getBuildingRooftopEquipment(
+        outline, site.usages, site.area, site.heightMeters, site.floors,
+      )) {
+        const { corners, height, kind } = equipment
+        const point = (u: number, v: number, y: number): Vertex => [
+          corners[0][0] + (corners[1][0] - corners[0][0]) * u + (corners[3][0] - corners[0][0]) * v,
+          top + y,
+          corners[0][1] + (corners[1][1] - corners[0][1]) * u + (corners[3][1] - corners[0][1]) * v,
+        ]
+        const ring = (y: number) => [point(0, 0, y), point(1, 0, y), point(1, 1, y), point(0, 1, y)]
+        const sides = (low: number, high: number, color: Color) => {
+          const a = ring(low), b = ring(high)
+          for (let i = 0; i < 4; i++) quad(body, [a[(i + 1) % 4], a[i], b[i], b[(i + 1) % 4]], color)
+        }
+        sides(0, 0.12, equipmentBase)
+        sides(0.12, height, equipmentWall)
+        quad(body, ring(height).reverse(), equipmentWall)
+        if (kind === 'vent') {
+          // 屋上換気設備の上面に、暗い開口と細い羽根を重ねる。
+          quad(glass, [point(0.1, 0.12, height + 0.01), point(0.9, 0.12, height + 0.01),
+            point(0.9, 0.88, height + 0.01), point(0.1, 0.88, height + 0.01)], grille)
+          for (let slat = 1; slat <= 5; slat++) {
+            const u = 0.1 + slat * 0.8 / 6
+            quad(glass, [point(u, 0.12, height + 0.02), point(u + 0.025, 0.12, height + 0.02),
+              point(u + 0.025, 0.88, height + 0.02), point(u, 0.88, height + 0.02)], grilleSlat)
+          }
+        } else {
+          // 階段室の扉を外壁よりわずかに前へ出す。
+          quad(glass, [point(0.3, -0.005, 0.13), point(0.7, -0.005, 0.13),
+            point(0.7, -0.005, height - 0.18), point(0.3, -0.005, height - 0.18)], equipmentBase)
+        }
+      }
     }
     for (const [edgeIndex, { a, b, length, bottom }] of edges.entries()) {
       if (length < 0.001) continue
@@ -231,14 +267,15 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
         const t0 = j / (bottom.length - 1), t1 = (j + 1) / (bottom.length - 1)
         const x0 = a[0] + dx * length * t0, z0 = a[1] + dz * length * t0
         const x1 = a[0] + dx * length * t1, z1 = a[1] + dz * length * t1
-        quad(body, [[x0, bottom[j], z0], [x1, bottom[j + 1], z1], [x1, base, z1], [x0, base, z0]], foundationColor)
+        const outward = orientation > 0 ? [[0, 2, 1], [0, 3, 2]] : [[0, 1, 2], [0, 2, 3]]
+        face(body, [[x0, bottom[j], z0], [x1, bottom[j + 1], z1], [x1, base, z1], [x0, base, z0]], foundationColor, outward)
         const wallVertices: readonly Vertex[] = [[x0, base, z0], [x1, base, z1], [x1, eave, z1], [x0, eave, z0]]
         if (usesBuildingFacadeSurface(site)) {
           const scale = BUILDING_FACADE_SURFACE_PERIOD_METERS, phase = (site.id % 7) / 7
           const u0 = phase + length * t0 / scale, u1 = phase + length * t1 / scale, v1 = (eave - base) / scale
-          face(body, wallVertices, wall, [[0, 1, 2], [0, 2, 3]], facadeIndices,
+          face(body, wallVertices, wall, outward, facadeIndices,
             [[u0, 0], [u1, 0], [u1, v1], [u0, v1]])
-        } else quad(body, wallVertices, wall)
+        } else face(body, wallVertices, wall, outward)
       }
       const edge = (t: number, y: number, inset: number): Vertex => [a[0] + dx * t - nx * inset, y, a[1] + dz * t - nz * inset]
       if (!layout) {

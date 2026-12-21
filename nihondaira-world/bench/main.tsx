@@ -21,6 +21,8 @@ import { getRoadsidePulloutPoint } from '../src/roadsidePullout'
 import { getRoadVergePoint, getRoadVergeWidth } from '../src/roadsidePavedVerge'
 import { getRoadsidePulloutWidth, ROADSIDE_PULLOUT } from '../src/roadsidePulloutData'
 import { getRoadsideParkingHeight } from '../src/roadsideParking'
+import { getMappedBuildingSites, getMappedBuildingBaseHeight } from '../src/mappedBuildings'
+import { getBuildingRooftopEquipment } from '../src/buildingRooftop'
 import { ROUTE_POINTS } from '../src/route'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
@@ -43,6 +45,7 @@ const guardrailPreview = new URLSearchParams(location.search).get('preview-guard
 const courseEndPreview = new URLSearchParams(location.search).get('preview-course-end') === '1'
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking')
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
+const rooftopPreview = new URLSearchParams(location.search).get('preview-rooftop')
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
 const distancePostPreview = new URLSearchParams(location.search).get('preview-distance-post')
@@ -54,6 +57,24 @@ const repairPreviewFaces = repairPreview ? createRoadRepairFaces().filter(face =
 const crackPreviewFaces = crackPreview ? createRoadCrackFaces(createRoadRepairFaces()) : []
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+const rooftopSite = rooftopPreview ? getMappedBuildingSites().filter(site => site.source === 'plateau'
+  && getBuildingRooftopEquipment(site.outline, site.usages, site.area, site.heightMeters, site.floors).length)
+  [Math.max(0, Number(rooftopPreview) - 1)] : undefined
+const rooftopTarget = rooftopSite ? (() => {
+  const ground = (x: number, z: number) => getTerrainPlacementHeight(x, z, ROAD_RENDER_POINTS, routeIndex,
+    getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex))
+  let highest = -Infinity
+  rooftopSite.outline.forEach(([x, z], i) => {
+    const [bx, bz] = rooftopSite.outline[(i + 1) % rooftopSite.outline.length]
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - x, bz - z) / 4))
+    for (let j = 0; j <= steps; j++) highest = Math.max(highest, ground(x + (bx - x) * j / steps, z + (bz - z) * j / steps))
+  })
+  const corners = getBuildingRooftopEquipment(rooftopSite.outline, rooftopSite.usages, rooftopSite.area,
+    rooftopSite.heightMeters, rooftopSite.floors)[0].corners
+  return new Vector3((corners[0][0] + corners[2][0]) / 2,
+    getMappedBuildingBaseHeight(rooftopSite, highest, ROAD_RENDER_POINTS, routeIndex) + rooftopSite.heightMeters,
+    (corners[0][1] + corners[2][1]) / 2)
+})() : undefined
 const previewPost = distancePostPreview ? createDistancePostPlacements(ROAD_RENDER_POINTS, ROUTE_POINTS, (x, z) =>
   getTerrainPlacementHeight(x, z, ROAD_RENDER_POINTS, routeIndex, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex)))
   .find((post) => post.distance === Number(distancePostPreview)) : undefined
@@ -165,6 +186,9 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = 832, z = 350
       target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 1.0, z)
+    } else if (rooftopTarget) {
+      target.copy(rooftopTarget).y += 0.7
+      position.copy(rooftopTarget).add(new Vector3(9, 10, 9))
     } else if (buildingPreview) {
       const frame = getRoadRenderPointAtDistance(6452)
       position.set(frame.x, frame.y + 1.65, frame.z)
@@ -397,7 +421,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

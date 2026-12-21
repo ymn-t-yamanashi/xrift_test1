@@ -58,6 +58,19 @@ for (const site of sites.filter(s => s.usages.some(u => ['411', '412', '413', '4
   assert.equal(d.usesBuildingFacadeSurface(site), false, '住宅や出典のない建物に外壁仕上げを適用しています')
 }
 const groups = body.groups, bodyIndex = body.getIndex(), bodyPosition = body.getAttribute('position'), bodyUv = body.getAttribute('uv')
+let upwardRoofFaces = 0
+for (let i = 0; i < bodyIndex.count; i += 3) {
+  const a = bodyIndex.getX(i), b = bodyIndex.getX(i + 1), c = bodyIndex.getX(i + 2)
+  if (Math.abs(bodyPosition.getY(a) - bodyPosition.getY(b)) > 0.001
+    || Math.abs(bodyPosition.getY(a) - bodyPosition.getY(c)) > 0.001) continue
+  const normalY = (bodyPosition.getZ(b) - bodyPosition.getZ(a)) * (bodyPosition.getX(c) - bodyPosition.getX(a))
+    - (bodyPosition.getX(b) - bodyPosition.getX(a)) * (bodyPosition.getZ(c) - bodyPosition.getZ(a))
+  if (Math.abs(normalY) > 10) {
+    assert.ok(normalY > 0, '広い水平屋根の法線は上向きにそろえてください')
+    upwardRoofFaces++
+  }
+}
+assert.ok(upwardRoofFaces > 10, '水平屋根の検証対象が不足しています')
 assert.equal(groups.length, 2)
 assert.equal(groups[0].start, 0)
 assert.equal(groups[0].count, groups[1].start)
@@ -65,7 +78,7 @@ assert.equal(groups[1].start + groups[1].count, bodyIndex.count)
 assert.equal(groups[1].materialIndex, 1)
 assert.equal(groups[1].count % 6, 0)
 for (let i = groups[1].start; i < bodyIndex.count; i += 6) {
-  const a = bodyIndex.getX(i), b = bodyIndex.getX(i + 1), c = bodyIndex.getX(i + 2)
+  const a = bodyIndex.getX(i), b = a + 1, c = a + 2
   const length = Math.hypot(bodyPosition.getX(a) - bodyPosition.getX(b), bodyPosition.getZ(a) - bodyPosition.getZ(b))
   assert.ok(Math.abs((bodyUv.getX(b) - bodyUv.getX(a)) * d.BUILDING_FACADE_SURFACE_PERIOD_METERS - length) < 0.002,
     '外壁の横方向の模様が伸びています')
