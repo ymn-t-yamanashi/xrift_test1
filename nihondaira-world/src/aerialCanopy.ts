@@ -1,5 +1,6 @@
 import { AERIAL_CANOPY_CANDIDATES, AERIAL_CANOPY_COVERAGE } from './aerialCanopyData'
 import { AERIAL_CROWN_RADII_DM, OUTER_CROWN_RADII_DM } from './canopyCrownWidths'
+import { AERIAL_CANOPY_COLOR, OUTER_CANOPY_COLOR } from './canopyColorData'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { ROAD_CENTERLINE_POINTS } from './route'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
@@ -77,6 +78,7 @@ export const createAerialCanopyTrees = (
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
   return [{ x, z, scale, crownWidthFactor, species, station, offset, heightDm: AERIAL_CANOPY_HEIGHTS_DM[index] ?? 0,
     heightConfidence: AERIAL_CANOPY_CONFIDENCE_PERCENT[index] ?? 0,
+    canopyTint: AERIAL_CANOPY_COLOR[index] ?? 0,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })
 
@@ -94,5 +96,6 @@ export const createOuterCanopyTrees = (
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
   return [{ x, z, scale, crownWidthFactor, species, station, offset, heightDm: OUTER_CANOPY_HEIGHTS_DM[index] ?? 0,
     heightConfidence: OUTER_CANOPY_CONFIDENCE_PERCENT[index] ?? 0,
+    canopyTint: OUTER_CANOPY_COLOR[index] ?? 0,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })

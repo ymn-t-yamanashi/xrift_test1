@@ -29,7 +29,7 @@ export const getDistantBroadleafVariant = (x: number, z: number) =>
 
 export interface ForestInfillTree {
   x: number; y: number; z: number; scale: [number, number, number]
-  yaw: number; species: 'broadleaf' | 'conifer'; shade: number; near: boolean
+  yaw: number; species: 'broadleaf' | 'conifer'; shade: number; near: boolean; canopyTint?: number
 }
 
 // 公開土地利用の森林域を優先し、道路近傍の既存樹木から山側へ林冠をつなぐ。

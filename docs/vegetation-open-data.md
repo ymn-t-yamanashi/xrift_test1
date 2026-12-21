@@ -143,3 +143,15 @@ node scripts/verify-distant-forest-canopy.mjs
 沿道と林内の樹幹に、配置の回転・縮尺を反映した固定衝突面を設ける。128m区画ごとにまとめ、徒歩と飛行の移動判定に使う。枝葉は衝突面に含めない。樹幹の断面は描画形状に合わせた六角形の近似で、現地の幹径の実測値ではない。
 
 `node scripts/verify-tree-trunk-collision.mjs` で形状、区画、カプセルの通過阻止を検証する。XRift実機での操作は未確認。
+
+### オルソ画像による樹冠の色差
+
+静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像から、沿道とその奥の樹冠候補の周囲24方向を照合した。緑の画素が十分にある候補の色相・明度を地域の中央値と比較し、色相は最大0.0175、明度は最大0.035の補正に抑える。画像の色を照明下の葉の色として直接使用しない。色を判定できない候補と画像外の樹木は従来の色を維持する。
+
+沿道4,327候補、外側6,276候補で3組の画素を使い、補正に使わない1組との正規化誤差はそれぞれ0.687→0.107、0.779→0.125だった。近接画素には相関があり、樹種や葉の実測色、現地の色再現精度は未確認。位置・樹高・形状は維持する。出典は[県の公開データ](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)のCC BY 4.0。
+
+```sh
+# numpy、Pillow、pyproj が必要。取得済みオルソZIPを使用する。
+python3 scripts/derive-canopy-colors.py --cache /path/to/ortho-cache --check
+node scripts/verify-canopy-colors.mjs
+```

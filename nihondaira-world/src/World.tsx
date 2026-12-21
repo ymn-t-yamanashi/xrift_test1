@@ -2855,7 +2855,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     const museumZ = museumFrame.point.z + museumFrame.normal.z * museumSign.lateralOffsetMeters * museumSign.side
     const isClearOfMuseumSign = (x: number, z: number, radius: number) =>
       Math.hypot(x - museumX, z - museumZ) > museumSign.widthMeters / 2 + radius
-    const trees: Array<{ position: [number, number, number]; scale: number; crownWidthFactor?: number; heightDm?: number; heightConfidence?: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; woodland?: boolean }> = []
+    const trees: Array<{ position: [number, number, number]; scale: number; crownWidthFactor?: number; heightDm?: number; heightConfidence?: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; canopyTint?: number; woodland?: boolean }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
 
@@ -2938,7 +2938,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         tree.scale * Math.max(1, tree.crownWidthFactor), getCanopyTreeHeightScale(tree.scale * 1.23, tree.species, tree.heightDm, tree.heightConfidence),
         getCanopyTreeHeightScale(tree.scale * 0.82, tree.species, tree.heightDm, tree.heightConfidence))) continue
       trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, crownWidthFactor: tree.crownWidthFactor, species: tree.species,
-        heightDm: tree.heightDm, heightConfidence: tree.heightConfidence, foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
+        heightDm: tree.heightDm, heightConfidence: tree.heightConfidence, canopyTint: tree.canopyTint,
+        foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
 
     const outerTrees = createOuterCanopyTrees((x, z, scale) =>
@@ -2953,7 +2954,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         tree.scale * Math.max(1, tree.crownWidthFactor), verticalScale)) continue
       outerInfill.push({ x: tree.x, y: height, z: tree.z, species: tree.species,
         scale: getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.83 + tree.foliageHue * 0.17, verticalScale / tree.scale),
-        yaw: tree.foliageHue * Math.PI * 2, shade: 0.8 + tree.foliageLightness * 0.2, near: true })
+        yaw: tree.foliageHue * Math.PI * 2, shade: 0.8 + tree.foliageLightness * 0.2, near: true, canopyTint: tree.canopyTint })
     }
 
     const woodland = createWoodlandTrees(points, routeSegmentIndex,
@@ -3104,7 +3105,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }),
     [],
   )
-  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, crownWidthFactor = 1, heightDm = 0, heightConfidence = 0, species, foliageHue, foliageLightness, woodland }) => {
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, crownWidthFactor = 1, heightDm = 0, heightConfidence = 0, species, foliageHue, foliageLightness, canopyTint, woodland }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
     // 幹と樹冠に同じ成長比率を使い、樹形の高さと横幅に個体差を付ける。
@@ -3117,7 +3118,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       0.90 + shapeSample(1) * 0.10, 0.80 + shapeSample(3) * 0.20, verticalScale / scale))
     const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
     const broadleaf = species === 'broadleaf'
-    const canopyColor = getForestCanopyColor(getForestCommunity(position[0], position[2]), species, foliageHue, foliageLightness)
+    const canopyColor = getForestCanopyColor(getForestCommunity(position[0], position[2]), species, foliageHue, foliageLightness, canopyTint)
     return {
       canopyColor,
       woodland: !!woodland,
@@ -3159,7 +3160,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
         new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
       const hue = tree.yaw / (Math.PI * 2), lightness = (tree.shade - 0.8) / 0.2
-      const color = getForestCanopyColor(getForestCommunity(tree.x, tree.z), tree.species, hue, lightness)
+      const color = getForestCanopyColor(getForestCommunity(tree.x, tree.z), tree.species, hue, lightness, tree.canopyTint)
       const entries = tree.species === 'broadleaf' ? broadleaf : conifer
       entries.push({ matrix, color })
     }

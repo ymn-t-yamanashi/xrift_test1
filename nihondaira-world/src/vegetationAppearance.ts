@@ -3,7 +3,7 @@ import type { ForestCommunity } from './vegetationMap'
 
 // 植生図の群落に応じた景観用の色。現地の葉色の測定値ではない。
 export const getForestCanopyColor = (
-  community: ForestCommunity | null, species: 'conifer' | 'broadleaf', hue: number, lightness: number,
+  community: ForestCommunity | null, species: 'conifer' | 'broadleaf', hue: number, lightness: number, imageTint = 0,
 ): Color => {
   const broadleaf = species === 'broadleaf'
   let h = broadleaf ? 0.27 + hue * 0.055 : 0.30 + hue * 0.04
@@ -23,7 +23,12 @@ export const getForestCanopyColor = (
     h -= 0.035
     l += 0.025
   }
-  return new Color().setHSL(h, s, l)
+  // オルソ画像の相対色を小さな色相・明度補正として使う。画像の照明色は直接使わない。
+  if (imageTint) {
+    h += ((imageTint >> 4) - 8) * 0.0025
+    l += ((imageTint & 15) - 8) * 0.005
+  }
+  return new Color().setHSL(h, s, Math.max(0, Math.min(1, l)))
 }
 
 // 遠景は樹冠と幹を一体描画するため、元の頂点色に弱い色補正を掛ける。
