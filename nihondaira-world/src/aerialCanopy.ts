@@ -1,4 +1,5 @@
 import { AERIAL_CANOPY_CANDIDATES, AERIAL_CANOPY_COVERAGE } from './aerialCanopyData'
+import { AERIAL_CROWN_RADII_DM, OUTER_CROWN_RADII_DM } from './canopyCrownWidths'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { ROAD_CENTERLINE_POINTS } from './route'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
@@ -25,6 +26,17 @@ const variation = (station: number, offset: number, seed: number) => {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296
 }
 
+// 画像の緑の明部の広がりを横幅の参考にする。高さは従来の推定値を維持する。
+// 明部の半値半径は樹冠の実測半径ではないため、補正を抑える。
+export const getCanopyCrownWidthFactor = (radiusDm: number) =>
+  radiusDm > 0 ? Math.max(0.88, Math.min(1.18, Math.sqrt(radiusDm / 16))) : 1
+
+export const getCanopyTreeScale = (
+  scale: number, crownWidthFactor: number, xShape = 1, zShape = 1, heightShape = 1,
+): [number, number, number] => [
+  scale * crownWidthFactor * xShape, scale * heightShape, scale * crownWidthFactor * zShape,
+]
+
 // 画像抽出と同じ暫定中心線・前後0.5mの方向で世界座標へ戻す。
 export const getAerialCanopyPosition = (station: number, offset: number) => {
   const point = getRoadRenderPointAtDistance(station, ROAD_CENTERLINE_POINTS)
@@ -38,29 +50,33 @@ export const getAerialCanopyPosition = (station: number, offset: number) => {
 // 樹冠候補から幹位置を近似する。植生区画と道路等の離隔を優先する。
 export const createAerialCanopyTrees = (
   canPlace: (x: number, z: number, scale: number) => boolean,
-) => AERIAL_CANOPY_CANDIDATES.flatMap(([station, offset]) => {
+) => AERIAL_CANOPY_CANDIDATES.flatMap(([station, offset], index) => {
   const { x, z } = getAerialCanopyPosition(station, offset)
   const scale = Math.abs(offset) < 14
     ? 1.6 + variation(station, offset, 1) * 0.9
     : 2.1 + variation(station, offset, 1) * 1.2
-  if (isNearNonForestVegetation(x, z, scale * 0.6) || !canPlace(x, z, scale)) return []
+  const crownWidthFactor = getCanopyCrownWidthFactor(AERIAL_CROWN_RADII_DM[index])
+  const clearanceScale = scale * Math.max(1, crownWidthFactor)
+  if (isNearNonForestVegetation(x, z, clearanceScale * 0.6) || !canPlace(x, z, clearanceScale)) return []
   const mapped = getVegetationKind(x, z)
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
-  return [{ x, z, scale, species, station, offset,
+  return [{ x, z, scale, crownWidthFactor, species, station, offset,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })
 
 export const createOuterCanopyTrees = (
   canPlace: (x: number, z: number, scale: number) => boolean,
-) => OUTER_CANOPY_CANDIDATES.flatMap(([station, offset]) => {
+) => OUTER_CANOPY_CANDIDATES.flatMap(([station, offset], index) => {
   const { x, z } = getAerialCanopyPosition(station, offset)
   const scale = 2.1 + variation(station, offset, 1) * 1.2
+  const crownWidthFactor = getCanopyCrownWidthFactor(OUTER_CROWN_RADII_DM[index])
+  const clearanceScale = scale * Math.max(1, crownWidthFactor)
   const mapped = getVegetationKind(x, z)
   if (mapped === null && getForestLandUseCoverage(x, z) < 0.72) return []
-  if (isNearNonForestVegetation(x, z, scale * 0.6) || !canPlace(x, z, scale)) return []
+  if (isNearNonForestVegetation(x, z, clearanceScale * 0.6) || !canPlace(x, z, clearanceScale)) return []
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
-  return [{ x, z, scale, species, station, offset,
+  return [{ x, z, scale, crownWidthFactor, species, station, offset,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })

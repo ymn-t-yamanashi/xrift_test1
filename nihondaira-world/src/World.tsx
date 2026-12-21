@@ -78,7 +78,7 @@ import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTextu
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
-import { createAerialCanopyTrees, createOuterCanopyTrees, isAerialCanopyCovered } from './aerialCanopy'
+import { createAerialCanopyTrees, createOuterCanopyTrees, getCanopyTreeScale, isAerialCanopyCovered } from './aerialCanopy'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -2783,7 +2783,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const museumZ = museumFrame.point.z + museumFrame.normal.z * museumSign.lateralOffsetMeters * museumSign.side
     const isClearOfMuseumSign = (x: number, z: number, radius: number) =>
       Math.hypot(x - museumX, z - museumZ) > museumSign.widthMeters / 2 + radius
-    const trees: Array<{ position: [number, number, number]; scale: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; woodland?: boolean }> = []
+    const trees: Array<{ position: [number, number, number]; scale: number; crownWidthFactor?: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; woodland?: boolean }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
 
@@ -2861,8 +2861,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     for (const tree of aerialTrees) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
-      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout)) continue
-      trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, species: tree.species,
+      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout,
+        tree.scale * Math.max(1, tree.crownWidthFactor))) continue
+      trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, crownWidthFactor: tree.crownWidthFactor, species: tree.species,
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
 
@@ -2873,9 +2874,10 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     for (const tree of outerTrees) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
-      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout)) continue
+      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout,
+        tree.scale * Math.max(1, tree.crownWidthFactor))) continue
       outerInfill.push({ x: tree.x, y: height, z: tree.z, species: tree.species,
-        scale: [tree.scale, tree.scale, tree.scale * (0.83 + tree.foliageHue * 0.17)],
+        scale: getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.83 + tree.foliageHue * 0.17),
         yaw: tree.foliageHue * Math.PI * 2, shade: 0.8 + tree.foliageLightness * 0.2, near: true })
     }
 
@@ -3005,7 +3007,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }),
     [],
   )
-  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, species, foliageHue, foliageLightness, woodland }) => {
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, crownWidthFactor = 1, species, foliageHue, foliageLightness, woodland }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
     // 幹と樹冠に同じ成長比率を使い、樹形の高さと横幅に個体差を付ける。
@@ -3013,11 +3015,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       const value = Math.sin(position[0] * 0.073 + position[2] * 0.091 + seed * 19.17) * 43758.5453
       return value - Math.floor(value)
     }
-    const treeScale = new Vector3(
-      scale * (0.90 + shapeSample(1) * 0.10),
-      scale * (0.82 + shapeSample(2) * 0.41),
-      scale * (0.80 + shapeSample(3) * 0.20),
-    )
+    const treeScale = new Vector3(...getCanopyTreeScale(scale, crownWidthFactor,
+      0.90 + shapeSample(1) * 0.10, 0.80 + shapeSample(3) * 0.20, 0.82 + shapeSample(2) * 0.41))
     const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
     const broadleaf = species === 'broadleaf'
     const canopyColor = new Color().setHSL(
