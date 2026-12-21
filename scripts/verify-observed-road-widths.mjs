@@ -4,7 +4,10 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 
 const bundle = await build({ stdin: {
   contents: `export * from './observedRoadWidths'; export * from './constants';
-    export { ROAD_RENDER_POINTS } from './roadGeometry'; export { getGuardrailCenter } from './guardrailGeometry';
+    export { ROAD_RENDER_POINTS, createRoadRenderPoints, getRoadRenderPointAtDistance, getRoadCorridorNormalAtDistance } from './roadGeometry';
+    export { ROAD_CENTERLINE_POINTS } from './route'; export * from './observedRoadCenters';
+    export { getEstimatedRouteHeight } from './estimatedElevation';
+    export { getGuardrailCenter } from './guardrailGeometry';
     export { GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'`,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
@@ -20,6 +23,52 @@ for (const [station, negative, positive, score] of rows) {
   observedError += (d.getRoadWidthAtDistance(station) - 0.36 - span) ** 2
 }
 assert.ok(observedError < baselineError * 0.35, '白線間隔への近似が改善していません')
+
+// 元の線形を独立に補間し、画像の横断座標上で白線位置を比較する。
+const original = d.createRoadRenderPoints(d.ROAD_CENTERLINE_POINTS.map(p => ({ ...p })))
+let originalPositionError = 0, correctedPositionError = 0
+const rawAt = station => {
+  const points = d.ROAD_CENTERLINE_POINTS
+  let i = 0
+  while (i < points.length - 2 && points[i + 1].distanceMeters < station) i++
+  const a = points[i], b = points[i + 1]
+  const t = (station - a.distanceMeters) / (b.distanceMeters - a.distanceMeters)
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }
+}
+for (const [station, negative, positive] of rows) {
+  const a = rawAt(station - 0.5), b = rawAt(station + 0.5), origin = rawAt(station)
+  const length = Math.hypot(b.x - a.x, b.z - a.z)
+  const nx = -(b.z - a.z) / length, nz = (b.x - a.x) / length
+  const error = points => {
+    const center = d.getRoadRenderPointAtDistance(station, points)
+    const normal = d.getRoadCorridorNormalAtDistance(points, station)
+    const halfSpan = d.getRoadWidthAtDistance(station) / 2 - 0.18
+    return [-1, 1].reduce((sum, side) => {
+      const x = center.x + side * halfSpan * normal.x - origin.x
+      const z = center.z + side * halfSpan * normal.z - origin.z
+      return sum + (x * nx + z * nz - (side < 0 ? -negative : positive)) ** 2
+    }, 0)
+  }
+  originalPositionError += error(original)
+  correctedPositionError += error(d.ROAD_RENDER_POINTS)
+}
+assert.ok(correctedPositionError < originalPositionError * 0.65, '白線位置の横方向誤差が十分に減っていません')
+const sourceHeights = new Map(d.ROAD_CENTERLINE_POINTS.map(p => [p.distanceMeters, p.y]))
+for (let i = 0; i < original.length; i++) {
+  const a = original[i], b = d.ROAD_RENDER_POINTS[i]
+  assert.equal(a.distanceMeters, b.distanceMeters)
+  const offset = Math.abs(d.getObservedRoadCenterOffset(a.distanceMeters))
+  assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - offset) < 1e-8, '水平補正量 ' + a.distanceMeters)
+  assert.ok(Math.abs(b.y - (sourceHeights.get(b.distanceMeters) ?? d.getEstimatedRouteHeight(b.distanceMeters))) < 1e-8,
+    '縦断標高が変化しています ' + b.distanceMeters)
+}
+for (const section of d.OBSERVED_ROAD_CENTER_OFFSETS) {
+  for (const station of [section[0][0], section.at(-1)[0]]) {
+    assert.equal(d.getObservedRoadCenterOffset(station), 0)
+    assert.ok(Math.abs(d.getObservedRoadCenterOffset(station - 0.001)
+      - d.getObservedRoadCenterOffset(station + 0.001)) < 0.00001)
+  }
+}
 
 for (const section of d.OBSERVED_ROAD_LINE_SPANS) {
   for (const [station, span] of section) {
@@ -51,4 +100,6 @@ for (const station of [140, 2000, 3625, 4800, 6425]) {
 }
 console.log('道路幅検証成功: ' + rows.length + '断面 / 白線間隔RMSE '
   + Math.sqrt(baselineError / rows.length).toFixed(2) + '→'
-  + Math.sqrt(observedError / rows.length).toFixed(2) + 'm')
+  + Math.sqrt(observedError / rows.length).toFixed(2) + 'm / 白線位置RMSE '
+  + Math.sqrt(originalPositionError / (rows.length * 2)).toFixed(2) + '→'
+  + Math.sqrt(correctedPositionError / (rows.length * 2)).toFixed(2) + 'm')

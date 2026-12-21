@@ -16,7 +16,7 @@ const entry = `
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from './route.ts'
-  export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal } from './roadGeometry.ts'
+  export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, createRoadRenderPoints, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal } from './roadGeometry.ts'
   export { getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS, WORLD_CONFIG } from './constants.ts'
   export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex.ts'
   export { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities.ts'
@@ -32,6 +32,7 @@ const bundle = await build({
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
 const { HISTORIC_TOLL_SITES } = await import(moduleUrl)
+const { createRoadRenderPoints } = await import(moduleUrl)
 const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
@@ -70,7 +71,9 @@ const renderPlayableCourseMaximumTurn = maximumTurnAngle(ROAD_RENDER_POINTS, COU
 assert.ok(renderPlayableCourseMaximumTurn < rawPlayableCourseMaximumTurn, 'プレイコースの描画細分化で角度変化が減っていません')
 let rawSegmentIndex = 0
 let maximumSmoothingDeviation = 0
-for (const point of ROAD_RENDER_POINTS) {
+// 画像による横移動を除いた平滑化と元の中心線を比較する。
+const uncorrectedPoints = createRoadRenderPoints(ROAD_CENTERLINE_POINTS.map(point => ({ ...point })))
+for (const point of uncorrectedPoints) {
   while (rawSegmentIndex < ROAD_CENTERLINE_POINTS.length - 2 && ROAD_CENTERLINE_POINTS[rawSegmentIndex + 1].distanceMeters < point.distanceMeters) rawSegmentIndex += 1
   const start = ROAD_CENTERLINE_POINTS[rawSegmentIndex]
   const end = ROAD_CENTERLINE_POINTS[rawSegmentIndex + 1]
@@ -85,7 +88,11 @@ const rawHorizontalLength = ROAD_CENTERLINE_POINTS.slice(1).reduce((length, poin
   length + Math.hypot(point.x - ROAD_CENTERLINE_POINTS[index].x, point.z - ROAD_CENTERLINE_POINTS[index].z), 0)
 const renderHorizontalLength = ROAD_RENDER_POINTS.slice(1).reduce((length, point, index) =>
   length + Math.hypot(point.x - ROAD_RENDER_POINTS[index].x, point.z - ROAD_RENDER_POINTS[index].z), 0)
-assert.ok(Math.abs(renderHorizontalLength - rawHorizontalLength) < 2, '平滑化後の実長が原線から2m以上変化しています')
+const uncorrectedHorizontalLength = uncorrectedPoints.slice(1).reduce((length, point, index) =>
+  length + Math.hypot(point.x - uncorrectedPoints[index].x, point.z - uncorrectedPoints[index].z), 0)
+assert.ok(Math.abs(uncorrectedHorizontalLength - rawHorizontalLength) < 2, '平滑化後の実長が原線から2m以上変化しています')
+assert.ok(Math.abs(renderHorizontalLength - uncorrectedHorizontalLength) < 2,
+  '画像補正による実長変化 ' + Math.abs(renderHorizontalLength - uncorrectedHorizontalLength).toFixed(3) + 'm')
 assert.equal(COURSE_START_COORDINATES.latitude, 34.9686995, 'Issue #28の開始緯度')
 assert.equal(COURSE_START_COORDINATES.longitude, 138.4480653, 'Issue #28の開始経度')
 assert.equal(COURSE_START_DISTANCE_METERS, 2283.018, '指定地点を暫定中心線へ投影したコース起点')
@@ -375,7 +382,8 @@ for (let distanceMeters = 0; distanceMeters <= Math.floor(ROUTE_LENGTH_METERS / 
 }
 
 for (const point of ROAD_CENTERLINE_POINTS) {
-  assertNear(getRouteDistance(point.x, point.z), point.distanceMeters, 0.01, `中心線 ${point.distanceMeters}m`)
+  const rendered = getRoadRenderPointAtDistance(point.distanceMeters)
+  assertNear(getRouteDistance(rendered.x, rendered.z), point.distanceMeters, 0.01, `描画中心線 ${point.distanceMeters}m`)
 }
 
 let testedLaneOffsets = 0
@@ -391,16 +399,14 @@ for (const [index, position] of mapPositions.entries()) {
 }
 
 for (let index = 1; index < ROAD_CENTERLINE_POINTS.length - 1; index += 1) {
-  const previous = ROAD_CENTERLINE_POINTS[index - 1]
   const point = ROAD_CENTERLINE_POINTS[index]
-  const next = ROAD_CENTERLINE_POINTS[index + 1]
-  const dx = next.x - previous.x
-  const dz = next.z - previous.z
-  const length = Math.hypot(dx, dz) || 1
+  const center = getRoadRenderPointAtDistance(point.distanceMeters)
+  const normal = getRoadCorridorNormal(ROAD_RENDER_POINTS,
+    ROAD_RENDER_POINTS.findIndex(p => p.distanceMeters === point.distanceMeters))
 
   for (const side of [-1, 1]) {
-    const x = point.x - dz / length * 4.6 * side
-    const z = point.z + dx / length * 4.6 * side
+    const x = center.x + normal.x * 4.6 * side
+    const z = center.z + normal.z * 4.6 * side
     const projectedDistance = getRouteDistance(x, z)
     maximumLaneDistanceError = Math.max(maximumLaneDistanceError, Math.abs(projectedDistance - point.distanceMeters))
     assertNear(projectedDistance, point.distanceMeters, 8, `道路端の位置 ${point.distanceMeters}m / side ${side}`)
@@ -413,7 +419,8 @@ const getPointAtDistance = (distanceMeters) => {
 }
 
 for (const point of ROUTE_POINTS) {
-  const progress = getRouteProgress(point.x, point.z)
+  const center = getRoadRenderPointAtDistance(point.distanceMeters)
+  const progress = getRouteProgress(center.x, center.z)
   assertNear(progress.distanceMeters, point.distanceMeters, 0.01, `距離アンカー ${point.distanceMeters}m`)
   assert.equal(progress.kilometerPostMeters, Math.round(point.distanceMeters / 100) * 100, `距離表示 ${point.distanceMeters}m`)
 }

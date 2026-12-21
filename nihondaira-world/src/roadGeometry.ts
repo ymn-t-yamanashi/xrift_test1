@@ -1,5 +1,6 @@
 import { ROAD_WIDTH_PROFILE, ROAD_WIDTH_TRANSITION_HALF_LENGTH_METERS } from './constants'
 import { getEstimatedRouteHeight } from './estimatedElevation'
+import { getObservedRoadCenterOffset } from './observedRoadCenters'
 import { OBSERVED_CURVE_FIXTURE, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL } from './roadFixtures'
 import {
   COURSE_END_DISTANCE_METERS,
@@ -78,6 +79,14 @@ const interpolateHermite = (
     + (t3 - t2) * endTangent
 }
 
+const getHermiteDirection = (points: readonly RoadPoint[], index: number, station: number, axis: 'x' | 'z') => {
+  const start = points[index], end = points[index + 1]
+  const span = end.distanceMeters - start.distanceMeters
+  const t = (station - start.distanceMeters) / span, t2 = t * t
+  return (6 * t2 - 6 * t) * start[axis] + (3 * t2 - 4 * t + 1) * span * getTangent(points, index, axis)
+    + (-6 * t2 + 6 * t) * end[axis] + (3 * t2 - 2 * t) * span * getTangent(points, index + 1, axis)
+}
+
 export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD_CENTERLINE_POINTS) => {
   const distances = new Set<number>()
   const routeStart = sourcePoints[0].distanceMeters
@@ -117,10 +126,7 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
 
     const start = sourcePoints[segmentIndex]
     const end = sourcePoints[segmentIndex + 1]
-    if (distanceMeters === start.distanceMeters) return start
-    if (distanceMeters === end.distanceMeters) return end
-
-    return {
+    const point = distanceMeters === start.distanceMeters ? start : distanceMeters === end.distanceMeters ? end : {
       distanceMeters,
       x: interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'x'),
       // 本線は縦断の補間を直接使い、水平線形用の接線による高さのずれを防ぐ。
@@ -129,6 +135,13 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
         : interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'y'),
       z: interpolateHermite(sourcePoints, segmentIndex, distanceMeters, 'z'),
     }
+    const offset = sourcePoints === ROAD_CENTERLINE_POINTS ? getObservedRoadCenterOffset(distanceMeters) : 0
+    if (offset === 0) return point
+    // 白線候補の中点に水平位置だけを合わせ、縦断標高は維持する。
+    const dx = getHermiteDirection(sourcePoints, segmentIndex, distanceMeters, 'x')
+    const dz = getHermiteDirection(sourcePoints, segmentIndex, distanceMeters, 'z')
+    const length = Math.hypot(dx, dz) || 1
+    return { ...point, x: point.x - dz / length * offset, z: point.z + dx / length * offset }
   })
 }
 
