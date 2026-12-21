@@ -20,6 +20,7 @@ trap cleanup EXIT INT TERM
 cd "${world_dir}"
 npm run typecheck
 npm run build
+python3 "${repo_root}/scripts/verify-shizuoka-city-facilities.py"
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-road-sign-appearance.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
