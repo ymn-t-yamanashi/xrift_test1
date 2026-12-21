@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'
+import { BROADLEAF_SPRAY_WHITE_UV, getBroadleafSprayUv } from './broadleafSprays'
 
 const variation = (seed: number) => {
   const value = Math.sin(seed * 12.9898 + 4.23) * 43758.5453
@@ -24,7 +25,7 @@ export const createDetailedBroadleafCanopyGeometry = () => {
     for (let i = 0; i < 3; i += 1) {
       const a = ring(start, radius, i), b = ring(start, radius, i + 1)
       const c = ring(end, radius * 0.25, i), d = ring(end, radius * 0.25, i + 1)
-      for (const point of [a, b, c, b, d, c]) vertex(point, 0.045, 0.045, color)
+      for (const point of [a, b, c, b, d, c]) vertex(point, BROADLEAF_SPRAY_WHITE_UV, BROADLEAF_SPRAY_WHITE_UV, color)
     }
   }
   const leaf = (base: Vector3, angle: number, seed: number) => {
@@ -40,7 +41,9 @@ export const createDetailedBroadleafCanopyGeometry = () => {
     const shade = 0.74 + variation(seed + 3) * 0.32
     const color = [shade * 0.23, shade * 0.30, shade * 0.17]
     for (const [a, b, c] of [[base, left, ridge], [left, tip, ridge], [tip, right, ridge], [right, base, ridge]]) {
-      vertex(a, 0.045, 0.045, color); vertex(b, 0.045, 0.045, color); vertex(c, 0.045, 0.045, color)
+      vertex(a, BROADLEAF_SPRAY_WHITE_UV, BROADLEAF_SPRAY_WHITE_UV, color)
+      vertex(b, BROADLEAF_SPRAY_WHITE_UV, BROADLEAF_SPRAY_WHITE_UV, color)
+      vertex(c, BROADLEAF_SPRAY_WHITE_UV, BROADLEAF_SPRAY_WHITE_UV, color)
     }
   }
   const spray = (start: Vector3, end: Vector3, rotation: number, seed: number) => {
@@ -61,8 +64,9 @@ export const createDetailedBroadleafCanopyGeometry = () => {
     const color = [shade, shade, shade]
     for (let row = 0; row < 2; row += 1) for (let col = 0; col < 2; col += 1) {
       const put = (r: number, c: number) => {
-        const u = seed % 2 ? c / 2 : 1 - c / 2
-        vertex(rows[r][c], 0.12 + u * 0.84, 0.03 + r / 2 * 0.94, color)
+        const u = Math.floor(seed / 4) % 2 ? c / 2 : 1 - c / 2
+        const [tu, tv] = getBroadleafSprayUv(0.12 + u * 0.84, 0.03 + r / 2 * 0.94, seed)
+        vertex(rows[r][c], tu, tv, color)
       }
       put(row, col); put(row + 1, col); put(row, col + 1)
       put(row + 1, col); put(row + 1, col + 1); put(row, col + 1)
