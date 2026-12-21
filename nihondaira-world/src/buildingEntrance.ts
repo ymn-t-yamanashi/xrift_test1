@@ -13,6 +13,44 @@ export interface BuildingEntrance {
   steps: BuildingEntranceStep[]
 }
 
+export type BuildingRailPoint = readonly [number, number, number]
+export interface BuildingStairRailSegment {
+  from: BuildingRailPoint
+  to: BuildingRailPoint
+  radius: number
+}
+
+// 段の内側に手すりを収め、踊り場から最下段まで支柱で支える。
+export const getBuildingStairRailSegments = (entrance: BuildingEntrance): BuildingStairRailSegment[] => {
+  const { steps } = entrance
+  if (steps.length < 4) return []
+  const result: BuildingStairRailSegment[] = []
+  const point = (step: BuildingEntranceStep, side: number, depth: number): Point => {
+    const [a, b, c, d] = step.corners
+    const mix = (p: Point, q: Point, t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+    return mix(mix(a, b, side), mix(d, c, side), depth)
+  }
+  const add = (from: BuildingRailPoint, to: BuildingRailPoint, radius: number) => result.push({ from, to, radius })
+  for (const side of [0.06, 0.94]) {
+    const first = steps[0], last = steps[steps.length - 1]
+    const start = point(first, side, 0.20), bend = point(first, side, 0.85), end = point(last, side, 0.5)
+    const topStart: BuildingRailPoint = [start[0], first.top + 0.92, start[1]]
+    const topBend: BuildingRailPoint = [bend[0], first.top + 0.92, bend[1]]
+    const topEnd: BuildingRailPoint = [end[0], last.top + 0.92, end[1]]
+    add(topStart, topBend, 0.022); add(topBend, topEnd, 0.022)
+    add([start[0], first.top - 0.025, start[1]], topStart, 0.025)
+    add([end[0], last.top - 0.025, end[1]], topEnd, 0.025)
+    if (steps.length >= 5) {
+      const middle = steps[Math.floor(steps.length / 2)], p = point(middle, side, 0.5)
+      const length = Math.hypot(end[0] - bend[0], end[1] - bend[1])
+      const t = Math.hypot(p[0] - bend[0], p[1] - bend[1]) / length
+      const y = topBend[1] + (topEnd[1] - topBend[1]) * t
+      add([p[0], middle.top - 0.025, p[1]], [p[0], y, p[1]], 0.025)
+    }
+  }
+  return result
+}
+
 // 地表と一階床の差を調べ、道路側の安全な位置へ入口と段を収める。
 export const getBuildingEntrance = (
   outline: readonly Point[], base: number, floorHeight: number,

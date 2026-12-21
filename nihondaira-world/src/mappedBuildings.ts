@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, ShapeUtils, Vector2 } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, ShapeUtils, Vector2, Vector3 } from 'three'
 import { OSM_BUILDING_FOOTPRINTS } from './osmBuildingData'
 import { PLATEAU_BUILDINGS } from './plateauBuildingData'
 import { getRoadSurfaceWidthAtDistance } from './constants'
@@ -15,7 +15,7 @@ import { getBuildingRooftopEquipment } from './buildingRooftop'
 import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
 import { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
-import { getBuildingEntrance } from './buildingEntrance'
+import { getBuildingEntrance, getBuildingStairRailSegments } from './buildingEntrance'
 
 type XY = readonly [number, number]
 interface BuildingSite {
@@ -174,6 +174,7 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
   const windowColor = new Color('#70838a'), frameColor = new Color('#96988e')
   const skyReflection = new Color('#a4b4b7')
   const foundationColor = new Color('#858176'), foundationJoint = new Color('#77736a')
+  const stairRailColor = new Color('#818783')
   const equipmentWall = new Color('#a6a599'), equipmentBase = new Color('#696b65')
   const grille = new Color('#515958'), grilleSlat = new Color('#848b86')
   for (const site of getMappedBuildingSites()) {
@@ -219,6 +220,24 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       const frontY = entrance.steps[stepIndex + 1]?.top ?? step.bottom
       const [a, b] = [step.corners[2], step.corners[3]]
       outwardQuad([[a[0], frontY, a[1]], [b[0], frontY, b[1]], upper[3], upper[2]])
+    }
+    if (entrance) for (const rail of getBuildingStairRailSegments(entrance)) {
+      const start = new Vector3(...rail.from), end = new Vector3(...rail.to)
+      const direction = end.clone().sub(start).normalize()
+      const axis = Math.abs(direction.y) > 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)
+      const u = direction.clone().cross(axis).normalize(), v = direction.clone().cross(u).normalize()
+      const ring = (center: Vector3, angle: number): Vertex => {
+        const p = center.clone().addScaledVector(u, Math.cos(angle) * rail.radius)
+          .addScaledVector(v, Math.sin(angle) * rail.radius)
+        return [p.x, p.y, p.z]
+      }
+      const sides = 8
+      for (let i = 0; i < sides; i++) {
+        const a = i * Math.PI * 2 / sides, b = (i + 1) * Math.PI * 2 / sides
+        quad(body, [ring(start, a), ring(start, b), ring(end, b), ring(end, a)], stairRailColor)
+        face(body, [rail.from, ring(start, b), ring(start, a)], stairRailColor, [[0, 1, 2]])
+        face(body, [rail.to, ring(end, a), ring(end, b)], stairRailColor, [[0, 1, 2]])
+      }
     }
     if (layout) {
       const [a, b, c, d] = layout.corners.map(([x, z]): Vertex => [x, eave, z])

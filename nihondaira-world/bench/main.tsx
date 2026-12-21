@@ -7,7 +7,7 @@ import { XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import { World } from '../src/World'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
-import { createRouteSegmentIndex } from '../src/routeSpatialIndex'
+import { createRouteSegmentIndex, getNearestRouteProjection } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
 import { getTerrainPlacementHeight } from '../src/terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from '../src/constants'
@@ -21,7 +21,10 @@ import { getRoadsidePulloutPoint } from '../src/roadsidePullout'
 import { getRoadVergePoint, getRoadVergeWidth } from '../src/roadsidePavedVerge'
 import { getRoadsidePulloutWidth, ROADSIDE_PULLOUT } from '../src/roadsidePulloutData'
 import { getRoadsideParkingHeight } from '../src/roadsideParking'
-import { getMappedBuildingSites, getMappedBuildingBaseHeight } from '../src/mappedBuildings'
+import { getMappedBuildingSites, getMappedBuildingBaseHeight, isNearMappedBuilding } from '../src/mappedBuildings'
+import { getBuildingEntrance } from '../src/buildingEntrance'
+import { getBuildingRoofLayout, getObservedBuildingRoofHeight } from '../src/buildingRoof'
+import { SHIZUOKA_BUILDING_ROOFS } from '../src/shizuokaBuildingRoofs'
 import { getBuildingRooftopEquipment } from '../src/buildingRooftop'
 import { ROUTE_POINTS } from '../src/route'
 import config from '../xrift.json'
@@ -47,6 +50,7 @@ const guardrailPreview = new URLSearchParams(location.search).get('preview-guard
 const courseEndPreview = new URLSearchParams(location.search).get('preview-course-end') === '1'
 const parkingPreview = new URLSearchParams(location.search).get('preview-roadside-parking')
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
+const entrancePreview = new URLSearchParams(location.search).get('preview-entrance') === '1'
 const rooftopPreview = new URLSearchParams(location.search).get('preview-rooftop')
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
@@ -59,6 +63,38 @@ const repairPreviewFaces = repairPreview ? createRoadRepairFaces().filter(face =
 const crackPreviewFaces = crackPreview ? createRoadCrackFaces(createRoadRepairFaces()) : []
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+const entranceView = entrancePreview ? (() => {
+  const ground = (x: number, z: number) => getTerrainPlacementHeight(x, z, ROAD_RENDER_POINTS, routeIndex,
+    getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex))
+  const road = (x: number, z: number) => getNearestRouteProjection(x, z, ROAD_RENDER_POINTS, routeIndex)
+  for (const site of getMappedBuildingSites()) {
+    if (site.area < 50) continue
+    let highest = -Infinity
+    site.outline.forEach(([x, z], i) => {
+      const [bx, bz] = site.outline[(i + 1) % site.outline.length]
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - x, bz - z) / 4))
+      for (let j = 0; j <= n; j++) highest = Math.max(highest, ground(x + (bx - x) * j / n, z + (bz - z) * j / n))
+    })
+    const base = getMappedBuildingBaseHeight(site, highest, ROAD_RENDER_POINTS, routeIndex)
+    const observed = site.source === 'plateau' ? SHIZUOKA_BUILDING_ROOFS[site.id] : undefined
+    const layout = observed ? null : getBuildingRoofLayout(site.outline, site.usages, site.heightMeters, site.floors, site.id)
+    const eave = observed ? Math.min(...site.outline.map(([x, z]) => getObservedBuildingRoofHeight(observed, base + site.heightMeters, x, z)))
+      : base + site.heightMeters - (layout?.rise ?? 0)
+    const entrance = getBuildingEntrance(site.outline, base, (eave - base) / site.floors, ground,
+      (x, z) => road(x, z).nearestDistance, (x, z) => {
+        const p = road(x, z)
+        return p.nearestDistance >= getRoadSurfaceWidthAtDistance(p.nearestDistanceMeters) / 2 + 0.5
+          && !isNearMappedBuilding(x, z, 0.15, site.id)
+      })
+    if (!entrance || entrance.steps.length < 5) continue
+    const first = entrance.steps[0], last = entrance.steps[entrance.steps.length - 1]
+    const center = (step: typeof first) => step.corners.reduce(([x, z], p) => [x + p[0] / 4, z + p[1] / 4], [0, 0])
+    const [ax, az] = center(first), [bx, bz] = center(last), length = Math.hypot(bx - ax, bz - az)
+    return { position: new Vector3(bx + (bx - ax) / length * 3, last.top + 1.6, bz + (bz - az) / length * 3),
+      target: new Vector3(ax, first.top + 0.9, az) }
+  }
+  return null
+})() : null
 const rooftopSite = rooftopPreview ? getMappedBuildingSites().filter(site => site.source === 'plateau'
   && getBuildingRooftopEquipment(site.outline, site.usages, site.area, site.heightMeters, site.floors).length)
   [Math.max(0, Number(rooftopPreview) - 1)] : undefined
@@ -188,6 +224,9 @@ function VegetationPreview() {
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = 832, z = 350
       target.set(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 1.0, z)
+    } else if (entranceView) {
+      position.copy(entranceView.position)
+      target.copy(entranceView.target)
     } else if (rooftopTarget) {
       target.copy(rooftopTarget).y += 0.7
       position.copy(rooftopTarget).add(new Vector3(9, 10, 9))
@@ -432,7 +471,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

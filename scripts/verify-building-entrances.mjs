@@ -17,11 +17,22 @@ for (const outline of [rectangle, [...rectangle].reverse()]) {
   assert.equal(flat.threshold, 0.5)
   assert.equal(d.getBuildingEntrance(outline, 2, 3.2, () => 0, () => 5, () => true), null)
   assert.equal(d.getBuildingEntrance(outline, 0, 3.2, () => 0, () => 5, () => false), null)
+  assert.equal(d.getBuildingStairRailSegments({ ...flat, steps: flat.steps.slice(0, 3) }).length, 0)
 }
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const ground = (x, z) => d.getTerrainPlacementHeight(x, z, points, index, d.getTerrainHeight(x, z, points, index))
 const road = (x, z) => d.getNearestRouteProjection(x, z, points, index)
-let entrances = 0, stairs = 0, steps = 0
+let entrances = 0, stairs = 0, steps = 0, railed = 0
+const inside = (x, z, corners) => {
+  let positive = false, negative = false
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i], b = corners[(i + 1) % corners.length]
+    const cross = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])
+    positive ||= cross > 1e-6
+    negative ||= cross < -1e-6
+  }
+  return !(positive && negative)
+}
 for (const site of d.getMappedBuildingSites()) {
   if (site.area < 50) continue
   let highest = -Infinity
@@ -55,6 +66,19 @@ for (const site of d.getMappedBuildingSites()) {
       assert.ok(p.nearestDistance >= d.getRoadSurfaceWidthAtDistance(p.nearestDistanceMeters) / 2 + 0.5)
     }
   }
+  const rails = d.getBuildingStairRailSegments(entrance)
+  if (entrance.steps.length >= 4) {
+    railed++
+    assert.equal(rails.length, entrance.steps.length >= 5 ? 10 : 8)
+    for (const rail of rails) {
+      assert.ok(rail.radius >= 0.02 && rail.radius <= 0.03)
+      assert.ok(Math.hypot(...rail.from.map((v, i) => v - rail.to[i])) > 0.01)
+      for (const [x, y, z] of [rail.from, rail.to]) {
+        assert.ok(entrance.steps.some(step => inside(x, z, step.corners) && y >= step.top - 0.03
+          && y <= step.top + 1.1), '手すりが階段の範囲から外れています')
+      }
+    }
+  } else assert.equal(rails.length, 0)
 }
-assert.ok(entrances >= 10 && stairs > 0)
-console.log(`建物入口検証成功: ${entrances}入口 / ${stairs}箇所に階段 / ${steps}段`)
+assert.ok(entrances >= 10 && stairs > 0 && railed > 0)
+console.log(`建物入口検証成功: ${entrances}入口 / ${stairs}箇所に階段 / ${steps}段 / 手すり${railed}箇所`)
