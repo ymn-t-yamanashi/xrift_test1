@@ -9,6 +9,7 @@ import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
+import { BROADLEAF_LEAF_UV } from './broadleafSurface'
 
 // Street Viewで路肩近くの密な植生が見える範囲。境界・密度は目視近似。
 export const THICKET_SECTIONS = [
@@ -25,11 +26,14 @@ export const createThicketInstances = (plants: ReturnType<typeof createRoadsideT
   }))
 
 export const createThicketGeometry = () => {
-  const positions: number[] = [], colors: number[] = []
+  const positions: number[] = [], colors: number[] = [], uvs: number[] = []
   const green = new Color('#496636'), tips = new Color('#688342'), bark = new Color('#655039')
-  const add = (p: Vector3, c: Color) => { positions.push(p.x, p.y, p.z); colors.push(c.r, c.g, c.b) }
+  const add = (p: Vector3, c: Color, u = BROADLEAF_LEAF_UV, v = BROADLEAF_LEAF_UV) => {
+    positions.push(p.x, p.y, p.z); colors.push(c.r, c.g, c.b); uvs.push(u, v)
+  }
   const lobe = new IcosahedronGeometry(1, 0)
   const lobePositions = lobe.getAttribute('position')
+  const lobeUvs = lobe.getAttribute('uv')
   const smoothLobes: Array<{ first: number; center: Vector3; scale: Vector3 }> = []
   const stem = (start: Vector3, end: Vector3, radius: number) => {
     const axis = end.clone().sub(start).normalize()
@@ -45,11 +49,13 @@ export const createThicketGeometry = () => {
     }
   }
   const leafCluster = (center: Vector3, angle: number, size: number, shade: number) => {
+    const seed = smoothLobes.length
     smoothLobes.push({ first: positions.length / 3, center, scale: new Vector3(size, size * 0.78, size) })
     const color = green.clone().lerp(tips, shade)
     for (let i = 0; i < lobePositions.count; i += 1) {
       add(new Vector3(lobePositions.getX(i) * size, lobePositions.getY(i) * size * 0.78,
-        lobePositions.getZ(i) * size).add(center), color)
+        lobePositions.getZ(i) * size).add(center), color.clone().multiplyScalar(0.88 + lobePositions.getY(i) * 0.12),
+      lobeUvs.getX(i) * (seed % 2 ? 1 : -1) + seed * 0.173, lobeUvs.getY(i) + seed * 0.287)
     }
     for (let leaf = 0; leaf < 5; leaf += 1) {
       const a = angle + (leaf - 2) * 0.75
@@ -81,6 +87,7 @@ export const createThicketGeometry = () => {
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.computeVertexNormals()
   const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
   for (const { first, center, scale } of smoothLobes) {

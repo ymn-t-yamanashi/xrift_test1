@@ -78,3 +78,25 @@ export const createBroadleafSurfaceTexture = () => {
   texture.needsUpdate = true
   return texture
 }
+
+// 低木の頂点色を保ったまま、葉群に細かな葉と透けを加える。
+export const createThicketSurfaceTexture = () => {
+  const pixels = createBroadleafSurfacePixels()
+  for (let i = 0; i < pixels.length; i += 4) {
+    const shade = Math.min(255, Math.round(224 + (pixels[i + 1] - 105) * 0.8))
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = shade
+  }
+  const size = BROADLEAF_SURFACE_SIZE
+  for (let y = size / 2 - 2; y < size / 2 + 2; y++) for (let x = size / 2 - 2; x < size / 2 + 2; x++) {
+    pixels.set([255, 255, 255, 255], (y * size + x) * 4)
+  }
+  const texture = new DataTexture(pixels, size, size, RGBAFormat)
+  texture.colorSpace = SRGBColorSpace
+  texture.wrapS = texture.wrapT = RepeatWrapping
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
+}

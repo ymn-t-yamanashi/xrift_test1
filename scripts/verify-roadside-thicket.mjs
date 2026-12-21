@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './roadsideThicket'
+      export { createThicketSurfaceTexture, BROADLEAF_LEAF_UV } from './broadleafSurface'
       export { groupSpatialInstances } from './spatialInstances'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
       export { getRoadSurfaceWidthAtDistance } from './constants'
@@ -22,7 +23,11 @@ const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outp
 const geometry = data.createThicketGeometry()
 const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
 assert.equal(position.count, normal.count)
-for (const attr of [position, normal, geometry.getAttribute('color')]) {
+const uv = geometry.getAttribute('uv')
+assert.equal(uv.count, position.count)
+assert.ok(Array.from({ length: uv.count }, (_, i) => uv.getX(i) !== data.BROADLEAF_LEAF_UV).some(Boolean), '葉群の UV がありません')
+assert.ok(Array.from({ length: uv.count }, (_, i) => uv.getX(i) === data.BROADLEAF_LEAF_UV && uv.getY(i) === data.BROADLEAF_LEAF_UV).some(Boolean), '立体葉の UV がありません')
+for (const attr of [position, normal, uv, geometry.getAttribute('color')]) {
   assert.ok([...attr.array].every(Number.isFinite))
 }
 let radius = 0, height = 0
@@ -34,6 +39,12 @@ assert.ok(radius <= 0.92 && height > 1 && height < 1.6, '低木の外形が配�
 const triangles = position.count / 3
 assert.ok(triangles < 800, '低木形状の三角形数が予算を超えています')
 geometry.dispose()
+const surface = data.createThicketSurfaceTexture()
+const { data: pixels, width, height: textureHeight } = surface.image
+assert.ok(pixels.some((value, i) => i % 4 === 3 && value === 0), '葉群に透けがありません')
+const center = (Math.floor(textureHeight / 2) * width + Math.floor(width / 2)) * 4
+assert.deepEqual([...pixels.slice(center, center + 4)], [255, 255, 255, 255], '立体葉と枝の色が保持されません')
+surface.dispose()
 const points = data.ROAD_RENDER_POINTS, index = data.createRouteSegmentIndex(points)
 const plants = data.createRoadsideThicket(points)
 assert.deepEqual(plants, data.createRoadsideThicket(points))

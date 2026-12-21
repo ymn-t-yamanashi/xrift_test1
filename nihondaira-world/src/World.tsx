@@ -75,7 +75,7 @@ import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitPa
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
-import { createBroadleafSurfaceTexture } from './broadleafSurface'
+import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -2696,10 +2696,11 @@ const RoadsideThicket = ({ points }: { points: readonly RoadPoint[] }) => {
   const plants = useMemo(() => createRoadsideThicket(points), [points])
   const instances = useMemo(() => createThicketInstances(plants), [plants])
   const geometry = useMemo(createThicketGeometry, [])
+  const surface = useMemo(createThicketSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({
-    vertexColors: true, roughness: 1, side: DoubleSide,
-  }), [])
-  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    map: surface, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.36,
+  }), [surface])
+  useEffect(() => () => { geometry.dispose(); material.dispose(); surface.dispose() }, [geometry, material, surface])
   return <SpatialInstances instances={instances} geometry={geometry} material={material} />
 }
 
