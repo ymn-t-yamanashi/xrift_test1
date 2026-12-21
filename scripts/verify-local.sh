@@ -21,6 +21,7 @@ cd "${world_dir}"
 npm run typecheck
 npm run build
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
+node "${repo_root}/scripts/verify-road-sign-appearance.mjs"
 node "${repo_root}/scripts/verify-summit-parking.mjs"
 node "${repo_root}/scripts/verify-course-collision.mjs"
 node "${repo_root}/scripts/verify-roadside-parking.mjs"

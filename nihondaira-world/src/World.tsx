@@ -79,6 +79,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
+import { drawPavementNumber, drawSpeedLimitSign, getPavementNumberUvs, SPEED_SIGN_COLORS } from './roadSignAppearance'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
@@ -786,19 +787,7 @@ const makeSpeedLimitSignTexture = (speedKph: number) => {
   const context = canvas.getContext('2d')
   if (!context) return null
 
-  context.clearRect(0, 0, canvas.width, canvas.height)
-  context.beginPath()
-  context.arc(128, 128, 112, 0, Math.PI * 2)
-  context.fillStyle = '#f7f5ee'
-  context.fill()
-  context.lineWidth = 20
-  context.strokeStyle = '#c82f2b'
-  context.stroke()
-  context.fillStyle = '#222222'
-  context.font = 'bold 112px sans-serif'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText(String(speedKph), 128, 132)
+  drawSpeedLimitSign(context, speedKph)
 
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
@@ -869,9 +858,9 @@ const ObservedRoadsideTrafficSignGroup = ({ points }: { points: readonly RoadPoi
           <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
         </mesh>
       ))}
-      <mesh position={[-0.43, 2.02, 0.012]} castShadow>
-        <boxGeometry args={[0.78, 0.78, 0.055]} />
-        <meshStandardMaterial color="#f4f2e9" roughness={0.82} />
+      <mesh position={[-0.43, 2.02, 0.012]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.353, 0.353, 0.055, 32]} />
+        <meshStandardMaterial color={SPEED_SIGN_COLORS.back} roughness={0.82} />
       </mesh>
       {speedTexture && (
         <mesh position={[-0.43, 2.02, 0.045]}>
@@ -907,8 +896,12 @@ const ObservedRoadsideSpeedLimitSign = ({ points, sign }: { points: readonly Roa
         <cylinderGeometry args={[0.032, 0.04, 2.1, 7]} />
         <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
       </mesh>
+      <mesh position={[0, 2.02, 0.012]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.353, 0.353, 0.055, 32]} />
+        <meshStandardMaterial color={SPEED_SIGN_COLORS.back} roughness={0.82} />
+      </mesh>
       {texture && (
-        <mesh position={[0, 2.02, 0.04]}>
+        <mesh position={[0, 2.02, 0.045]}>
           <planeGeometry args={[0.74, 0.74]} />
           <meshBasicMaterial map={texture} transparent toneMapped={false} />
         </mesh>
@@ -1132,11 +1125,7 @@ const makePavementNumberTexture = (text: string, color: string) => {
   const context = canvas.getContext('2d')
   if (!context) return null
 
-  context.fillStyle = color
-  context.font = 'bold 390px sans-serif'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText(text, canvas.width / 2, canvas.height / 2)
+  drawPavementNumber(context, text, color, canvas.width)
 
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
@@ -1162,7 +1151,7 @@ const createPavementNumberGeometry = (points: readonly RoadPoint[], marking: typ
   ]
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute([1, 0, 1, 1, 0, 0, 0, 1], 2))
+  geometry.setAttribute('uv', new Float32BufferAttribute(getPavementNumberUvs(marking.side), 2))
   geometry.setIndex([0, 1, 2, 2, 1, 3])
   geometry.computeVertexNormals()
   return geometry
