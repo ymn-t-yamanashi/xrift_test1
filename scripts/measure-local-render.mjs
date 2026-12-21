@@ -42,6 +42,10 @@ const receiver = createServer((request, response) => {
     try {
       const report = JSON.parse(body)
       if (report.error) throw new Error(report.error)
+      if (process.argv.includes('--shadow-validate') && (!report.shadowValidation
+        || report.shadowValidation.staticDifference > 0 || report.shadowValidation.movingDifference <= 0)) {
+        throw new Error('影の再利用検証に失敗しました: ' + JSON.stringify(report.shadowValidation))
+      }
       if (process.argv.includes('--walking')) {
         if (report.walkingChecks?.length !== 6 || report.walkingChecks.some((check) =>
           !check.settled || ![check.groundError, check.walkedMeters, check.forwardMeters, check.stopDrift].every(Number.isFinite)
@@ -114,7 +118,7 @@ try {
   }
   if (!ready) throw new Error('Viteの起動を確認できません')
   const endpoint = `http://127.0.0.1:${reportPort}/report/${token}`
-  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--jump') ? '&jump=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--hillside') ? '&hillside=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}${process.argv.includes('--thicket') ? '&thicket=1' : ''}`
+  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--jump') ? '&jump=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--shadow-cache') ? '&shadow-cache=cache' : ''}${process.argv.includes('--shadow-always') ? '&shadow-cache=always' : ''}${process.argv.includes('--shadow-validate') ? '&shadow-cache=validate' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--hillside') ? '&hillside=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}${process.argv.includes('--thicket') ? '&thicket=1' : ''}`
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',

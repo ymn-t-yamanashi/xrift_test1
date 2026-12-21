@@ -2,7 +2,7 @@ import React, { useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useFrame } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
-import { Vector3, type Mesh, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
+import { BoxGeometry, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
 import { XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import { World } from '../src/World'
@@ -128,6 +128,7 @@ const plantTarget = (distance: number, fallback: Vector3) => {
   return new Vector3(x, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height + 1.2, z)
 }
 const diagnostic = new URLSearchParams(location.search).get('diagnose') === '1'
+const shadowProbe = new URLSearchParams(location.search).get('shadow-cache')
 const warmupFrames = diagnostic ? 6 : 8
 const sampleFrames = diagnostic ? 3 : 24
 const views = stations.map((distance) => {
@@ -365,6 +366,8 @@ function RenderProbe() {
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
     horizonChecks: [] as Array<{ x: number; z: number; error: number | null }>,
     roadsideChecks: [] as Array<{ distance: number; offset: number; error: number | null }>,
+    shadowSamples: [] as Array<{ station: number; draws: number; triangles: number }>,
+    shadowValidation: null as null | { staticDifference: number; movingDifference: number },
     breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
@@ -435,6 +438,23 @@ function RenderProbe() {
     }
     const breakdown = new Map<string, { triangles: number; draws: number }>()
     const restore: Array<() => void> = []
+    let shadowDraws = 0, shadowTriangles = 0
+    if (shadowProbe && current.frame > warmupFrames) {
+      if (shadowProbe === 'always' && sun) sun.shadow.autoUpdate = true
+      scene.traverseVisible(object => {
+        if (!object.castShadow) return
+        const original = object.onBeforeShadow
+        object.onBeforeShadow = function (...args) {
+          original.apply(this, args)
+          const [, , , , geometry, , group] = args
+          const mesh = object as Mesh & { isInstancedMesh?: boolean; count?: number }
+          shadowDraws++
+          shadowTriangles += (group?.count ?? geometry.index?.count ?? geometry.getAttribute('position')?.count ?? 0)
+            / 3 * (mesh.isInstancedMesh ? mesh.count ?? 0 : 1)
+        }
+        restore.push(() => { object.onBeforeShadow = original })
+      })
+    }
     if (diagnostic && current.samples.length === sampleFrames - 1) {
       scene.traverse((object) => {
         const mesh = object as Mesh & { isInstancedMesh?: boolean; count?: number }
@@ -456,6 +476,32 @@ function RenderProbe() {
     const start = performance.now()
     gl.render(scene, camera)
     const submit = performance.now() - start
+    if (shadowProbe === 'validate' && current.station === 0 && current.frame === warmupFrames + 1 && sun?.shadow.map) {
+      const map = sun.shadow.map
+      const read = () => {
+        const pixels = new Uint8Array(map.width * map.height * 4)
+        gl.readRenderTargetPixels(map, 0, 0, map.width, map.height, pixels)
+        return pixels
+      }
+      const difference = (a: Uint8Array, b: Uint8Array) => a.reduce((n, value, i) => n + Number(value !== b[i]), 0)
+      const cached = read()
+      sun.shadow.needsUpdate = true
+      gl.render(scene, camera)
+      const refreshed = read()
+      const box = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())
+      box.castShadow = true
+      box.position.copy(view.position).add(new Vector3(4, 2, 0))
+      scene.add(box)
+      gl.render(scene, camera)
+      const beforeMove = read()
+      box.position.x += 3
+      gl.render(scene, camera)
+      const afterMove = read()
+      scene.remove(box)
+      box.geometry.dispose(); box.material.dispose()
+      current.shadowValidation = { staticDifference: difference(cached, refreshed), movingDifference: difference(beforeMove, afterMove) }
+    }
+    if (shadowProbe && current.frame > warmupFrames) current.shadowSamples.push({ station: current.station, draws: shadowDraws, triangles: shadowTriangles })
     for (const undo of restore) undo()
     if (breakdown.size) current.breakdowns.push({ distance: stations[current.station],
       meshes: [...breakdown].sort((a, b) => b[1].triangles - a[1].triangles).slice(0, 15) })
@@ -483,6 +529,7 @@ function RenderProbe() {
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
+      ...(shadowProbe ? { shadowSamples: current.shadowSamples, shadowValidation: current.shadowValidation } : {}),
     }
     const endpoint = new URLSearchParams(location.search).get('report')
     if (endpoint && /^http:\/\/127\.0\.0\.1:\d+\/report\/[a-f0-9]+$/.test(endpoint)) {

@@ -9,11 +9,12 @@ const right = new Vector3(0, 1, 0).cross(direction).normalize()
 const up = new Vector3().crossVectors(direction, right).normalize()
 const pixelWidth = (SUN_SHADOW_BOUNDS.right - SUN_SHADOW_BOUNDS.left) / SUN_SHADOW_SIZE
 const pixelHeight = (SUN_SHADOW_BOUNDS.top - SUN_SHADOW_BOUNDS.bottom) / SUN_SHADOW_SIZE
+const depthStep = 0.05
 
 // 光の投影面で影の中心をテクセル単位に揃え、移動時のちらつきを抑える。
 export const getSunShadowAnchor = (cameraPosition: Vector3, result: Vector3) => {
   const x = Math.round(cameraPosition.dot(right) / pixelWidth) * pixelWidth
   const y = Math.round(cameraPosition.dot(up) / pixelHeight) * pixelHeight
-  const depth = cameraPosition.dot(direction)
+  const depth = Math.round(cameraPosition.dot(direction) / depthStep) * depthStep
   return result.copy(right).multiplyScalar(x).addScaledVector(up, y).addScaledVector(direction, depth)
 }

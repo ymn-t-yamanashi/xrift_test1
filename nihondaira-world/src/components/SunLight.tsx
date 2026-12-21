@@ -1,12 +1,32 @@
-import { useFrame } from '@react-three/fiber'
-import { useMemo, useRef, type RefObject } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { DirectionalLight, Group, Object3D, Vector3 } from 'three'
 import { getSunShadowAnchor, SUN_OFFSET, SUN_SHADOW_BOUNDS, SUN_SHADOW_SIZE } from '../sunShadow'
+import { createSunShadowCache } from '../sunShadowCache'
 
 export const SunLight = ({ worldRootRef }: { worldRootRef: RefObject<Group | null> }) => {
   const lightRef = useRef<DirectionalLight>(null)
+  const scene = useThree(state => state.scene)
   const target = useMemo(() => new Object3D(), [])
   const scratch = useMemo(() => ({ camera: new Vector3(), anchor: new Vector3(), offset: new Vector3(...SUN_OFFSET) }), [])
+  useEffect(() => {
+    const light = lightRef.current
+    if (!light) return
+    const previous = scene.onBeforeRender, autoUpdate = light.shadow.autoUpdate
+    const needsUpdate = createSunShadowCache()
+    light.shadow.autoUpdate = false
+    light.shadow.needsUpdate = true
+    const beforeRender: typeof previous = function (...args) {
+      previous.apply(scene, args)
+      if (needsUpdate(scene, light, performance.now(), args[2].layers.mask)) light.shadow.needsUpdate = true
+    }
+    scene.onBeforeRender = beforeRender
+    return () => {
+      if (scene.onBeforeRender === beforeRender) scene.onBeforeRender = previous
+      light.shadow.autoUpdate = autoUpdate
+      light.shadow.needsUpdate = true
+    }
+  }, [scene])
   useFrame(({ camera }) => {
     const light = lightRef.current
     const root = worldRootRef.current

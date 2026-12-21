@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+
+const bundle = await build({ stdin: {
+  contents: `export * from './sunShadowCache'; export { Scene, DirectionalLight, Mesh, BoxGeometry,
+    MeshBasicMaterial, InstancedMesh, Texture, Group } from 'three'`,
+  resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+}, bundle: true, platform: 'node', format: 'esm', write: false })
+const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+const scene = new d.Scene(), light = new d.DirectionalLight(), group = new d.Group()
+const geometry = new d.BoxGeometry(), material = new d.MeshBasicMaterial(), mesh = new d.Mesh(geometry, material)
+mesh.castShadow = true
+scene.add(light, light.target, group); group.add(mesh)
+const update = d.createSunShadowCache(1000)
+let time = 0
+const check = expected => {
+  scene.updateMatrixWorld(true)
+  assert.equal(update(scene, light, time++), expected)
+}
+check(true); check(false)
+mesh.position.x = 0.003; check(false)
+mesh.position.x = 0.006; check(true); check(false)
+group.visible = false; check(true); check(false)
+group.visible = true; check(true)
+light.target.position.x = 2; check(true); check(false)
+material.needsUpdate = true; check(true); check(false)
+material.map = new d.Texture(); check(true)
+material.map.needsUpdate = true; check(true); check(false)
+geometry.getAttribute('position').needsUpdate = true; check(true); check(false)
+mesh.geometry = new d.BoxGeometry(); check(true); check(false)
+const instanced = new d.InstancedMesh(geometry, material, 2)
+instanced.castShadow = true; scene.add(instanced); check(true); check(false)
+instanced.instanceMatrix.needsUpdate = true; check(true); check(false)
+instanced.count = 1; check(true); check(false)
+scene.remove(instanced); check(true); check(false)
+mesh.morphTargetInfluences = [0.1]; check(true); check(true)
+mesh.morphTargetInfluences = undefined; check(false)
+time += 1000; check(true); check(false)
+assert.equal(update(scene, light, time++, 3), true)
+assert.equal(update(scene, light, time++, 3), false)
+console.log('太陽影キャッシュ検証成功 位置・表示・形状・材質・インスタンス・動的形状・定期更新')
