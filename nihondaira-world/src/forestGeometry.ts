@@ -71,7 +71,7 @@ export const createBroadleafFringe = (anchors: readonly BroadleafAnchor[]) => {
   return geometry
 }
 
-export const createTreeWoodGeometry = (includeBranches = true) => {
+export const createTreeWoodGeometry = (includeBranches = true, distant = false) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
   const seams: Array<[number, number]> = []
   const addWood = (from: number[], to: number[], base: number, tip: number) => {
@@ -79,7 +79,7 @@ export const createTreeWoodGeometry = (includeBranches = true) => {
     const direction = end.clone().sub(start).normalize()
     const across = new Vector3(1, 0, 0).cross(direction).normalize()
     const other = direction.clone().cross(across).normalize()
-    const first = vertices.length / 3, sides = 5
+    const first = vertices.length / 3, sides = distant ? 3 : 5
     const rings = [0, 1]
     for (const t of rings) {
       const center = start.clone().lerp(end, t)
@@ -102,11 +102,12 @@ export const createTreeWoodGeometry = (includeBranches = true) => {
     }
   }
   // 根張りから梢まで同じ環を共有し、幹の途中に継ぎ目を作らない。
-  const trunkRings = [
+  const fullTrunkRings = [
     [0, -0.22, 0, 0.20], [0.018, 0.24, -0.007, 0.14], [0.03, 1.65, 0.025, 0.09],
     [-0.04, 2.7, 0.02, 0.045], [0.04, 3.05, 0, 0.012],
   ]
-  const sides = 6
+  const trunkRings = distant ? [fullTrunkRings[0], fullTrunkRings[2], fullTrunkRings[4]] : fullTrunkRings
+  const sides = distant ? 4 : 6
   for (const [ring, [cx, y, cz, base]] of trunkRings.entries()) {
     const first = vertices.length / 3
     for (let side = 0; side <= sides; side++) {
@@ -123,13 +124,18 @@ export const createTreeWoodGeometry = (includeBranches = true) => {
     }
   }
   for (let i = 0; includeBranches && i < 6; i += 1) {
+    if (distant && i >= 4) continue
     const angle = i * 2.39996
     const y = 1.3 + i * 0.19
     const dx = Math.cos(angle), dz = Math.sin(angle)
     const reach = 0.55 + variation(i + 17) * 0.20
     const fork = [dx * reach * 0.55, y + 0.37, dz * reach * 0.55]
-    addWood([0.02, y, 0.02], fork, 0.052, 0.027)
-    addWood(fork, [dx * reach, y + 0.75, dz * reach], 0.027, 0.009)
+    const tip = [dx * reach, y + 0.75, dz * reach]
+    if (distant) addWood([0.02, y, 0.02], tip, 0.052, 0.009)
+    else {
+      addWood([0.02, y, 0.02], fork, 0.052, 0.027)
+      addWood(fork, tip, 0.027, 0.009)
+    }
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))

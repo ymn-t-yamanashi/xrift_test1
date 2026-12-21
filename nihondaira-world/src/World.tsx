@@ -3026,6 +3026,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   }, [])
   const trunkGeometry = useMemo(() => createTreeWoodGeometry(false), [])
   const broadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true), [])
+  const distantTrunkGeometry = useMemo(() => createTreeWoodGeometry(false, true), [])
+  const distantBroadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true, true), [])
   const canopyGeometry = useMemo(createDetailedConiferCanopyGeometry, [])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const detailedBroadleafGeometry = useMemo(createDetailedBroadleafCanopyGeometry, [])
@@ -3182,6 +3184,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     needleTexture.dispose()
     trunkGeometry.dispose()
     broadleafWoodGeometry.dispose()
+    distantTrunkGeometry.dispose()
+    distantBroadleafWoodGeometry.dispose()
     canopyGeometry.dispose()
     broadleafGeometry.dispose()
     detailedBroadleafGeometry.dispose()
@@ -3215,7 +3219,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -3238,17 +3242,21 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={woodlandCanopyGeometry}
         farGeometry={distantCanopyGeometry} material={needleMaterial} castShadow={false} receiveShadow={false}
         nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
-      <SpatialInstances instances={nearInfillInstances.broadleaf} geometry={broadleafWoodGeometry} material={barkMaterial}
-        maxDistance={160} cellSize={64} castShadow={false} />
-      <SpatialInstances instances={nearInfillInstances.conifer} geometry={trunkGeometry} material={barkMaterial}
-        maxDistance={160} cellSize={64} castShadow={false} />
+      <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={broadleafWoodGeometry}
+        farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40}
+        maxDistance={160} cellSize={64} castShadow={false} individualDistance />
+      <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={trunkGeometry}
+        farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40}
+        maxDistance={160} cellSize={64} castShadow={false} individualDistance />
       {distantBroadleaves.map((geometry, variant) => <SpatialInstances key={variant}
         instances={distantInstances.broadleaf[variant]} geometry={geometry} material={distantWoodlandMaterial}
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />)}
       <SpatialInstances instances={distantInstances.conifer} geometry={distantConifer} material={distantWoodlandMaterial}
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
-      <SpatialInstances instances={treeInstances.coniferTrunks} geometry={trunkGeometry} material={barkMaterial} />
-      <SpatialInstances instances={treeInstances.broadleafTrunks} geometry={broadleafWoodGeometry} material={barkMaterial} />
+      <CanopyInstances instances={treeInstances.coniferTrunks} nearGeometry={trunkGeometry}
+        farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40} individualDistance />
+      <CanopyInstances instances={treeInstances.broadleafTrunks} nearGeometry={broadleafWoodGeometry}
+        farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} individualDistance />
       <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial} farMaterial={needleMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />

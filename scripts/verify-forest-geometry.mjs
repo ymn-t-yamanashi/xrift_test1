@@ -42,6 +42,27 @@ const rootPositions = root.getAttribute('position')
 const radii = Array.from({ length: 5 }, (_, i) => Math.hypot(rootPositions.getX(i), rootPositions.getZ(i)))
 assert.ok(Math.min(...radii) > 0.30 && Math.max(...radii) - Math.min(...radii) > 0.02, '根元の張り出しが不足しています')
 root.dispose()
+for (const branches of [false, true]) {
+  const full = forest.createTreeWoodGeometry(branches)
+  const distant = forest.createTreeWoodGeometry(branches, true)
+  const triangles = geometry => geometry.index.count / 3
+  assert.ok(triangles(distant) <= triangles(full) * 0.4, '遠景の幹と枝の面数が多すぎます')
+  for (const name of ['position', 'normal', 'uv']) {
+    const attribute = distant.getAttribute(name)
+    assert.equal(attribute.count, distant.getAttribute('position').count)
+    assert.ok([...attribute.array].every(Number.isFinite))
+  }
+  full.computeBoundingBox()
+  distant.computeBoundingBox()
+  assert.ok(Math.abs(full.boundingBox.min.y - distant.boundingBox.min.y) < 0.001)
+  assert.ok(Math.abs(full.boundingBox.max.y - distant.boundingBox.max.y) < 0.001)
+  for (const axis of ['x', 'z']) {
+    assert.ok(Math.abs(full.boundingBox.min[axis] - distant.boundingBox.min[axis]) < 0.12)
+    assert.ok(Math.abs(full.boundingBox.max[axis] - distant.boundingBox.max[axis]) < 0.12)
+  }
+  full.dispose()
+  distant.dispose()
+}
 assert.ok(counts[2] <= 1050 && counts[3] <= 700, '樹冠の三角形数が予算を超えています')
 for (const [create, fullCount] of [[forest.createConiferCanopyGeometry, counts[2]], [forest.createBroadleafCanopyGeometry, counts[3]]]) {
   const geometry = create(true)
