@@ -4,6 +4,7 @@ import { createRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import { getHorizonGroundHeight, getHorizonVertexHeight, getHorizonSeamBounds, HORIZON_HEIGHT_DATUM } from './shizuokaHorizon'
 import { HORIZON_GRID as source } from './shizuokaHorizonData'
+import { COAST_START_Z, COAST_VERTICES, COAST_INDICES } from './shizuokaCoastData'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
@@ -98,10 +99,22 @@ export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
   }
   const localX = Array.from({ length: grid.cellsX + 1 }, (_, i) => grid.minX + i * grid.stepX)
   let previous = row(south, [...left.slice(0, -1), ...localX, ...right.slice(1)])
-  for (let z = source.minZ + Math.ceil((south - source.minZ) / source.step) * source.step; z <= maxZ; z += source.step) {
+  for (let z = source.minZ + Math.ceil((south - source.minZ) / source.step) * source.step; z <= COAST_START_Z; z += source.step) {
     const next = row(z, coarseX)
     stitch(previous, next); previous = next
   }
+  // 南側は行政区域の海岸線で切り抜き、海面まで連続する地表を使う。
+  const coastOffset = positions.length / 3
+  for (let i = 0; i < COAST_VERTICES.length; i += 3) {
+    const x = COAST_VERTICES[i], z = COAST_VERTICES[i + 1], ground = COAST_VERTICES[i + 2]
+    const edge = Math.min(x - source.minX, maxX - x, maxZ - z)
+    const y = -85 + (ground - HORIZON_HEIGHT_DATUM + 85) * smooth(edge / 160)
+    positions.push(x, y, z)
+    uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
+    const a = getTerrainTint(x, z), b = getLandUseTint(x, z), c = getVegetationGroundTint(x, z)
+    colors.push(a[0] * b[0] * c[0], a[1] * b[1] * c[1], a[2] * b[2] * c[2])
+  }
+  for (const index of COAST_INDICES) indices.push(coastOffset + index)
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))

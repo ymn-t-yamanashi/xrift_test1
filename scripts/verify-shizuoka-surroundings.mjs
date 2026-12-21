@@ -9,6 +9,7 @@ const bundle = await build({
       export * from './landUseTint'
       export * from './shizuokaHorizon'
       export * from './shizuokaHorizonData'
+      export * from './shizuokaCoastData'
       export * from './terrainPlacement'
       export * from './terrainHeight'
       export * from './routeSpatialIndex'
@@ -22,6 +23,40 @@ const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const grid = d.getTerrainPlacementGrid(points), bounds = d.getHorizonSeamBounds(points)
 const east = grid.minX + grid.cellsX * grid.stepX, south = grid.minZ + grid.cellsZ * grid.stepZ
 const geometry = d.createShizuokaSurroundings(points)
+const coast = d.COAST_VERTICES, coastFaces = d.COAST_INDICES, edges = new Map()
+assert.ok(coast.length > 1000 && coastFaces.length > 3000 && coastFaces.length % 3 === 0)
+for (let i = 0; i < coastFaces.length; i += 3) {
+  const [a, b, c] = coastFaces.slice(i, i + 3)
+  assert.ok([a, b, c].every(n => n * 3 + 2 < coast.length))
+  const area = (coast[b * 3 + 1] - coast[a * 3 + 1]) * (coast[c * 3] - coast[a * 3])
+    - (coast[b * 3] - coast[a * 3]) * (coast[c * 3 + 1] - coast[a * 3 + 1])
+  assert.ok(area > 0, '海岸面が裏返っています')
+  for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+    const key = p < q ? `${p}:${q}` : `${q}:${p}`
+    edges.set(key, (edges.get(key) ?? 0) + 1)
+  }
+}
+let shoreline = 0
+for (const [key, count] of edges) {
+  assert.ok(count <= 2, '海岸面の辺が重複しています')
+  if (count !== 1) continue
+  const ends = key.split(':').map(Number).map(i => [...coast.slice(i * 3, i * 3 + 3)])
+  if (ends.every(([x, z]) => Math.abs(z - d.COAST_START_Z) < 0.01 || Math.abs(x + 620) < 0.01
+    || Math.abs(x - 3120) < 0.01 || Math.abs(z - 3230) < 0.01)) continue
+  assert.ok(ends.every(([x, z, h]) => Math.abs(z - d.COAST_START_Z) < 0.01 || Math.abs(z - 3230) < 0.01
+    || Math.abs(x + 620) < 0.01 || Math.abs(x - 3120) < 0.01 || Math.abs(h + 0.78) < 0.001),
+    '海岸面に海面へ接続しない境界があります')
+  shoreline++
+}
+assert.ok(shoreline > 100, '海岸線が不足しています')
+for (let i = 0; i < coast.length; i += 3) {
+  const [x, z, h] = coast.slice(i, i + 3)
+  assert.ok(Number.isFinite(h) && x >= -620 && x <= 3120 && z >= d.COAST_START_Z && z <= 3230)
+  if (Math.abs(z - d.COAST_START_Z) < 0.001) {
+    const expected = d.getHorizonGroundHeight(Math.min(x, 3119.999), z)
+    assert.ok(expected !== null && Math.abs(h - expected) < 0.001, '海岸地形の北端が接続していません')
+  }
+}
 const p = geometry.getAttribute('position'), faces = geometry.getIndex()
 assert.ok(p.count > 20000 && faces.count > 60000)
 assert.ok([...p.array].every(Number.isFinite))

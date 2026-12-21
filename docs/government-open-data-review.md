@@ -1,5 +1,7 @@
 # 日本平の再現に使う官公庁データ
 
+南側の海岸は国土交通省の[行政区域データ2025年版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html)（CC BY 4.0）の陸側境界を利用した。既存の標高格子を切り抜き、境界を推定海面高へ接続した。加工と検証方法は[標高照合](shizuoka-open-elevation.md)に記載する。海岸線専用のC23は公式ページで非商用とされているため採用していない。
+
 | 公開元 | 用途と確認結果 |
 | --- | --- |
 | [静岡県 VIRTUAL SHIZUOKA](https://www.pref.shizuoka.jp/kensei/pr/johoshi/kenmin/1052649/1056222/1056224.html) | 県の公開点群と地表・オルソ画像を地形と道路の照合に使用。出典と精度は [標高](shizuoka-open-elevation.md)、[道路](government-road-data.md) に記録。 |

@@ -423,6 +423,12 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             （加工）
           </span>
           <span>
+            海岸線 · <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 国土数値情報 行政区域（2025年）</a>
+            {' · '}<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY 4.0</a>（加工）
+          </span>
+          <span>
             <a href="https://www.arcgis.com/home/item.html?id=0d209199d8a2446cb88b805cc21844dc" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>環境省 生物多様性センター 現存植生図2024</a>
             {' · '}
