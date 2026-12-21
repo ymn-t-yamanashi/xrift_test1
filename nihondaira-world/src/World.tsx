@@ -42,7 +42,7 @@ import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
-import { createDetailedConiferCanopyGeometry } from './coniferDetail'
+import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
 import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getDistantForestTint, getForestCanopyColor } from './vegetationAppearance'
@@ -3065,7 +3065,15 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const distantBroadleafWoodGeometry = useMemo(() => createTreeWoodGeometry(true, true), [])
   const canopyGeometry = useMemo(createDetailedConiferCanopyGeometry, [])
   const mediumConiferGeometry = useMemo(() => createDetailedConiferCanopyGeometry(true), [])
-  useEffect(() => () => mediumConiferGeometry.dispose(), [mediumConiferGeometry])
+  const pineGeometry = useMemo(() => createPineCanopyGeometry(), [])
+  const mediumPineGeometry = useMemo(() => createPineCanopyGeometry(true), [])
+  const distantPineGeometry = useMemo(createDistantPineCanopyGeometry, [])
+  useEffect(() => () => {
+    mediumConiferGeometry.dispose()
+    pineGeometry.dispose()
+    mediumPineGeometry.dispose()
+    distantPineGeometry.dispose()
+  }, [mediumConiferGeometry, pineGeometry, mediumPineGeometry, distantPineGeometry])
   const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
   const detailedBroadleafGeometry = useMemo(createDetailedBroadleafCanopyGeometry, [])
   const woodlandCanopyGeometry = useMemo(() => createConiferCanopyGeometry(true), [])
@@ -3117,9 +3125,11 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       0.90 + shapeSample(1) * 0.10, 0.80 + shapeSample(3) * 0.20, verticalScale / scale))
     const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
     const broadleaf = species === 'broadleaf'
-    const canopyColor = getForestCanopyColor(getForestCommunity(position[0], position[2]), species, foliageHue, foliageLightness, canopyTint)
+    const community = getForestCommunity(position[0], position[2])
+    const canopyColor = getForestCanopyColor(community, species, foliageHue, foliageLightness, canopyTint)
     return {
       canopyColor,
+      pine: !broadleaf && community === 'pine',
       woodland: !!woodland,
       trunk: treeMatrix,
       coniferCanopy: broadleaf ? null : treeMatrix,
@@ -3129,9 +3139,10 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const treeInstances = useMemo(() => ({
     coniferTrunks: treeMatrices.flatMap(({ trunk, coniferCanopy }) => coniferCanopy ? [{ matrix: trunk }] : []),
     broadleafTrunks: treeMatrices.flatMap(({ trunk, broadleafCanopy }) => broadleafCanopy ? [{ matrix: trunk }] : []),
-    coniferCanopies: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland }) => coniferCanopy && !woodland ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
+    pineCanopies: treeMatrices.flatMap(({ coniferCanopy, canopyColor, pine }) => coniferCanopy && pine ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
+    coniferCanopies: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland, pine }) => coniferCanopy && !woodland && !pine ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
     broadleafCanopies: treeMatrices.flatMap(({ broadleafCanopy, canopyColor, woodland }) => broadleafCanopy && !woodland ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
-    woodlandConifers: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland }) => coniferCanopy && woodland ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
+    woodlandConifers: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland, pine }) => coniferCanopy && woodland && !pine ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
     woodlandBroadleaves: treeMatrices.flatMap(({ broadleafCanopy, canopyColor, woodland }) => broadleafCanopy && woodland ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
   }), [treeMatrices])
   const distantBroadleaves = useMemo(() => Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT },
@@ -3143,27 +3154,29 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   }), [distantWoodlandTexture])
   const distantInstances = useMemo(() => {
     const broadleaf: SpatialInstance[][] = Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT }, () => [])
-    const conifer: SpatialInstance[] = []
+    const conifer: SpatialInstance[] = [], pine: SpatialInstance[] = []
     for (const tree of forestPlacements.distantTrees) {
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
         new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
       const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), tree.shade) }
       if (tree.species === 'broadleaf') broadleaf[getDistantBroadleafVariant(tree.x, tree.z)].push(entry)
-      else conifer.push(entry)
+      else (getForestCommunity(tree.x, tree.z) === 'pine' ? pine : conifer).push(entry)
     }
-    return { broadleaf, conifer }
+    return { broadleaf, conifer, pine }
   }, [forestPlacements])
   const nearInfillInstances = useMemo(() => {
-    const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = []
+    const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], pine: SpatialInstance[] = [], canopyConifer: SpatialInstance[] = []
     for (const tree of forestPlacements.nearTrees) {
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
         new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
       const hue = tree.yaw / (Math.PI * 2), lightness = (tree.shade - 0.8) / 0.2
-      const color = getForestCanopyColor(getForestCommunity(tree.x, tree.z), tree.species, hue, lightness, tree.canopyTint)
+      const community = getForestCommunity(tree.x, tree.z)
+      const color = getForestCanopyColor(community, tree.species, hue, lightness, tree.canopyTint)
       const entries = tree.species === 'broadleaf' ? broadleaf : conifer
       entries.push({ matrix, color })
+      if (tree.species === 'conifer') (community === 'pine' ? pine : canopyConifer).push({ matrix, color })
     }
-    return { broadleaf, conifer }
+    return { broadleaf, conifer, pine, canopyConifer }
   }, [forestPlacements])
   const trunkColliders = useMemo(() => [
     ...treeMatrices.map(({ trunk }): TreeTrunkInstance => ({ matrix: trunk, kind: 'tree' })),
@@ -3290,7 +3303,11 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={woodlandBroadleafGeometry}
         farGeometry={distantBroadleafGeometry} material={broadleafMaterial} castShadow={false} receiveShadow={false}
         nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
-      <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={woodlandCanopyGeometry}
+      <CanopyInstances instances={nearInfillInstances.pine} nearGeometry={mediumPineGeometry}
+        detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
+        farMaterial={needleMaterial} castShadow={false} receiveShadow={false}
+        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
+      <CanopyInstances instances={nearInfillInstances.canopyConifer} nearGeometry={woodlandCanopyGeometry}
         farGeometry={distantCanopyGeometry} material={needleMaterial} castShadow={false} receiveShadow={false}
         nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={broadleafWoodGeometry}
@@ -3306,6 +3323,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />)}
       <SpatialInstances instances={distantInstances.conifer} geometry={distantConifer} material={distantWoodlandMaterial}
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
+      <SpatialInstances instances={distantInstances.pine} geometry={distantPineGeometry} material={distantWoodlandMaterial}
+        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
       <CanopyInstances instances={treeInstances.coniferTrunks} nearGeometry={trunkGeometry}
         detailedGeometry={detailedTrunkGeometry}
         farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40} individualDistance />
@@ -3314,6 +3333,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} individualDistance />
       <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={mediumConiferGeometry}
         detailedGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial}
+        farMaterial={needleMaterial} individualDistance />
+      <CanopyInstances instances={treeInstances.pineCanopies} nearGeometry={mediumPineGeometry}
+        detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
         farMaterial={needleMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />

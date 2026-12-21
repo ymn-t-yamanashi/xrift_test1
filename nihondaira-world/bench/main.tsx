@@ -43,6 +43,7 @@ const stations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUN
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
 const woodlandFlightPreview = new URLSearchParams(location.search).get('preview-woodland-flight') === '1'
+const pinePreview = new URLSearchParams(location.search).get('preview-pine') === '1'
 const surroundingsPreview = new URLSearchParams(location.search).get('preview-surroundings')
 const coastPreview = new URLSearchParams(location.search).get('preview-coast') === '1'
 const fujiPreview = new URLSearchParams(location.search).get('preview-fuji') === '1'
@@ -177,7 +178,13 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (woodlandFlightPreview) {
+    if (pinePreview) {
+      const frame = getRoadRenderPointAtDistance(1791)
+      const x = 866, z = 923
+      const y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
+      position.set(frame.x, frame.y + 2.2, frame.z)
+      target.set(x, y + 6, z)
+    } else if (woodlandFlightPreview) {
       // 北側遠景の配置済み樹木を飛行視点から確認する。
       position.set(1246.245, 31.95, -222.798)
       target.set(1239.245, 32, -232.798)
@@ -572,7 +579,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || woodlandFlightPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

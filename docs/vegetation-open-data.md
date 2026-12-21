@@ -163,3 +163,9 @@ node scripts/verify-distant-forest-canopy.mjs
 python3 scripts/derive-canopy-colors.py --cache /path/to/ortho-cache --check
 node scripts/verify-canopy-colors.mjs
 ```
+
+### アカマツ群落の樹冠
+
+植生図の「アカマツ群落（VII）」に対応する針葉樹には、幹の上部に広がる枝葉を使う。下枝を少なくした近景、枝先を簡略化した中距離、葉群をまとめた遠景を切り替える。幹位置・樹高の推定・道路との離隔・衝突形状は維持する。植生図と沿道の樹冠候補の照合では69候補が対応した。配置時には既存の除外条件を適用する。
+
+樹形は群落に基づく景観用の推定で、個体の枝や樹冠の実測ではない。近景の枝先には二葉の針を追加した。近景・中距離・遠景は1,206・522・160三角形。 `node scripts/verify-pine-canopy.mjs` で形状と切替を検証する。ローカル表示は `/bench/?preview-pine=1`。

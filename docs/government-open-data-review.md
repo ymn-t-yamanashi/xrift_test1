@@ -37,6 +37,8 @@ python3 scripts/audit-shizuoka-road-lights.py --input /path/to/照明灯.csv
 
 ## 公開資料の再調査
 
+県の[中・西部点群データ](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)には道路周辺を車両計測したMMSもある。公開目録はCC BY 4.0とODbLの二重ライセンスを明記する。MMS索引の[ズーム13の該当タイル](https://gic-shizuoka.s3.ap-northeast-1.amazonaws.com/2022/p/Vectortile2025/MMS22/13/7246/3245.pbf)を確認した。現行ルートを5m間隔で投影した線と6図郭の交差は0件、最短距離は概算791mだった。図郭の範囲による照合で、現地の計測範囲を保証しない。今回はMMSを道路形状や設備位置に使用しない。
+
 - 静岡県の [VIRTUAL SHIZUOKA](https://virtualshizuokaproject.my.canva.site/) は、航空レーザと移動車両計測による点群、地表、オルソ画像などを CC BY 4.0 で公開している。静岡市周辺の点群公開例は [産総研の公開ページ](https://tiles.gsj.jp/tiles/pcpng/shizuokaCity/index.html) で確認できる。現行の標高・道路照合には県の公開データを使用済み。出典、加工方法、推定範囲は [標高照合](shizuoka-open-elevation.md) と [道路照合](government-road-data.md) を参照する。
 - 国土地理院の [基盤地図情報](https://service.gsi.go.jp/kiban/app/help/) は 1m・5m・10m の標高モデルを提供する。測量成果の複製・使用に申請が必要となる場合があるため、今回は地形への追加利用を見送る。
 - 国土交通省の [PLATEAU 静岡市 2023年度版](https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023) は道路・地形などのモデルを含む。日本平の道路区域と建物は既に[道路区域](plateau-road-areas.md)と[建物](plateau-buildings.md)に記した範囲で使用している。
