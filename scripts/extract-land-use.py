@@ -29,6 +29,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path, help="公式の5238 JGD2011 ZIP")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--include-horizon", action="store_true", help="北側遠景の地形範囲も含める")
     args = parser.parse_args()
     route = (ROOT / "nihondaira-world/src/route.ts").read_text()
     section = route.split("export const ROAD_CENTERLINE_POINTS:", 1)[1].split("] as const", 1)[0]
@@ -45,6 +46,11 @@ def main():
     row1 = math.floor((max(lats) + 250 / 111320) * 1200)
     col0 = math.floor((min(lons) - 250 / lon_scale - 100) * 800)
     col1 = math.floor((max(lons) + 250 / lon_scale - 100) * 800)
+    if args.include_horizon:
+        # 遠景地形の外縁に加え、色と森林区分の補間に必要な隣接セルを含める。
+        row1 = max(row1, math.floor((ORIGIN_LAT + 2230 / 111320) * 1200) + 1)
+        col0 = min(col0, math.floor((ORIGIN_LON - 620 / lon_scale - 100) * 800) - 1)
+        col1 = max(col1, math.floor((ORIGIN_LON + 3120 / lon_scale - 100) * 800) + 1)
     cells = {}
     with zipfile.ZipFile(args.archive) as archive:
         with archive.open("L03-b-21_5238.dbf") as dbf:

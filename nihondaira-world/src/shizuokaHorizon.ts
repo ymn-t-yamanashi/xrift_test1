@@ -2,7 +2,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { WORLD_CONFIG } from './constants'
 import { getLandUseTint } from './landUseTint'
 import { getVegetationGroundTint } from './vegetationGroundTint'
-import { createRouteSegmentIndex } from './routeSpatialIndex'
+import { createRouteSegmentIndex, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainTint } from './terrainTint'
@@ -35,6 +35,41 @@ export const getHorizonSeamBounds = (points: readonly RoadPoint[]) => {
   }), { minX: Infinity, maxX: -Infinity, z: Infinity })
 }
 
+const getHorizonVertexHeight = (x: number, z: number, bounds: ReturnType<typeof getHorizonSeamBounds>,
+  points: readonly RoadPoint[], routeIndex: RouteSegmentIndexNode) => {
+  const ground = getHorizonGroundHeight(Math.min(x, grid.minX + (grid.width - 1) * grid.step - 0.001),
+    Math.min(z, grid.minZ + (grid.height - 1) * grid.step - 0.001))
+  if (ground === null) throw new Error('北側遠景の標高が欠損しています')
+  let height = ground - HORIZON_HEIGHT_DATUM
+  const clampedX = Math.max(bounds.minX, Math.min(bounds.maxX, x))
+  const localZ = Math.max(-220, z)
+  if (z > bounds.z - 160) {
+    const localGround = getHorizonGroundHeight(clampedX, localZ)
+    if (localGround === null) throw new Error('遠景の接続標高が欠損しています')
+    const local = getTerrainHeight(clampedX, localZ, points, routeIndex).height
+    height += (local - (localGround - HORIZON_HEIGHT_DATUM)) * smooth((z - bounds.z + 160) / 160)
+  }
+  const sideDistance = x < bounds.minX ? bounds.minX - x : Math.max(0, x - bounds.maxX)
+  const sideFade = sideDistance ? 1 - smooth(sideDistance / 500) * smooth((z - bounds.z + 160) / 160) : 1
+  const edge = Math.min(x - grid.minX, grid.minX + (grid.width - 1) * grid.step - x, z - grid.minZ)
+  return -85 + (height + 85) * smooth(edge / 160) * sideFade
+}
+
+// 通常の20m格子の三角面に樹木を接地する。接続直前の細分面は対象外とする。
+export const getHorizonPlacementHeight = (x: number, z: number, bounds: ReturnType<typeof getHorizonSeamBounds>,
+  points: readonly RoadPoint[], routeIndex: RouteSegmentIndexNode): number | null => {
+  const i = Math.floor((x - grid.minX) / grid.step), j = Math.floor((z - grid.minZ) / grid.step)
+  const x0 = grid.minX + i * grid.step, z0 = grid.minZ + j * grid.step
+  if (i < 0 || i >= grid.width - 1 || j < 0 || z0 + grid.step >= bounds.z - 20) return null
+  const x1 = x0 + grid.step, z1 = z0 + grid.step
+  const fx = (x - x0) / grid.step, fz = (z - z0) / grid.step
+  const a = getHorizonVertexHeight(x0, z0, bounds, points, routeIndex)
+  const b = getHorizonVertexHeight(x1, z0, bounds, points, routeIndex)
+  const c = getHorizonVertexHeight(x0, z1, bounds, points, routeIndex)
+  const d = getHorizonVertexHeight(x1, z1, bounds, points, routeIndex)
+  return fx + fz <= 1 ? a + (b - a) * fx + (c - a) * fz : d + (c - d) * (1 - fx) + (b - d) * (1 - fz)
+}
+
 // 北側遠景は公開地表を使用し、既存地形との接続部で相対高さを連続させる。
 export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
   const bounds = getHorizonSeamBounds(points)
@@ -50,23 +85,7 @@ export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
     ...Array.from({ length: terrainColumns + 1 }, (_, i) => bounds.minX + (bounds.maxX - bounds.minX) * i / terrainColumns),
     ...coarseX.filter((x) => x > bounds.maxX)]
   const appendRow = (z: number, xs: number[]) => xs.map((x) => {
-    const ground = getHorizonGroundHeight(Math.min(x, grid.minX + (grid.width - 1) * grid.step - 0.001),
-      Math.min(z, grid.minZ + (grid.height - 1) * grid.step - 0.001))
-    if (ground === null) throw new Error('北側遠景の標高が欠損しています')
-    let height = ground - HORIZON_HEIGHT_DATUM
-    const clampedX = Math.max(bounds.minX, Math.min(bounds.maxX, x))
-    const localZ = Math.max(-220, z)
-    if (z > bounds.z - 160) {
-      const localGround = getHorizonGroundHeight(clampedX, localZ)
-      if (localGround === null) throw new Error('遠景の接続標高が欠損しています')
-      const local = getTerrainHeight(clampedX, localZ, points, routeIndex).height
-      height += (local - (localGround - HORIZON_HEIGHT_DATUM)) * smooth((z - bounds.z + 160) / 160)
-    }
-    const sideDistance = x < bounds.minX ? bounds.minX - x : Math.max(0, x - bounds.maxX)
-    const sideFade = sideDistance ? 1 - smooth(sideDistance / 500) * smooth((z - bounds.z + 160) / 160) : 1
-    const edge = Math.min(x - grid.minX, grid.minX + (grid.width - 1) * grid.step - x, z - grid.minZ)
-    const fade = smooth(edge / 160) * sideFade
-    height = -85 + (height + 85) * fade
+    const height = getHorizonVertexHeight(x, z, bounds, points, routeIndex)
     const index = positions.length / 3
     positions.push(x, height, z)
     uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)

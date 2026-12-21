@@ -65,6 +65,7 @@ import { createRoadsideThicket, createThicketGeometry, createThicketInstances } 
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPatchMatrix } from './forestLeafLitter'
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
+import { createHorizonWoodland, createHorizonWoodlandGeometry, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
@@ -2611,6 +2612,15 @@ const AmbientSound = () => {
   return null
 }
 
+const HorizonWoodland = () => {
+  const instances = useMemo(() => createHorizonWoodland(ROAD_RENDER_POINTS), [])
+  const geometry = useMemo(createHorizonWoodlandGeometry, [])
+  const material = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), [])
+  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+  return <SpatialInstances instances={instances} geometry={geometry} material={material}
+    castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
+}
+
 const Terrain = () => {
   const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS), [])
   const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries])
@@ -3299,6 +3309,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <SunLight worldRootRef={worldRootRef} />
 
         <Terrain />
+        <HorizonWoodland />
         <DistantLandscape />
         <FujiLandscape worldRootRef={worldRootRef} />
         <Road points={ROAD_RENDER_POINTS} parking={parking} normalTexture={roadNormalTexture} />
