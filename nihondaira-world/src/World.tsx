@@ -73,6 +73,7 @@ import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPa
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
 import { createShizuokaSurroundings } from './shizuokaSurroundings'
 import { createSeaMaterial } from './seaAtmosphere'
+import { createDistantForestCanopy } from './distantForestCanopy'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
@@ -2625,6 +2626,30 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const surroundings = useMemo(() => createShizuokaSurroundings(ROAD_RENDER_POINTS), [])
   const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
+  const forestCanopies = useMemo(() => [
+    createDistantForestCanopy(geometries.terrain, ROAD_RENDER_POINTS, 1),
+    createDistantForestCanopy(horizon, ROAD_RENDER_POINTS),
+    createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS),
+  ], [geometries, horizon, surroundings])
+  const forestCanopyCells = useMemo(() => forestCanopies.flatMap(surface =>
+    partitionIndexedGeometry(surface, 480)), [forestCanopies])
+  const forestCanopyTexture = useMemo(createDistantWoodlandTexture, [])
+  const forestCanopyMaterial = useMemo(() => {
+    const material = new MeshStandardMaterial({
+      map: forestCanopyTexture, bumpMap: forestCanopyTexture, bumpScale: 0.65,
+      vertexColors: true, roughness: 1, alphaHash: true,
+    })
+    // 飛行で林冠へ近づいたときは面を消し、既存の樹木を表示する。
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <alphahash_fragment>', `
+        float canopyDistance = length(vViewPosition);
+        if (canopyDistance < 80.0) discard;
+        if (canopyDistance < 160.0 &&
+            smoothstep(80.0, 160.0, canopyDistance) < getAlphaHashThreshold(vPosition)) discard;
+      `)
+    }
+    return material
+  }, [forestCanopyTexture])
   const surroundingTrees = useMemo(() => createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings])
   const surroundingTreeGeometry = useMemo(createHorizonWoodlandGeometry, [])
   const terrainTexture = useMemo(createTerrainTexture, [])
@@ -2643,6 +2668,10 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
     distantCells.forEach(({ geometry }) => geometry.dispose())
     horizonCells.forEach(({ geometry }) => geometry.dispose())
     surroundingCells.forEach(({ geometry }) => geometry.dispose())
+    forestCanopyCells.forEach(({ geometry }) => geometry.dispose())
+    forestCanopies.forEach(geometry => geometry.dispose())
+    forestCanopyMaterial.dispose()
+    forestCanopyTexture.dispose()
     horizon.dispose()
     surroundings.dispose()
     surroundingTreeGeometry.dispose()
@@ -2655,7 +2684,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
     terrainTexture.dispose()
     terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, distantCells, horizonCells, surroundingCells, horizon, surroundings, surroundingTreeGeometry, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, surroundingTreeGeometry, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
@@ -2664,6 +2693,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
         {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
         {surroundingCells.map(({ key, geometry }) => <mesh key={`surroundings-${key}`} name="surroundings" geometry={geometry} material={horizonMaterial} dispose={null} />)}
+        {forestCanopyCells.map(({ key, geometry }, i) => <mesh key={`forest-canopy-${key}-${i}`} name="forest-canopy" geometry={geometry} material={forestCanopyMaterial} dispose={null} />)}
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
       <SpatialInstances instances={surroundingTrees} geometry={surroundingTreeGeometry} material={woodlandMaterial}

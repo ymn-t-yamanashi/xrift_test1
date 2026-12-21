@@ -36,6 +36,23 @@ for (const area of [...VEGETATION_AREAS].reverse()) {
   }
 }
 
+// 植生図の森林区分を優先し、未分類部では土地利用の森林率を使う。
+export const getVegetationForestCoverage = (x: number, z: number, fallback: number) => {
+  if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) return fallback
+  const gx = (x - minX) / step, gz = (z - minZ) / step
+  const col = Math.floor(gx), row = Math.floor(gz), u = gx - col, v = gz - row
+  const offset = row * width + col
+  const at = (i: number) => {
+    const kind = KINDS[grid[i]]
+    return kind === 'X' ? fallback : kind === 'F' || kind === 'C' ? 1 : 0
+  }
+  const mapped = (at(offset) * (1 - u) + at(offset + 1) * u) * (1 - v)
+    + (at(offset + width) * (1 - u) + at(offset + width + 1) * u) * v
+  const edge = Math.min(1, Math.min(x - minX, maxX - x, z - minZ, maxZ - z) / 8)
+  const fade = edge * edge * (3 - 2 * edge)
+  return fallback + (mapped - fallback) * fade
+}
+
 // 格子間を補間して境界をなじませ、抽出範囲の端では従来の色へ戻す。
 export const getVegetationGroundTint = (x: number, z: number): [number, number, number] => {
   if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) return [1, 1, 1]
