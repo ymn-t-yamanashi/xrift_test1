@@ -2554,10 +2554,7 @@ const AmbientSound = ({ root }: { root: { current: Group | null } }) => {
 
 const HorizonWoodland = ({ material }: { material: Material }) => {
   const instances = useMemo(() => createHorizonWoodland(ROAD_RENDER_POINTS), [])
-  const geometry = useMemo(createHorizonWoodlandGeometry, [])
-  useEffect(() => () => { geometry.dispose() }, [geometry])
-  return <SpatialInstances instances={instances} geometry={geometry} material={material}
-    castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
+  return <WoodlandInstances instances={instances} material={material} />
 }
 
 const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
@@ -2615,7 +2612,6 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
     return material
   }, [forestCanopyTexture])
   const surroundingTrees = useMemo(() => createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings])
-  const surroundingTreeGeometry = useMemo(createHorizonWoodlandGeometry, [])
   const terrainTexture = useMemo(createTerrainTexture, [])
   const terrainNormal = useMemo(createTerrainNormalTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
@@ -2638,7 +2634,6 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
     forestCanopyTexture.dispose()
     horizon.dispose()
     surroundings.dispose()
-    surroundingTreeGeometry.dispose()
     geometries.terrain.dispose()
     geometries.distant?.dispose()
     geometries.drainage.dispose()
@@ -2648,7 +2643,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
     terrainTexture.dispose()
     terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, surroundingTreeGeometry, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
@@ -2660,8 +2655,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
         {forestCanopyCells.map(({ key, geometry }, i) => <mesh key={`forest-canopy-${key}-${i}`} name="forest-canopy" geometry={geometry} material={forestCanopyMaterial} dispose={null} />)}
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
-      <SpatialInstances instances={surroundingTrees} geometry={surroundingTreeGeometry} material={woodlandMaterial}
-        castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
+      <WoodlandInstances instances={surroundingTrees} material={woodlandMaterial} />
     </RigidBody>
   )
 }
@@ -2774,6 +2768,16 @@ const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detai
   return <>{cells.map(({ key, entries }) => <CanopyLodCell key={key} entries={entries}
     nearGeometry={nearGeometry} farGeometry={farGeometry} material={material} detailedGeometry={detailedGeometry} detailedMaterial={detailedMaterial} farMaterial={farMaterial}
     castShadow={castShadow} nearDistance={nearDistance} maxDistance={maxDistance} receiveShadow={receiveShadow} individualDistance={individualDistance} />)}</>
+}
+
+// 道路から離れた林内も、飛行で近づいた樹木だけ枝と樹冠を詳しく表示する。
+const WoodlandInstances = ({ instances, material }: { instances: readonly SpatialInstance[]; material: Material }) => {
+  const near = useMemo(() => createHorizonWoodlandGeometry(true), [])
+  const far = useMemo(() => createHorizonWoodlandGeometry(), [])
+  const nearMaterial = useMemo(() => { const copy = material.clone(); copy.side = DoubleSide; return copy }, [material])
+  useEffect(() => () => { near.dispose(); far.dispose(); nearMaterial.dispose() }, [near, far, nearMaterial])
+  return <CanopyInstances instances={instances} nearGeometry={near} farGeometry={far} material={nearMaterial} farMaterial={material}
+    castShadow={false} nearDistance={45} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} individualDistance />
 }
 
 const UnderstoryLodCell = ({ entries, near, far, material, nearDistance, endDistance }: {
@@ -3011,8 +3015,6 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     return { trees, nearTrees, distantTrees, terrainWoodland, contactTrees, shrubs, roadsideGrass, understory, forestGrass, hillsideGrass, forestLeaves, cultivated }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
-  const terrainWoodlandGeometry = useMemo(createHorizonWoodlandGeometry, [])
-  useEffect(() => () => { terrainWoodlandGeometry.dispose() }, [terrainWoodlandGeometry])
   const broadleafSurface = useMemo(createBroadleafSurfaceTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
   const coniferSprayTexture = useMemo(createConiferSprayTexture, [])
@@ -3238,8 +3240,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   return (
     <>
       <ForestContactShadows trees={forestPlacements.contactTrees} points={points} />
-      <SpatialInstances instances={forestPlacements.terrainWoodland} geometry={terrainWoodlandGeometry} material={terrainWoodlandMaterial}
-        castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
+      <WoodlandInstances instances={forestPlacements.terrainWoodland} material={terrainWoodlandMaterial} />
       <SpatialInstances instances={cultivatedInstances.tea} geometry={teaGeometry} material={teaHedgeMaterial}
         maxDistance={240} cellSize={64} castShadow={false} />
       <SpatialInstances instances={cultivatedInstances.orchard} geometry={orchardSprigs} material={detailedBroadleafMaterial}

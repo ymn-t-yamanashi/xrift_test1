@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, Object3D, Vector3 } from 'three'
+import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, Object3D, Quaternion, Vector3 } from 'three'
 import { getForestLandUseCoverage } from './landUseTint'
 import { getHorizonPlacementHeight, getHorizonSeamBounds } from './shizuokaHorizon'
 import { HORIZON_GRID as grid } from './shizuokaHorizonData'
@@ -8,6 +8,7 @@ import type { SpatialInstance } from './spatialInstances'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
 import { isNearNonForestVegetation } from './vegetationMap'
+import { createBroadleafFringe } from './forestGeometry'
 
 // 周辺地形の描画三角形上に森林区分の林冠を配置する。
 export const createSurroundingWoodland = (surface: BufferGeometry, points: readonly RoadPoint[]) => {
@@ -131,11 +132,11 @@ export const createTerrainWoodland = (points: readonly RoadPoint[], index: Route
   return instances
 }
 
-export const createHorizonWoodlandGeometry = () => {
+export const createHorizonWoodlandGeometry = (detailed = false) => {
   const positions: number[] = [], colors: number[] = [], uvs: number[] = []
   const smoothNormals: (Vector3 | null)[] = []
   let lobeIndex = 0
-  const add = (source: BufferGeometry, color: string, lobe?: { center: [number, number, number]; radii: [number, number, number] }) => {
+  const add = (source: BufferGeometry, color: string, lobe?: { center: [number, number, number]; radii: [number, number, number] }, preserveUv = false) => {
     const geometry = source.index ? source.toNonIndexed() : source
     const p = geometry.getAttribute('position'), uv = geometry.getAttribute('uv'), base = new Color(color)
     // 周期境界を保つため、葉面の回転は90度単位にする。
@@ -145,7 +146,8 @@ export const createHorizonWoodlandGeometry = () => {
       if (lobe) {
         const u = uv.getX(i) - 0.5, v = uv.getY(i) - 0.5
         uvs.push(0.5 + u * cos - v * sin + lobeIndex * 0.173, 0.5 + u * sin + v * cos + lobeIndex * 0.237)
-      } else uvs.push(0.5, 0.5)
+      } else if (preserveUv) uvs.push(uv.getX(i), uv.getY(i))
+      else uvs.push(0.5, 0.5)
       smoothNormals.push(lobe ? new Vector3(
         (p.getX(i) - lobe.center[0]) / lobe.radii[0] ** 2,
         (p.getY(i) - lobe.center[1]) / lobe.radii[1] ** 2,
@@ -158,13 +160,48 @@ export const createHorizonWoodlandGeometry = () => {
     if (geometry !== source) geometry.dispose()
     source.dispose()
   }
-  add(new CylinderGeometry(0.16, 0.36, 6, 4).translate(0, 3, 0), '#67563c')
-  add(new IcosahedronGeometry(1, 0).scale(5.1, 4.4, 4.6).translate(0, 8.1, 0), '#416337',
+  if (detailed) {
+    add(new CylinderGeometry(0.22, 0.50, 0.85, 7).translate(0, 0.30, 0), '#67563c')
+    add(new CylinderGeometry(0.16, 0.22, 5.3, 7).translate(0, 3.30, 0), '#67563c')
+  } else add(new CylinderGeometry(0.16, 0.36, 6, 4).translate(0, 3, 0), '#67563c')
+  if (detailed) {
+    for (const [x, y, z] of [[2.8, 7.4, 1.4], [-2.7, 7.1, -1.2], [0, 9.3, 0], [1.4, 7.7, -2.6], [-1.5, 7.5, 2.5]]) {
+      const start = new Vector3(0, 3.3 + y * 0.12, 0), end = new Vector3(x, y, z)
+      const direction = end.clone().sub(start), length = direction.length()
+      const branch = new CylinderGeometry(0.045, 0.16, length, 5)
+      branch.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize()))
+      const center = start.add(end).multiplyScalar(0.5)
+      add(branch.translate(center.x, center.y, center.z), '#67563c')
+    }
+  }
+  const lobe = (small = false) => {
+    const geometry = new IcosahedronGeometry(1, detailed ? small ? 1 : 2 : 0)
+    if (detailed) {
+      const p = geometry.getAttribute('position')
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+        const r = 1 + 0.055 * Math.sin(x * 11 + z * 7) + 0.035 * Math.sin(y * 9 - z * 6)
+        p.setXYZ(i, x * r, y * r, z * r)
+      }
+      geometry.computeVertexNormals()
+    }
+    return geometry
+  }
+  add(lobe().scale(5.1, 4.4, 4.6).translate(0, 8.1, 0), '#416337',
     { center: [0, 8.1, 0], radii: [5.1, 4.4, 4.6] })
-  add(new IcosahedronGeometry(1, 0).scale(3.4, 3.3, 3.6).translate(2.8, 7.4, 1.4), '#496a3c',
+  add(lobe().scale(3.4, 3.3, 3.6).translate(2.8, 7.4, 1.4), '#496a3c',
     { center: [2.8, 7.4, 1.4], radii: [3.4, 3.3, 3.6] })
-  add(new IcosahedronGeometry(1, 0).scale(3.4, 3.1, 3.4).translate(-2.7, 7.1, -1.2), '#385831',
+  add(lobe().scale(3.4, 3.1, 3.4).translate(-2.7, 7.1, -1.2), '#385831',
     { center: [-2.7, 7.1, -1.2], radii: [3.4, 3.1, 3.4] })
+  if (detailed) {
+    const crowns = [[3.8, 8.5, 2.5], [-3.7, 8, -2], [0.8, 10.9, 1], [-1.2, 9.8, -2.7], [1.7, 6.5, -2.8], [-1.5, 6.3, 2.7]]
+    for (const [x, y, z] of crowns) {
+      add(lobe(true).scale(1.7, 1.5, 1.8).translate(x, y, z), '#496a3c',
+        { center: [x, y, z], radii: [1.7, 1.5, 1.8] })
+    }
+    add(createBroadleafFringe(crowns.map((position, seed) => ({ position, scale: [1.7, 1.5, 1.8], seed: seed + 3 }))),
+      '#496a3c', undefined, true)
+  }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
@@ -173,7 +210,7 @@ export const createHorizonWoodlandGeometry = () => {
   const normals = geometry.getAttribute('normal'), normal = new Vector3()
   smoothNormals.forEach((smoothNormal, i) => {
     if (!smoothNormal) return
-    normal.fromBufferAttribute(normals, i).lerp(smoothNormal, 0.8).normalize()
+    normal.fromBufferAttribute(normals, i).lerp(smoothNormal, detailed ? 1 : 0.8).normalize()
     normals.setXYZ(i, normal.x, normal.y, normal.z)
   })
   return geometry
