@@ -15,6 +15,8 @@ import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHor
 import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
 import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
+import { createDistancePostPlacements } from '../src/distancePosts'
+import { ROUTE_POINTS } from '../src/route'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
 
@@ -37,8 +39,12 @@ const parkingPreview = new URLSearchParams(location.search).get('preview-roadsid
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
+const distancePostPreview = new URLSearchParams(location.search).get('preview-distance-post')
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+const previewPost = distancePostPreview ? createDistancePostPlacements(ROAD_RENDER_POINTS, ROUTE_POINTS, (x, z) =>
+  getTerrainPlacementHeight(x, z, ROAD_RENDER_POINTS, routeIndex, getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex)))
+  .find((post) => post.distance === Number(distancePostPreview)) : undefined
 const plantTarget = (distance: number, fallback: Vector3) => {
   const target = plantTargets[distance]
   if (!target) return fallback
@@ -84,7 +90,11 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (intersectionPreview) {
+    if (previewPost) {
+      const frame = getRoadRenderPointAtDistance(Math.max(0, previewPost.distance - 8))
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      target.set(previewPost.x, previewPost.y + 1.18, previewPost.z)
+    } else if (intersectionPreview) {
       const frame = getRoadRenderPointAtDistance(4310)
       position.set(frame.x, frame.y + 1.65, frame.z)
       const x = 1785, z = 1518
@@ -322,7 +332,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview || previewPost ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

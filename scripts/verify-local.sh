@@ -303,7 +303,7 @@ if (!terrainHeightSource.includes("roadHalfWidth = getRoadSurfaceWidthAtDistance
 if (!worldSource.includes("const Tunnel") || !worldSource.includes("createTunnelLiningGeometry") || !worldSource.includes("const HistoricTollMarkers")) {
   throw new Error("Issue #21のトンネルまたは旧料金所跡がありません");
 }
-if (!worldSource.includes("point.distanceMeters % 100 === 0") || worldSource.includes("ViewpointDeck") || worldSource.includes("<TeaField />")) {
+if (!worldSource.includes("<KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />") || worldSource.includes("ViewpointDeck") || worldSource.includes("<TeaField />")) {
   throw new Error("100m距離標または新しい区間終点に合わせた景観が不正です");
 }
 const routeProgressSource = fs.readFileSync("src/routeProgress.ts", "utf8");
@@ -334,6 +334,7 @@ console.log(`ルート・導線・質感確認: 距離標アンカー${anchors.l
 '
 
 node "${repo_root}/scripts/verify-route-progress.mjs"
+node "${repo_root}/scripts/verify-distance-posts.mjs"
 node "${repo_root}/scripts/verify-course-arrival.mjs"
 node "${repo_root}/scripts/verify-terrain-index.mjs"
 node "${repo_root}/scripts/verify-terrain-tint.mjs"

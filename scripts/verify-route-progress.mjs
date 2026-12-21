@@ -107,8 +107,7 @@ const expectedKilometerPostDistances = Array.from(
   (_, index) => index * 100,
 )
 assert.deepEqual(kilometerPostDistances, expectedKilometerPostDistances, '距離標の100m間隔')
-assert.ok(worldSource.includes('<KilometerPosts points={ROUTE_POINTS} />'), 'ワールドへ距離標が配置されていません')
-assert.ok(worldSource.includes('point.distanceMeters % 100 === 0'), '距離標の100m配置条件がありません')
+assert.ok(worldSource.includes('<KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />'), 'ワールドへ距離標が配置されていません')
 const guardrailPostDistances = getGuardrailPostDistances(ROUTE_LENGTH_METERS)
 assert.equal(GUARDRAIL_POST_SPACING_METERS, 4, 'ガードレール支柱の基準間隔')
 assert.equal(GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, 1, 'ガードレールビームの曲線サンプル間隔')

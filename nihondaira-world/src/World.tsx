@@ -19,6 +19,7 @@ import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
+import { createDistancePostAtlas, createDistancePostLabelGeometry, createDistancePostPlacements } from './distancePosts'
 import { createTunnelLiningPixels, getTunnelLightStations, TUNNEL_LINING_LENGTH_METERS, TUNNEL_LINING_PERIMETER_METERS } from './tunnelSurface'
 import { createTunnelCoverData, createTunnelWalkwayData } from './tunnelCover'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
@@ -2256,85 +2257,40 @@ const makeSignTexture = (lines: readonly string[]) => {
   return texture
 }
 
-const makeDistancePostTexture = (distanceMeters: number) => {
-  const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 64
-  const context = canvas.getContext('2d')
-  if (!context) return null
-
-  context.fillStyle = '#f4f0e7'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.strokeStyle = '#bd4b3f'
-  context.lineWidth = 3
-  context.strokeRect(2, 2, canvas.width - 4, canvas.height - 4)
-  context.fillStyle = '#1f2c38'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.font = 'bold 17px sans-serif'
-  context.fillText(`${(distanceMeters / 1000).toFixed(1)} km`, canvas.width / 2, 22)
-  context.font = 'bold 12px sans-serif'
-  context.fillText('起点から', canvas.width / 2, 46)
-
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  return texture
-}
-
-const KilometerPost = ({ point, previousPoint, nextPoint, index }: {
-  point: RoutePoint
-  previousPoint: RoutePoint
-  nextPoint: RoutePoint
-  index: number
-}) => {
-  const texture = useMemo(
-    () => makeDistancePostTexture(point.distanceMeters),
-    [point.distanceMeters],
-  )
-  useEffect(() => () => texture?.dispose(), [texture])
-  const normal = getRouteNormal([previousPoint, point, nextPoint], 1)
-  const side = index % 2 === 0 ? 1 : -1
-  const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.6
-  const rotation = Math.atan2(nextPoint.x - previousPoint.x, nextPoint.z - previousPoint.z)
-
+const KilometerPosts = ({ points, anchors }: { points: readonly RoadPoint[]; anchors: readonly RoutePoint[] }) => {
+  const boxesRef = useRef<InstancedMesh>(null)
+  const index = useMemo(() => createRouteSegmentIndex(points), [points])
+  const posts = useMemo(() => createDistancePostPlacements(points, anchors, (x, z) =>
+    getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))), [points, anchors, index])
+  const atlas = useMemo(() => createDistancePostAtlas(posts), [posts])
+  const labels = useMemo(() => createDistancePostLabelGeometry(posts), [posts])
+  const matrices = useMemo(() => posts.flatMap((post) => {
+    const rotation = new Quaternion().setFromEuler(new Euler(0, post.yaw, 0))
+    const box = (y: number, scale: Vector3) => new Matrix4().compose(
+      new Vector3(post.x, post.y + y, post.z), rotation, scale)
+    return [...(post.mounted ? [] : [box(0.475, new Vector3(0.1, 1.25, 0.1))]),
+      box(1.18, new Vector3(0.9, 0.46, 0.1))]
+  }), [posts])
+  useLayoutEffect(() => {
+    const mesh = boxesRef.current
+    if (!mesh) return
+    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [matrices])
+  useEffect(() => () => { atlas.dispose(); labels.dispose() }, [atlas, labels])
   return (
-    <group
-      position={[point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]}
-      rotation={[0, rotation, 0]}
-    >
-      <mesh position={[0, 0.55, 0]} castShadow>
-        <boxGeometry args={[0.1, 1.1, 0.1]} />
+    <group>
+      <instancedMesh ref={boxesRef} args={[undefined, undefined, matrices.length]} castShadow>
+        <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial color={COLORS.roadsideMarker} roughness={0.85} />
+      </instancedMesh>
+      <mesh geometry={labels}>
+        <meshBasicMaterial map={atlas} />
       </mesh>
-      <mesh position={[0, 1.18, 0]} castShadow>
-        <boxGeometry args={[0.9, 0.46, 0.1]} />
-        <meshStandardMaterial color={COLORS.roadsideMarker} roughness={0.85} />
-      </mesh>
-      {texture && (
-        <mesh position={[0, 1.18, -0.056]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[0.76, 0.29]} />
-          <meshBasicMaterial map={texture} side={DoubleSide} />
-        </mesh>
-      )}
     </group>
   )
 }
-
-const KilometerPosts = ({ points }: { points: readonly RoutePoint[] }) => (
-  <group>
-    {points.map((point, index) => (
-      point.distanceMeters % 100 === 0 ? (
-        <KilometerPost
-          key={`kilometer-post-${point.distanceMeters}`}
-          point={point}
-          previousPoint={points[Math.max(0, index - 1)]}
-          nextPoint={points[Math.min(points.length - 1, index + 1)]}
-          index={index}
-        />
-      ) : null
-    ))}
-  </group>
-)
 
 const createTunnelLiningGeometry = (points: readonly RoadPoint[]) => {
   const start = TUNNEL.fromMeters
@@ -3352,7 +3308,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <Forest points={ROAD_RENDER_POINTS} />
         <RoadLeafLitter points={ROAD_RENDER_POINTS} />
         <RoadsideThicket points={ROAD_RENDER_POINTS} />
-        <KilometerPosts points={ROUTE_POINTS} />
+        <KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />
         <Tunnel points={ROAD_RENDER_POINTS} />
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
         {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}
