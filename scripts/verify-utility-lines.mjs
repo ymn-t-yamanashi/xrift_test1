@@ -21,6 +21,8 @@ assert.equal(poles.length, spans.length + 1)
 assert.ok(spans.length > 30)
 for (const pole of poles) {
   const [x, y, z] = pole.base
+  assert.ok(pole.height >= data.UTILITY_POLE_HEIGHT, '電柱が基準高さより低くなっています')
+  assert.ok(Math.abs(pole.leftTop[1] - (y + pole.height - 0.1)) < 1e-8, '電柱と電線の高さが一致しません')
   assert.ok(Math.abs(ground(x, z) - y - 0.3) < 1e-6, '電柱の根元が接地していません')
   assert.ok(Math.abs(Math.hypot(pole.leftTop[0] - pole.rightTop[0], pole.leftTop[2] - pole.rightTop[2]) - 1.4) < 1e-6)
   assert.equal(data.isTreeClearOfUtilityLines(x, y, z, 2, { poles, spans }), false, '電柱と樹木が重なっています')

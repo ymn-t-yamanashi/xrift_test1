@@ -71,6 +71,7 @@ import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from '.
 import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices } from './guardrailGeometry'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
+import { getSignPostBottom } from './signGrounding'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
@@ -826,12 +827,21 @@ const ObservedTheatreMuseumSign = ({ points }: { points: readonly RoadPoint[] })
   }, [frame, points, sign.lateralOffsetMeters, sign.side])
   const texture = useMemo(makeTheatreMuseumSignTexture, [])
   useEffect(() => () => texture?.dispose(), [texture])
+  const postBottoms = useMemo(() => {
+    const yaw = frame.heading + sign.faceYawOffsetRadians
+    const index = createRouteSegmentIndex(points)
+    return [-1, 1].map(side => {
+      const x = position[0] + Math.cos(yaw) * side * 1.03
+      const z = position[2] - Math.sin(yaw) * side * 1.03
+      return getSignPostBottom(position[1], getTerrainHeight(x, z, points, index).height)
+    })
+  }, [frame.heading, sign.faceYawOffsetRadians, points, position])
 
   return (
     <group position={position} rotation={[0, frame.heading + sign.faceYawOffsetRadians, 0]}>
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 1.03, 1.15, 0]} castShadow>
-          <boxGeometry args={[0.085, 3.0, 0.085]} />
+      {[-1, 1].map((side, i) => (
+        <mesh key={side} position={[side * 1.03, (2.65 + postBottoms[i]) / 2, 0]} castShadow>
+          <boxGeometry args={[0.085, 2.65 - postBottoms[i], 0.085]} />
           <meshStandardMaterial color="#a6a79a" roughness={0.82} metalness={0.18} />
         </mesh>
       ))}
@@ -2050,10 +2060,10 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
     const poles: BoxInstance[] = [], arms: BoxInstance[] = [], insulators: BoxInstance[] = []
     for (const pole of layout.poles) {
       const [x, y, z] = pole.base
-      poles.push({ position: [x, y + UTILITY_POLE_HEIGHT / 2, z] })
-      arms.push({ position: [x, y + 7.7, z], yaw: pole.heading })
+      poles.push({ position: [x, y + pole.height / 2, z], scale: [1, pole.height / UTILITY_POLE_HEIGHT, 1] })
+      arms.push({ position: [x, y + pole.height - 0.5, z], yaw: pole.heading })
       for (const top of [pole.leftTop, pole.rightTop]) {
-        insulators.push({ position: [top[0], y + 7.94, top[2]] })
+        insulators.push({ position: [top[0], y + pole.height - 0.26, top[2]] })
       }
     }
     return { poles, arms, insulators }

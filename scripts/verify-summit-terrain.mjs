@@ -4,7 +4,7 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 
 const entry = `
   export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance, getRoadCorridorNormalAtDistance } from './roadGeometry'
-  export { getTerrainHeight } from './terrainHeight'
+  export { getTerrainHeight, getBaseTerrainHeight } from './terrainHeight'
   export { getTerrainPlacementHeight } from './terrainPlacement'
   export { getSummitTerrainWeight, getSummitTerrainHeight } from './summitTerrain'
   export { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
@@ -45,7 +45,9 @@ for (let station = 6040; station <= 6980; station += 5) {
   for (const side of [-1, 1]) for (const offset of [0, 4, 8, 12, 20, 30, 40, 60, 80, 110, 140]) {
     const [x, z] = at(station, side * offset)
     const ground = current.getTerrainHeight(x, z, points, index)
-    const old = original.getTerrainHeight(x, z, original.ROAD_RENDER_POINTS, originalIndex)
+    const base = current.getBaseTerrainHeight(x, z, points, index)
+    const old = original.getBaseTerrainHeight(x, z, original.ROAD_RENDER_POINTS, originalIndex)
+    if (ground.distanceMeters >= 6000) assert.equal(ground.height, base.height)
     const half = current.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
     const weight = current.getSummitTerrainWeight(x, z, points, ground.distanceToRoad, half)
     assert.ok(weight >= 0 && weight <= 1)
@@ -54,14 +56,14 @@ for (let station = 6040; station <= 6980; station += 5) {
     }
     const raw = current.getShizuokaRoadsideGroundHeight(x, z) ?? current.getShizuokaGroundHeight(x, z)
     if (weight === 0 || raw === null) {
-      assert.equal(ground.height, old.height, `保護範囲の地表 ${station}m`)
+      assert.equal(base.height, old.height, `保護範囲の地表 ${station}m`)
       protectedCount++
       continue
     }
     const target = raw - datum.originMeters + datum.endCorrectionMeters
     const expected = old.height + (target - old.height) * weight
-    maxBlendError = Math.max(maxBlendError, Math.abs(ground.height - expected))
-    assert.ok(Math.abs(ground.height - expected) < 1e-8, `地表の接続 ${station}m`)
+    maxBlendError = Math.max(maxBlendError, Math.abs(base.height - expected))
+    assert.ok(Math.abs(base.height - expected) < 1e-8, `地表の接続 ${station}m`)
     if (station < 6450 || offset < 30 || offset > 110) continue
     const mesh = current.getTerrainPlacementHeight(x, z, points, index, ground)
     const oldMesh = original.getTerrainPlacementHeight(x, z, original.ROAD_RENDER_POINTS, originalIndex, old)

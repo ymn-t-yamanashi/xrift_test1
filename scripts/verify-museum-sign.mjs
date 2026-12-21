@@ -10,6 +10,7 @@ const bundle = await build({
       export { getRoadSurfaceWidthAtDistance } from './constants'
       export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
       export { getTerrainHeight } from './terrainHeight'
+      export { getSignPostBottom } from './signGrounding'
       export { getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
@@ -48,7 +49,8 @@ for (const edge of [-1, 1]) {
   const postX = x + Math.cos(yaw) * edge * 1.03
   const postZ = z - Math.sin(yaw) * edge * 1.03
   const postGround = data.getTerrainHeight(postX, postZ, points, routeIndex).height
-  assert.ok(centerGround - 0.35 < postGround, '支柱の下端が地形から浮いています')
+  const bottom = centerGround + data.getSignPostBottom(centerGround, postGround)
+  assert.ok(bottom < postGround, '支柱の下端が地形から浮いています')
 }
 assert.ok(minimumClearance > 0.2, `案内板が道路に重なっています: ${minimumClearance}m`)
 

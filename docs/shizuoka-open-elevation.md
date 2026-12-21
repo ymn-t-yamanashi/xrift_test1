@@ -213,3 +213,20 @@ node scripts/verify-summit-terrain.mjs
 `node scripts/verify-folded-terrain.mjs` で道路直近3,491点の高さ保持と描画面の勾配を検証する。
 
 Chromeの固定視点2,288m・3,400m・4,560mの短時間診断では、描画三角形は1,006,736→1,010,661、2,169,780→2,183,424、1,942,507→1,956,171。描画呼び出しは230・554・519回で変化なし。ソフトウェア描画の各3フレームによる参考値で、XRift実機性能は未確認。
+# 静岡県LP横断断面による道路脇の補正
+
+静岡県の[中・西部点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年LPグラウンドグリッドをCC BY 4.0で利用した。県の[成果報告書](https://www.pref.shizuoka.jp/_res/projects/default_project/_page_/001/029/078/kannseihuroku1.pdf#page=4)に示される0.5m格子は地表点群からの内挿値。原典の各格子に近い点を暫定中心線に沿って抽出した。道路管理者による路面や擁壁の測量値ではない。
+
+5m間隔の1,398断面で、左右それぞれ中心線から8mの地表を基準に横断高差を求めた。3mの路肩保護帯から徐々に補正し、中心線から22〜40mで従来地形へ戻す。擁壁・隧道・山頂と近接する別の道路の周辺は補正を抑える。道路縦断と起終点の推定高低差217.50mは維持する。元の32,144点のうち31点は対応する格子がなく、短い欠損のみ隣接断面から補間した。
+
+生成に使わなかった駅程と横位置の1,397断面で、専用地形などを除く7,848区間を比較した。中心線から7〜10m、10〜15m、15〜23m、23〜34mの横断高差の二乗平均平方根差は順に1.55→0.90m、1.31→0.58m、1.33→0.74m、2.08→1.61m。公開地表との差であり、現地の道路横断精度は未確認。
+
+```sh
+python3 scripts/extract-shizuoka-cross-sections.py --cache /path/to/cache --output /tmp/cross.csv --fetch
+python3 scripts/build-shizuoka-cross-sections.py --input /tmp/cross.csv
+node scripts/verify-shizuoka-cross-sections.mjs
+```
+
+抽出には `numpy`、`pyproj`、`shapely`、`mapbox-vector-tile` が必要。`--fetch` を省くと既存キャッシュのみを使用する。ワールド実行時の取得はない。出典表示と利用条件は本書の「出典と利用条件」に従う。
+
+地形補正後は案内板の支柱を各地点の地中まで延ばす。架空線が斜面に接近する区間では両端の電柱を延長し、32分割の検査点で地表との余裕を5.5m以上にする。今回の電柱高は8.20〜9.86mの推定値。

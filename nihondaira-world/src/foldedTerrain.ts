@@ -23,6 +23,33 @@ const getSampledRoute = (points: readonly RouteSegmentPoint[]) => {
   return route
 }
 
+// 離れた駅程の道路が近い場所では、片側の断面補正を徐々に抑える。
+export const getNonlocalRoadClearanceWeight = (
+  x: number, z: number, points: readonly RouteSegmentPoint[], distance: number, station: number,
+) => {
+  const route = getSampledRoute(points), radius = distance + 8
+  let weight = 1
+  const visit = (node: RouteSegmentIndexNode) => {
+    const dx = Math.max(node.minX - x, 0, x - node.maxX), dz = Math.max(node.minZ - z, 0, z - node.maxZ)
+    if (dx * dx + dz * dz >= radius * radius || weight === 0) return
+    if (!node.segmentIndices) {
+      if (node.left) visit(node.left)
+      if (node.right) visit(node.right)
+      return
+    }
+    for (const i of node.segmentIndices) {
+      const a = route.points[i], b = route.points[i + 1], vx = b.x - a.x, vz = b.z - a.z
+      const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1)))
+      const s = a.distanceMeters + (b.distanceMeters - a.distanceMeters) * t
+      if (Math.abs(s - station) <= 60) continue
+      const gap = Math.hypot(x - a.x - vx * t, z - a.z - vz * t) - distance
+      weight = Math.min(weight, smooth((gap - 1) / 7))
+    }
+  }
+  visit(route.index)
+  return weight
+}
+
 // 高低差のある折返しの間では公開地表を使い、道路と路肩の近くは維持する。
 export const getFoldedTerrainHeight = (
   x: number, z: number, points: readonly RouteSegmentPoint[], distance: number,

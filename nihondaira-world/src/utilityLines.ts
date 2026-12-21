@@ -13,6 +13,7 @@ type Point3 = [number, number, number]
 
 export interface UtilityPole {
   distance: number
+  height: number
   base: Point3
   heading: number
   leftTop: Point3
@@ -38,13 +39,27 @@ export const createUtilityLayout = (points: readonly RoadPoint[], groundHeight: 
     const x = frame.x + nx * offset, z = frame.z + nz * offset
     const base: Point3 = [x, groundHeight(x, z) - 0.3, z]
     const top = (side: number): Point3 => [x + nx * 0.7 * side, base[1] + WIRE_HEIGHT, z + nz * 0.7 * side]
-    poles.push({ distance, base, heading: frame.heading, leftTop: top(1), rightTop: top(-1) })
+    poles.push({ distance, height: UTILITY_POLE_HEIGHT, base, heading: frame.heading, leftTop: top(1), rightTop: top(-1) })
   }
   const spans = poles.slice(1).map((to, i): UtilitySpan => {
     const from = poles[i]
     const length = Math.hypot(to.base[0] - from.base[0], to.base[2] - from.base[2])
     return { from, to, sag: Math.min(1.25, length * 0.019) }
   })
+  // 斜面が電線に近づく区間では両端の電柱を延長する。
+  const raisePole = (pole: UtilityPole, lift: number) => {
+    pole.height += lift
+    pole.leftTop[1] += lift
+    pole.rightTop[1] += lift
+  }
+  for (const span of spans) {
+    let lift = 0
+    for (const side of ['leftTop', 'rightTop'] as const) for (let i = 0; i <= 32; i++) {
+      const [x, y, z] = getUtilityWirePoint(span, side, i / 32)
+      lift = Math.max(lift, 5.5 - (y - groundHeight(x, z)))
+    }
+    if (lift > 0) { raisePole(span.from, lift); raisePole(span.to, lift) }
+  }
   return { poles, spans }
 }
 
@@ -63,7 +78,7 @@ export const isTreeClearOfUtilityLines = (
   const crownBottom = ground + scale * 0.9, crownTop = ground + scale * 4.2
   for (const pole of layout.poles) {
     if (Math.hypot(x - pole.base[0], z - pole.base[2]) < radius
-      && crownBottom < pole.base[1] + UTILITY_POLE_HEIGHT && crownTop > pole.base[1]) return false
+      && crownBottom < pole.base[1] + pole.height && crownTop > pole.base[1]) return false
   }
   for (const span of layout.spans) for (const side of ['leftTop', 'rightTop'] as const) {
     const a = span.from[side], b = span.to[side]

@@ -48,7 +48,7 @@ let maxError = 0
 for (const { station, offset, height } of baseline.samples) {
   const p = d.getRoadRenderPointAtDistance(station)
   const x = p.x + Math.cos(p.heading) * offset, z = p.z - Math.sin(p.heading) * offset
-  const actual = d.getTerrainHeight(x, z, points, index).height
+  const actual = d.getBaseTerrainHeight(x, z, points, index).height
   const projection = d.getNearestRouteProjection(x, z, points, index)
   const halfWidth = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
   const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
