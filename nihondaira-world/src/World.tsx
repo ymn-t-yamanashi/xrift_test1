@@ -101,7 +101,7 @@ import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTextu
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
-import { createAerialRoadLetteringGeometry, createAerialRoadLetteringTexture } from './aerialRoadLettering'
+import { AERIAL_LETTERING_SECTIONS, createAerialRoadLetteringGeometry, createAerialRoadLetteringTexture, type AerialLetteringSection } from './aerialRoadLettering'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
 import { createSummitApproachMarkings } from './summitApproachMarkings'
 import { createAerialCanopyTrees, createOuterCanopyTrees, getCanopyTreeHeightScale, getCanopyTreeScale, isAerialCanopyCovered } from './aerialCanopy'
@@ -1351,9 +1351,9 @@ const AerialCurveMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const AerialRoadLettering = ({ points }: { points: readonly RoadPoint[] }) => {
-  const geometry = useMemo(() => createAerialRoadLetteringGeometry(points, createRouteSegmentIndex(points)), [points])
-  const texture = useMemo(createAerialRoadLetteringTexture, [])
+const AerialRoadLettering = ({ points, section }: { points: readonly RoadPoint[]; section: AerialLetteringSection }) => {
+  const geometry = useMemo(() => createAerialRoadLetteringGeometry(points, createRouteSegmentIndex(points), section), [points, section])
+  const texture = useMemo(() => createAerialRoadLetteringTexture(section), [section])
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => texture.dispose(), [texture])
   return (
@@ -2017,7 +2017,7 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { po
       <ObservedPavementChevrons points={points} />
       <AerialRoadChevrons points={points} />
       <AerialCurveMarkings points={points} />
-      <AerialRoadLettering points={points} />
+      {AERIAL_LETTERING_SECTIONS.map(section => <AerialRoadLettering key={section.start} points={points} section={section} />)}
       <AerialRoadMedian points={points} />
       <SummitApproachMarkings points={points} />
       <ObservedParkwayCrosswalk points={points} />

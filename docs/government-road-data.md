@@ -12,6 +12,8 @@
 
 出典は[静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。画像は同梱せず、加工した明部マスクを使用する。取得済みの画像キャッシュから `python3 scripts/extract-shizuoka-road-lettering.py --cache /path/to/ortho-cache --check` で照合できる。`node scripts/verify-aerial-road-lettering.mjs` で舗装端の余裕と路面との接続を検証する。
 
+同じ県オルソ画像で約2,359〜2,378mにも白い文字状の表示を確認した。画像で明るく見える部分を抽出し、本線の横断勾配に沿わせた。文字の内容と2021年以降の状態は未確認。駅程と形状は画像からの概算で、路面高と衝突面は維持した。
+
 ## 山頂進入交差部の舗装と横断歩道
 
 [静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年オルソ画像を加工し、山頂交差部の舗装外周と横断歩道2箇所をモデルに反映した。県の[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)を選択。画像から白線31本を読み取り、既存の縦断標高に接続した。舗装の高さは既存標高に基づく推定で、外周・白線の位置も画像からの概算。画像範囲の外側や2021年以降の変更は未確認。

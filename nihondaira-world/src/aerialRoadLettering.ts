@@ -1,5 +1,5 @@
 import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, RGBAFormat } from 'three'
-import { AERIAL_LETTERING } from './aerialRoadLetteringData'
+import { AERIAL_LETTERING, AERIAL_LETTERING_2350 } from './aerialRoadLetteringData'
 import { getAerialCurveMarkingPosition } from './aerialCurveMarkings'
 import { ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
@@ -7,8 +7,14 @@ import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { type RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
-export const createAerialRoadLetteringTexture = () => {
-  const { width, height, alpha } = AERIAL_LETTERING
+export type AerialLetteringSection = {
+  readonly start: number; readonly offset: number; readonly step: number
+  readonly width: number; readonly height: number; readonly alpha: readonly (readonly number[])[]
+}
+
+export const AERIAL_LETTERING_SECTIONS: readonly AerialLetteringSection[] = [AERIAL_LETTERING_2350, AERIAL_LETTERING]
+
+export const createAerialRoadLetteringTexture = ({ width, height, alpha }: AerialLetteringSection) => {
   const scale = 8, textureWidth = width * scale, textureHeight = height * scale
   const pixels = new Uint8Array(textureWidth * textureHeight * 4)
   const sample = (x: number, y: number) => x < 0 || x >= width || y < 0 || y >= height ? 0 : alpha[y][x] / 255
@@ -33,8 +39,10 @@ export const createAerialRoadLetteringTexture = () => {
   return texture
 }
 
-export const createAerialRoadLetteringGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
-  const { start, offset, step, width, height } = AERIAL_LETTERING
+export const createAerialRoadLetteringGeometry = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, section: AerialLetteringSection,
+) => {
+  const { start, offset, step, width, height } = section
   const positions: number[] = [], uvs: number[] = [], indices: number[] = []
   const columns = 40, rows = 8
   for (let row = 0; row <= rows; row++) for (let col = 0; col <= columns; col++) {
