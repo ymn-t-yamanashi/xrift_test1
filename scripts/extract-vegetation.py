@@ -52,6 +52,7 @@ def main():
     if data.get("exceededTransferLimit") or data.get("properties", {}).get("exceededTransferLimit"):
         raise ValueError("サービスの取得上限を超えています")
     features = []
+    legend_names = []
     for feature in sorted(data["features"], key=lambda f: f["properties"]["fid"]):
         p = feature["properties"]
         geometry = feature["geometry"]
@@ -75,6 +76,7 @@ def main():
             xz = sum(w * ((a[0] + b[0]) / 2 - cx) * ((a[1] + b[1]) / 2 - cz) for a, b, w in edges)
             angle = round(math.atan2(2 * xz, xx - zz) / 2, 5)
             features.append([kind(p["凡例名"], p["植生区分"]), int(p["作成年度"]), angle, rings])
+            legend_names.append(p["凡例名"])
     output = ROOT / "nihondaira-world/src/vegetationData.ts"
     output.write_text("// 環境省 生物多様性センター 現存植生図2024 中部ブロックを加工（CC BY 4.0）。\n"
                       "// scripts/extract-vegetation.py で生成。座標はワールドのX・Z、単位m。\n"
@@ -82,7 +84,10 @@ def main():
                       "export type VegetationPolygon = readonly [VegetationKind, number, number, readonly (readonly (readonly [number, number])[])[]]\n"
                       "export const VEGETATION_POLYGONS: readonly VegetationPolygon[] = [\n"
                       + "".join("  " + json.dumps(f, ensure_ascii=False, separators=(",", ":")) + ",\n" for f in features)
-                      + "]\n")
+                      + "]\n"
+                      + "// 各区画に対応する原資料の凡例名。\n"
+                      + "export const VEGETATION_LEGEND_NAMES: readonly string[] = "
+                      + json.dumps(legend_names, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"植生区画 {len(features)}件を出力")
 
 

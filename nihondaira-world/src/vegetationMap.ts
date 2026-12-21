@@ -1,17 +1,18 @@
-import { VEGETATION_POLYGONS, type VegetationKind, type VegetationPolygon } from './vegetationData'
+import { VEGETATION_LEGEND_NAMES, VEGETATION_POLYGONS, type VegetationKind, type VegetationPolygon } from './vegetationData'
 
 type Ring = VegetationPolygon[3][number]
 interface Area {
   polygon: VegetationPolygon
+  legend: string
   minX: number; maxX: number; minZ: number; maxZ: number
 }
 
 const CELL = 64
 const cells = new Map<string, Area[]>()
 export const VEGETATION_AREAS: Area[] = []
-for (const polygon of VEGETATION_POLYGONS) {
+for (const [index, polygon] of VEGETATION_POLYGONS.entries()) {
   const outer = polygon[3][0]
-  const area = { polygon, minX: Math.min(...outer.map(p => p[0])), maxX: Math.max(...outer.map(p => p[0])),
+  const area = { polygon, legend: VEGETATION_LEGEND_NAMES[index], minX: Math.min(...outer.map(p => p[0])), maxX: Math.max(...outer.map(p => p[0])),
     minZ: Math.min(...outer.map(p => p[1])), maxZ: Math.max(...outer.map(p => p[1])) }
   VEGETATION_AREAS.push(area)
   for (let i = Math.floor(Math.max(-140, area.minX) / CELL); i <= Math.floor(Math.min(2640, area.maxX) / CELL); i++) {
@@ -48,11 +49,25 @@ export const isInsideVegetationArea = (x: number, z: number, area: Area, margin 
 }
 
 // 境界付近は地図の位置誤差を考慮し、分類を確定しない。
-export const getVegetationKind = (x: number, z: number, margin = 3): VegetationKind | null => {
+const getVegetationArea = (x: number, z: number, margin: number): Area | null => {
   const areas = cells.get(`${Math.floor(x / CELL)}:${Math.floor(z / CELL)}`) ?? []
   for (const area of areas) {
-    if (isInsideVegetationArea(x, z, area, margin)) return area.polygon[0]
+    if (isInsideVegetationArea(x, z, area, margin)) return area
   }
+  return null
+}
+
+export const getVegetationKind = (x: number, z: number, margin = 3): VegetationKind | null =>
+  getVegetationArea(x, z, margin)?.polygon[0] ?? null
+
+export type ForestCommunity = 'pine' | 'plantation' | 'evergreen' | 'deciduous'
+export const getForestCommunity = (x: number, z: number, margin = 3): ForestCommunity | null => {
+  const legend = getVegetationArea(x, z, margin)?.legend
+  if (legend === 'アカマツ群落（VII）') return 'pine'
+  if (legend === 'スギ・ヒノキ・サワラ植林') return 'plantation'
+  if (legend === 'コナラ群落（VII）') return 'deciduous'
+  if (legend === 'シイ・カシ二次林' || legend === 'ミミズバイ－スダジイ群集'
+    || legend === 'イノデ－タブノキ群集') return 'evergreen'
   return null
 }
 

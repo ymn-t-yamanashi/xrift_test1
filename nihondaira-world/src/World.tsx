@@ -44,7 +44,8 @@ import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLo
 import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
-import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
+import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
+import { getDistantForestTint, getForestCanopyColor } from './vegetationAppearance'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
@@ -3112,11 +3113,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       0.90 + shapeSample(1) * 0.10, 0.80 + shapeSample(3) * 0.20, verticalScale / scale))
     const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
     const broadleaf = species === 'broadleaf'
-    const canopyColor = new Color().setHSL(
-      broadleaf ? 0.27 + foliageHue * 0.055 : 0.30 + foliageHue * 0.04,
-      broadleaf ? 0.36 : 0.46,
-      broadleaf ? 0.66 + foliageLightness * 0.1 : 0.55 + foliageLightness * 0.09,
-    )
+    const canopyColor = getForestCanopyColor(getForestCommunity(position[0], position[2]), species, foliageHue, foliageLightness)
     return {
       canopyColor,
       woodland: !!woodland,
@@ -3146,7 +3143,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     for (const tree of forestPlacements.distantTrees) {
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
         new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
-      const entry = { matrix, color: new Color().setRGB(tree.shade, tree.shade, tree.shade) }
+      const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), tree.shade) }
       if (tree.species === 'broadleaf') broadleaf[getDistantBroadleafVariant(tree.x, tree.z)].push(entry)
       else conifer.push(entry)
     }
@@ -3158,9 +3155,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
         new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
       const hue = tree.yaw / (Math.PI * 2), lightness = (tree.shade - 0.8) / 0.2
-      const color = tree.species === 'broadleaf'
-        ? new Color().setHSL(0.27 + hue * 0.055, 0.36, 0.66 + lightness * 0.1)
-        : new Color().setHSL(0.30 + hue * 0.04, 0.46, 0.55 + lightness * 0.09)
+      const color = getForestCanopyColor(getForestCommunity(tree.x, tree.z), tree.species, hue, lightness)
       const entries = tree.species === 'broadleaf' ? broadleaf : conifer
       entries.push({ matrix, color })
     }
