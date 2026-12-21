@@ -63,6 +63,7 @@ import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
+import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
 import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createTerrainVisibility } from './terrainVisibility'
 import { createWallVineGeometry } from './wallVines'
@@ -154,7 +155,7 @@ const InstancedBoxes = ({
   color: string
   roughness?: number
   metalness?: number
-  map?: CanvasTexture
+  map?: Texture
   createGeometry?: () => BufferGeometry
   maxDistance?: number
 }) => {
@@ -1900,9 +1901,8 @@ const HillsideStoneWall = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const createUtilityPoleGeometry = () => new CylinderGeometry(0.10, 0.14, UTILITY_POLE_HEIGHT, 8)
-
 const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
+  const poleTexture = useMemo(createUtilityPoleTexture, [])
   const layout = useMemo(() => {
     const index = createRouteSegmentIndex(points)
     return createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, index).height)
@@ -1926,13 +1926,16 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
     wireCells.forEach(({ geometry }) => geometry.dispose())
     wireGeometry.dispose()
     wireMaterial.dispose()
-  }, [wireCells, wireGeometry, wireMaterial])
+    poleTexture.dispose()
+  }, [wireCells, wireGeometry, wireMaterial, poleTexture])
   return (
     <group>
       <InstancedBoxes instances={parts.poles} dimensions={[0.2, UTILITY_POLE_HEIGHT, 0.2]}
-        color="#5b5148" roughness={0.9} createGeometry={createUtilityPoleGeometry} />
-      <InstancedBoxes instances={parts.arms} dimensions={[1.65, 0.12, 0.12]} color="#5b5148" roughness={0.9} />
-      <InstancedCylinders instances={parts.insulators} radius={0.085} height={0.32} color="#d3c9af" />
+        color="#ffffff" roughness={0.94} map={poleTexture} createGeometry={createUtilityPoleGeometry} />
+      <InstancedBoxes instances={parts.arms} dimensions={[1.65, 0.12, 0.12]} color="#777b76"
+        roughness={0.76} metalness={0.45} createGeometry={createUtilityCrossarmGeometry} />
+      <InstancedBoxes instances={parts.insulators} dimensions={[0.17, 0.32, 0.17]} color="#b5a588"
+        roughness={0.38} metalness={0.06} createGeometry={createUtilityInsulatorGeometry} />
       {wireCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={wireMaterial} dispose={null} />)}
     </group>
   )

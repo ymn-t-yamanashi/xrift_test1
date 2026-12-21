@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './utilityLines'
+      export * from './utilityAppearance'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
       export * from './routeSpatialIndex'
       export { getTerrainHeight } from './terrainHeight'
@@ -66,4 +67,30 @@ for (const span of spans) for (const side of ['leftTop', 'rightTop']) {
   }
 }
 geometry.dispose()
+const poleGeometry = data.createUtilityPoleGeometry()
+const armGeometry = data.createUtilityCrossarmGeometry()
+const insulatorGeometry = data.createUtilityInsulatorGeometry()
+for (const shape of [poleGeometry, armGeometry, insulatorGeometry]) {
+  const p = shape.getAttribute('position'), n = shape.getAttribute('normal')
+  assert.equal(p.count, n.count)
+  assert.ok([...p.array, ...n.array].every(Number.isFinite), '電柱部品の座標または法線が不正です')
+  shape.computeBoundingBox()
+}
+assert.ok(Math.abs(poleGeometry.boundingBox.max.y - poleGeometry.boundingBox.min.y - data.UTILITY_POLE_HEIGHT) < 1e-5)
+assert.ok(Math.abs(armGeometry.boundingBox.max.x - armGeometry.boundingBox.min.x - 1.65) < 1e-5)
+assert.ok(armGeometry.boundingBox.min.y < -0.68, '腕金の支えがありません')
+assert.ok(Math.abs(insulatorGeometry.boundingBox.max.y - insulatorGeometry.boundingBox.min.y - 0.32) < 1e-5)
+const profile = insulatorGeometry.parameters.points
+let skirts = 0
+for (let i = 1; i < profile.length - 1; i++) {
+  if (profile[i].x > 0.08 && profile[i].x > profile[i - 1].x && profile[i].x >= profile[i + 1].x) skirts++
+}
+assert.equal(skirts, 3, '碍子の傘が不足しています')
+const pixels = data.createUtilityPolePixels()
+assert.deepEqual(pixels, data.createUtilityPolePixels())
+const width = data.UTILITY_POLE_TEXTURE_WIDTH, height = data.UTILITY_POLE_TEXTURE_HEIGHT
+const mean = (row) => Array.from({ length: width }, (_, x) => pixels[(row * width + x) * 4])
+  .reduce((a, b) => a + b, 0) / width
+assert.ok(mean(0) < mean(Math.floor(height / 2)) - 15, '電柱の地際の湿りがありません')
+for (const shape of [poleGeometry, armGeometry, insulatorGeometry]) shape.dispose()
 console.log(`架空線検証成功: ${poles.length}本 / 間隔${shortest.toFixed(1)}〜${longest.toFixed(1)}m / 地表余裕最小${minimumClearance.toFixed(2)}m`)
