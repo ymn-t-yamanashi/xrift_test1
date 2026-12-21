@@ -7,11 +7,12 @@ const bundle = await build({ stdin: {
     export { PLATEAU_ROAD_AREAS } from './plateauRoadAreaData'
     export { ROAD_CENTERLINE_POINTS } from './route'
     export { getRouteNormal } from './roadGeometry'
-    export { getRoadSurfaceWidthAtDistance } from './constants'
+    export { getRoadSurfaceWidthAtDistance, getCensusRoadWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } from './constants'
   `,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
-const { PLATEAU_ROAD_AREAS: areas, ROAD_CENTERLINE_POINTS: points, getRouteNormal, getRoadSurfaceWidthAtDistance } =
+const { PLATEAU_ROAD_AREAS: areas, ROAD_CENTERLINE_POINTS: points, getRouteNormal, getRoadSurfaceWidthAtDistance,
+  getCensusRoadWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 
 const sectionIntervals = (x, z, normal, rings) => {
@@ -61,10 +62,13 @@ for (let i = 0; i < points.length; i++) {
   const interval = intervals.find(([a, b]) => a <= 0 && b >= 0)
   if (!interval) continue
   const half = getRoadSurfaceWidthAtDistance(p.distanceMeters) / 2
-  rows.push({ station: p.distanceMeters, negative: -interval[0] - half, positive: interval[1] - half })
+  const censusHalf = getCensusRoadWidthAtDistance(p.distanceMeters) / 2 + ROAD_SHOULDER_WIDTH_PER_SIDE_METERS
+  rows.push({ station: p.distanceMeters, negative: -interval[0] - half, positive: interval[1] - half,
+    censusNegative: -interval[0] - censusHalf, censusPositive: interval[1] - censusHalf })
 }
 assert.ok(rows.length > 500, '道路区域との照合地点が不足しています')
-const candidates = rows.filter(r => r.negative > 2 && r.positive > 2 && r.station >= 4300 && r.station <= 4328)
+// 白線から更新した幅で余幅は縮むため、区域探索の候補はセンサス代表幅で比較する。
+const candidates = rows.filter(r => r.censusNegative > 2 && r.censusPositive > 2 && r.station >= 4300 && r.station <= 4328)
 assert.ok(candidates.length >= 3, '4.3km付近の区域幅照合が変わっています')
 const middle = candidates[Math.floor(candidates.length / 2)]
 console.log(`道路区域照合 ${rows.length}地点 / 4.3km付近の両側余幅の例 ${middle.station.toFixed(1)}m: `

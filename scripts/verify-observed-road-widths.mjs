@@ -14,7 +14,7 @@ const bundle = await build({ stdin: {
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const csv = await readFile(new URL('../docs/data/shizuoka-ortho-road-widths.csv', import.meta.url), 'utf8')
 const rows = csv.trim().split('\n').slice(1).map(line => line.split(',').map(Number))
-assert.equal(rows.length, 61)
+assert.equal(rows.length, 69)
 let baselineError = 0, observedError = 0
 for (const [station, negative, positive, score] of rows) {
   assert.ok(score >= 25 && Math.abs(negative - positive) <= 1.6)
@@ -86,6 +86,10 @@ for (const section of d.OBSERVED_ROAD_LINE_SPANS) {
 }
 for (const station of [0, 1000, 3000, 4000, 5700, 6000, 6900]) {
   assert.equal(d.getRoadWidthAtDistance(station), d.getCensusRoadWidthAtDistance(station))
+}
+for (const station of [4295, 4330, 4350, 4370]) {
+  assert.ok(d.getRoadWidthAtDistance(station) > d.getCensusRoadWidthAtDistance(station) + 1,
+    '画像で確認した拡幅がありません ' + station + 'm')
 }
 
 // 幅の補正にガードレールも追従することを確認する。

@@ -35,3 +35,5 @@ node scripts/verify-plateau-intersection.mjs
 ```
 
 ローカルの徒歩視点と俯瞰は `/bench/?preview-intersection=1` と `/bench/?preview-intersection=top` で確認できる。
+
+県オルソの外側白線を参考に本線幅を更新した際は、交差部の仮想柵経路を再生成する。区域境界と白線・舗装端は一致を保証しない。区域探索時の余幅はセンサス代表幅を基準とし、現行のモデル幅からの余幅も照合する。本線と交差部から仮想柵まで2mの離隔は専用検証で確認する。
