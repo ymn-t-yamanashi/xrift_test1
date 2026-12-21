@@ -369,6 +369,10 @@ function VegetationPreview() {
       const x = 870, z = 1404, y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
       position.set(x, y + 2.1, z)
       target.set(883, 131, 1414)
+    } else if (preview === 'tea-parcel') {
+      const x = 597.46, z = -68.62, y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height
+      position.set(x + 6, y + 4, z - 7)
+      target.set(x, y + 0.4, z)
     } else if (preview === 'tea-field' || preview === 'bamboo-field') {
       const [x, z] = preview === 'tea-field' ? [579, -109] : [2598, 508]
       const y = getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height

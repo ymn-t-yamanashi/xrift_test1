@@ -4,7 +4,9 @@ import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSp
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight, getTerrainPlacementGrid } from './terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from './constants'
-import { isInsideVegetationArea, VEGETATION_AREAS } from './vegetationMap'
+import { getVegetationKind, isInsideVegetationArea, VEGETATION_AREAS } from './vegetationMap'
+import { FARMLAND_POLYGONS } from './farmlandData'
+import { getFarmlandInfluence, getFarmlandParcelAxis, isInsideFarmlandParcel } from './farmland'
 import type { RoadPoint } from './route'
 
 export interface CultivatedPlant {
@@ -42,9 +44,27 @@ export const createCultivatedPlants = (
   const plants: CultivatedPlant[] = []
   const grid = getTerrainPlacementGrid(points)
   const maxX = grid.minX + grid.cellsX * grid.stepX, maxZ = grid.minZ + grid.cellsZ * grid.stepZ
-  for (const area of VEGETATION_AREAS) {
-    const [kind, , angle] = area.polygon
-    if (kind !== 'T' && kind !== 'B' && kind !== 'S' && kind !== 'O') continue
+  const areas = VEGETATION_AREAS.filter(area => ['T', 'B', 'S', 'O'].includes(area.polygon[0]))
+    .map(area => ({
+      kind: area.polygon[0], angle: area.polygon[2],
+      minX: area.minX, maxX: area.maxX, minZ: area.minZ, maxZ: area.maxZ,
+      parcel: false,
+      contains: (x: number, z: number, margin: number) => isInsideVegetationArea(x, z, area, margin),
+    }))
+  // 畑の区画と茶畑の植生分類が重なる部分で、区画ごとの畝方向を使う。
+  for (const [kind, rings] of FARMLAND_POLYGONS) {
+    if (kind !== 200) continue
+    const outer = rings[0], xs = outer.map(p => p[0] / 2), zs = outer.map(p => p[1] / 2)
+    areas.push({
+      kind: 'T', angle: getFarmlandParcelAxis(outer),
+      minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
+      parcel: true,
+      contains: (x, z, margin) => isInsideFarmlandParcel(rings, x, z, margin)
+        && getVegetationKind(x, z, margin) === 'T',
+    })
+  }
+  for (const area of areas) {
+    const { kind, angle } = area
     const c = Math.cos(angle), s = Math.sin(angle)
     const x0 = Math.max(grid.minX + 2, area.minX), x1 = Math.min(maxX - 2, area.maxX)
     const z0 = Math.max(grid.minZ + 2, area.minZ), z1 = Math.min(maxZ - 2, area.maxZ)
@@ -61,10 +81,11 @@ export const createCultivatedPlants = (
         const x = u * c - v * s, z = u * s + v * c
         if (x < grid.minX + 2 || x > maxX - 2 || z < grid.minZ + 2 || z > maxZ - 2) continue
         const radius = kind === 'T' ? 1.18 : kind === 'B' ? 1.3 : kind === 'O' ? 1.75 : 0.85
-        if (!isInsideVegetationArea(x, z, area, radius + 1)) continue
+        if (kind === 'T' && !area.parcel && getFarmlandInfluence(x, z) > 0.5) continue
+        if (!area.contains(x, z, radius + 1)) continue
         // 茶畝の両端も区画内に収める。
-        if (kind === 'T' && (!isInsideVegetationArea(x + c, z + s, area, 0.6)
-          || !isInsideVegetationArea(x - c, z - s, area, 0.6))) continue
+        if (kind === 'T' && (!area.contains(x + c, z + s, 0.6)
+          || !area.contains(x - c, z - s, 0.6))) continue
         const projection = getNearestRouteProjection(x, z, points, index)
         if (projection.nearestDistance > 300
           || projection.nearestDistance < getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2 + radius + 0.5) continue
@@ -121,7 +142,7 @@ export const createTeaHedgeGeometry = () => {
       uv.push(row / 2, j / (profile.length - 1))
       if (row > 0 && j > 0) {
         const d = row * profile.length + j, c = d - 1, b = d - profile.length, a = b - 1
-        indices.push(a, c, b, b, c, d)
+        indices.push(a, b, c, b, d, c)
       }
     }
   }
