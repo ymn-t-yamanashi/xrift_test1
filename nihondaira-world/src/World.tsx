@@ -92,6 +92,7 @@ import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './br
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
+import { createSummitApproachMarkings } from './summitApproachMarkings'
 import { createAerialCanopyTrees, createOuterCanopyTrees, getCanopyTreeHeightScale, getCanopyTreeScale, isAerialCanopyCovered } from './aerialCanopy'
 
 export interface WorldProps {
@@ -1356,6 +1357,14 @@ const AerialRoadMedian = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const SummitApproachMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createSummitApproachMarkings(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return <mesh geometry={geometry} receiveShadow>
+    <meshStandardMaterial color="#dedbd2" roughness={0.88} side={DoubleSide} />
+  </mesh>
+}
+
 const ObservedParkwayCrosswalk = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createSummitCrosswalkGeometry(points), [points])
   useEffect(() => () => geometry.dispose(), [geometry])
@@ -1998,6 +2007,7 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
       <AerialRoadChevrons points={points} />
       <AerialCurveMarkings points={points} />
       <AerialRoadMedian points={points} />
+      <SummitApproachMarkings points={points} />
       <ObservedParkwayCrosswalk points={points} />
       <ObservedPavementDirectionArrows points={points} />
       <ObservedTheatronJunctionOutlines points={points} />

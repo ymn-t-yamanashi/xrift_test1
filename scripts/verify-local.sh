@@ -429,6 +429,7 @@ node "${repo_root}/scripts/verify-canopy-crown-widths.mjs"
 node "${repo_root}/scripts/verify-outer-canopy.mjs"
 node "${repo_root}/scripts/verify-summit-road-surface.mjs"
 node "${repo_root}/scripts/verify-summit-crosswalks.mjs"
+node "${repo_root}/scripts/verify-summit-approach-markings.mjs"
 node "${repo_root}/scripts/derive-road-crossfall.mjs" --check
 
 npm run dev:vr -- --host 127.0.0.1 >"${log_file}" 2>&1 &

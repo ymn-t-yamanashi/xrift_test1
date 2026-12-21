@@ -330,6 +330,7 @@ export const OBSERVED_FAINT_CENTERLINE_SECTIONS = [
   OBSERVED_UNMARKED_CENTERLINE,
   { fromDistanceMeters: 6398, toDistanceMeters: 6463 },
   { fromDistanceMeters: 6530, toDistanceMeters: 6560 },
+  { fromDistanceMeters: 6560, toDistanceMeters: 6600 },
 ] as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
