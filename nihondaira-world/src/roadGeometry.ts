@@ -52,6 +52,39 @@ export const getRoadCorridorNormal = (points: readonly RoadPoint[], index: numbe
 
 export const ROAD_RENDER_SAMPLE_SPACING_METERS = 0.1
 
+// 短い間隔で並ぶ線形点の急な方向変化を、距離に沿って滑らかにする。
+// 高さと距離標は維持し、始終点の位置も固定する。
+export const smoothRoadHorizontalAlignment = (points: readonly RoadPoint[]): RoadPoint[] => {
+  if (points.length < 3) return [...points]
+  const radius = 6, step = 0.5
+  const x = new Float64Array(points.length), z = new Float64Array(points.length)
+  let totalWeight = 0
+  for (let offset = -radius; offset <= radius; offset += step) {
+    const weight = (1 + Math.cos(Math.PI * offset / radius)) / 2
+    if (weight < 1e-12) continue
+    totalWeight += weight
+    let segment = 0
+    for (let i = 0; i < points.length; i += 1) {
+      const station = Math.max(points[0].distanceMeters,
+        Math.min(points[points.length - 1].distanceMeters, points[i].distanceMeters + offset))
+      while (segment < points.length - 2 && points[segment + 1].distanceMeters < station) segment += 1
+      const a = points[segment], b = points[segment + 1]
+      const t = (station - a.distanceMeters) / (b.distanceMeters - a.distanceMeters || 1)
+      x[i] += weight * (a.x + (b.x - a.x) * t)
+      z[i] += weight * (a.z + (b.z - a.z) * t)
+    }
+  }
+  return points.map((point, i) => {
+    const edgeDistance = Math.min(point.distanceMeters - points[0].distanceMeters,
+      points[points.length - 1].distanceMeters - point.distanceMeters)
+    if (edgeDistance === 0) return point
+    const t = Math.min(1, Math.max(0, edgeDistance / radius))
+    const blend = t * t * (3 - 2 * t)
+    return { ...point, x: point.x + (x[i] / totalWeight - point.x) * blend,
+      z: point.z + (z[i] / totalWeight - point.z) * blend }
+  })
+}
+
 const getTangent = (points: readonly RoadPoint[], index: number, axis: 'x' | 'y' | 'z') => {
   const previous = points[Math.max(0, index - 1)]
   const next = points[Math.min(points.length - 1, index + 1)]
@@ -87,7 +120,10 @@ const getHermiteDirection = (points: readonly RoadPoint[], index: number, statio
     + (-6 * t2 + 6 * t) * end[axis] + (3 * t2 - 2 * t) * span * getTangent(points, index + 1, axis)
 }
 
-export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD_CENTERLINE_POINTS) => {
+export const createRoadRenderPoints = (
+  sourcePoints: readonly RoadPoint[] = ROAD_CENTERLINE_POINTS,
+  smoothAlignment = true,
+) => {
   const distances = new Set<number>()
   const routeStart = sourcePoints[0].distanceMeters
   const routeEnd = sourcePoints[sourcePoints.length - 1].distanceMeters
@@ -119,7 +155,7 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
 
   const sortedDistances = [...distances].filter(d => d >= routeStart && d <= routeEnd).sort((left, right) => left - right)
   let segmentIndex = 0
-  return sortedDistances.map((distanceMeters): RoadPoint => {
+  const rendered = sortedDistances.map((distanceMeters): RoadPoint => {
     while (segmentIndex < sourcePoints.length - 2 && sourcePoints[segmentIndex + 1].distanceMeters < distanceMeters) {
       segmentIndex += 1
     }
@@ -143,6 +179,7 @@ export const createRoadRenderPoints = (sourcePoints: readonly RoadPoint[] = ROAD
     const length = Math.hypot(dx, dz) || 1
     return { ...point, x: point.x - dz / length * offset, z: point.z + dx / length * offset }
   })
+  return sourcePoints === ROAD_CENTERLINE_POINTS && smoothAlignment ? smoothRoadHorizontalAlignment(rendered) : rendered
 }
 
 export const ROAD_RENDER_POINTS = createRoadRenderPoints()

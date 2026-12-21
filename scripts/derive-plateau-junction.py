@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PLATEAU道路外形と現行本線から舞台芸術公園付近の進入部を生成する。Shapely 2が必要。"""
+import argparse
 import json
 import subprocess
 from pathlib import Path
@@ -12,6 +13,9 @@ GAP_START, GAP_END = 1174, 1217
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
     rows = json.loads(subprocess.check_output(["node", str(ROOT / "scripts/export-junction-reference.mjs")]))
     data = (ROOT / "nihondaira-world/src/plateauRoadAreaData.ts").read_text().splitlines()
     areas = [json.loads(line.strip().rstrip(",")) for line in data if line.startswith("  {")]
@@ -53,7 +57,12 @@ def main():
               + " as const\nexport const JUNCTION_BARRIER = "
               + json.dumps([[round(p.x, 3), round(p.y, 3)] for p in points], separators=(",", ":"))
               + " as const\n")
-    (ROOT / "nihondaira-world/src/plateauJunctionData.ts").write_text(result)
+    target = ROOT / "nihondaira-world/src/plateauJunctionData.ts"
+    if args.check:
+        if target.read_text() != result:
+            raise SystemExit("進入部の生成結果が一致しません")
+    else:
+        target.write_text(result)
     print(f"進入部 {branch.area:.1f}m² / 仮想柵 {len(points)}点")
 
 

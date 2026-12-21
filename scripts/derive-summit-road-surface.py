@@ -13,11 +13,19 @@ from shapely.ops import substring
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def join_surface(polygons):
+    surface = union_all(polygons, grid_size=0.000001)
+    # 精度丸めで分離した微小な境界を閉じる。
+    if surface.geom_type == "MultiPolygon":
+        surface = surface.buffer(0.00001, join_style="mitre").buffer(-0.00001, join_style="mitre")
+    return surface
+
+
 def virtual_fence_path():
     raw = json.loads(subprocess.check_output([
         "node", str(ROOT / "scripts/export-summit-road-footprint.mjs"), "--virtual-fence"
     ]))
-    road = union_all([Polygon(t[1:]) for t in raw["triangles"]], grid_size=0.000001)
+    road = join_surface([Polygon(t[1:]) for t in raw["triangles"] if Polygon(t[1:]).area > 1e-10])
     ring = LineString(road.buffer(2, quad_segs=16).exterior.coords)
     start, end = [ring.project(Point(p)) for p in raw["endpoints"]]
 
@@ -46,7 +54,7 @@ def main():
         if polygon.area > 1e-10:
             (paint if material else asphalt).append(polygon)
     # 塗装帯も含めた外形を統合し、塗装と舗装を重複しない面に分ける。
-    footprint = union_all(asphalt + paint, grid_size=0.000001)
+    footprint = join_surface(asphalt + paint)
     if footprint.geom_type != "Polygon":
         raise ValueError("山頂舗装面が連続していません")
     # 座標丸めで生じた微小な穴を埋める。

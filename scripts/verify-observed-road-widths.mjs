@@ -4,7 +4,7 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 
 const bundle = await build({ stdin: {
   contents: `export * from './observedRoadWidths'; export * from './constants';
-    export { ROAD_RENDER_POINTS, createRoadRenderPoints, getRoadRenderPointAtDistance, getRoadCorridorNormalAtDistance } from './roadGeometry';
+    export { ROAD_RENDER_POINTS, createRoadRenderPoints, smoothRoadHorizontalAlignment, getRoadRenderPointAtDistance, getRoadCorridorNormalAtDistance } from './roadGeometry';
     export { ROAD_CENTERLINE_POINTS } from './route'; export * from './observedRoadCenters';
     export { getEstimatedRouteHeight } from './estimatedElevation';
     export { getGuardrailCenter } from './guardrailGeometry';
@@ -25,7 +25,9 @@ for (const [station, negative, positive, score] of rows) {
 assert.ok(observedError < baselineError * 0.35, '白線間隔への近似が改善していません')
 
 // 元の線形を独立に補間し、画像の横断座標上で白線位置を比較する。
-const original = d.createRoadRenderPoints(d.ROAD_CENTERLINE_POINTS.map(p => ({ ...p })))
+const originalRaw = d.createRoadRenderPoints(d.ROAD_CENTERLINE_POINTS.map(p => ({ ...p })))
+const original = d.smoothRoadHorizontalAlignment(originalRaw)
+const correctedRaw = d.createRoadRenderPoints(undefined, false)
 let originalPositionError = 0, correctedPositionError = 0
 const rawAt = station => {
   const points = d.ROAD_CENTERLINE_POINTS
@@ -55,7 +57,7 @@ for (const [station, negative, positive] of rows) {
 assert.ok(correctedPositionError < originalPositionError * 0.65, '白線位置の横方向誤差が十分に減っていません')
 const sourceHeights = new Map(d.ROAD_CENTERLINE_POINTS.map(p => [p.distanceMeters, p.y]))
 for (let i = 0; i < original.length; i++) {
-  const a = original[i], b = d.ROAD_RENDER_POINTS[i]
+  const a = originalRaw[i], b = correctedRaw[i]
   assert.equal(a.distanceMeters, b.distanceMeters)
   const offset = Math.abs(d.getObservedRoadCenterOffset(a.distanceMeters))
   assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - offset) < 1e-8, '水平補正量 ' + a.distanceMeters)
