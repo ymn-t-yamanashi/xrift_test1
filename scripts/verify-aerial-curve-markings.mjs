@@ -17,8 +17,9 @@ const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outpu
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const geometry = d.createAerialCurveMarkingGeometry(points, index)
 const vertices = geometry.getAttribute('position'), triangles = geometry.getIndex()
-const count = d.AERIAL_CURVE_MARKINGS.reduce((n, s) => n + s.marks.length, 0)
-assert.equal(count, 13)
+const sections = [...d.AERIAL_CURVE_MARKINGS, ...d.AERIAL_YELLOW_CURVE_MARKINGS]
+const count = sections.reduce((n, s) => n + s.marks.length, 0)
+assert.equal(count, 38)
 let clearance = Infinity
 for (let i = 0; i < vertices.count; i++) {
   const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i)
@@ -29,9 +30,8 @@ for (let i = 0; i < vertices.count; i++) {
 assert.ok(clearance > 0.02, '山形表示が車道の外に出ています ' + clearance)
 const material = new d.MeshBasicMaterial({ side: d.DoubleSide })
 let error = 0, checks = 0
-{
-  const from = Math.min(...d.AERIAL_CURVE_MARKINGS.map(s => s.marks[0][0])) - 5
-  const to = Math.max(...d.AERIAL_CURVE_MARKINGS.map(s => s.marks.at(-1)[0])) + 5
+for (const section of sections) {
+  const from = section.marks[0][0] - 5, to = section.marks.at(-1)[0] + 5
   const road = d.createRoadGeometry(points.filter(p => p.distanceMeters >= from && p.distanceMeters <= to))
   const mesh = new d.Mesh(road, material); mesh.updateMatrixWorld()
   const ray = new d.Raycaster(), down = new d.Vector3(0, -1, 0)
@@ -39,6 +39,8 @@ let error = 0, checks = 0
     const center = new d.Vector3().fromBufferAttribute(vertices, triangles.getX(i))
       .add(new d.Vector3().fromBufferAttribute(vertices, triangles.getX(i + 1)))
       .add(new d.Vector3().fromBufferAttribute(vertices, triangles.getX(i + 2))).multiplyScalar(1 / 3)
+    const projection = d.getNearestRouteProjection(center.x, center.z, points, index)
+    if (projection.nearestDistanceMeters < from || projection.nearestDistanceMeters > to) continue
     ray.set(center.clone().add(new d.Vector3(0, 2, 0)), down)
     const hit = ray.intersectObject(mesh)[0]
     assert.ok(hit, '舗装面がありません')

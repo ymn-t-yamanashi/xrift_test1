@@ -18,7 +18,7 @@ def main():
     scores = []
     for side, direction, marks in sections:
         side, direction = int(side), int(direction)
-        for values in re.findall(r"\[([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\]", marks):
+        for values in re.findall(r"\[(-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]", marks):
             station, shift, depth, width = map(float, values)
             differences = []
             for i in range(15):
@@ -30,7 +30,7 @@ def main():
             score = mean(differences)
             scores.append(score)
             print(f"{station:.1f}m: 周辺との明度差 {score:.1f}")
-    if len(scores) != 13:
+    if len(scores) != 38:
         raise ValueError("山形表示の件数が一致しません")
     if min(scores) < 20 or median(scores) < 28:
         raise ValueError("山形表示の画像上の明度差が不足しています")

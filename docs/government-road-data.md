@@ -123,3 +123,5 @@ node scripts/verify-aerial-curve-markings.mjs
 ```
 
 画像と索引の取得が必要な場合だけ `--fetch` を付ける。ローカル表示は `/bench/?preview-aerial-marks=3380` と `/bench/?preview-aerial-marks=curve` で確認できる。
+
+約2,656〜2,769mの片側車線には黄色い山形表示が連続する。樹冠で判別しにくい箇所を除き、画像から推定した25個を追加した。既存の赤い表示13個と合わせた38個の局所明度差は中央値37.3。黄色い表示の端はモデルの中央線と舗装端に重ならないよう調整した。間隔・線幅・色は概算で、2021年以降の現況は未確認。俯瞰は `/bench/?preview-aerial-marks=yellow`、徒歩視点は `/bench/?preview-aerial-marks=2730` で確認できる。

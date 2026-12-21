@@ -107,12 +107,16 @@ function VegetationPreview() {
         position.set(approach.x, approach.y + 1.65, approach.z)
       }
     } else if (aerialMarkPreview) {
-      const station = aerialMarkPreview === 'curve' ? 3407 : Math.max(0, Math.min(6950, Number(aerialMarkPreview) || 4400))
+      const station = aerialMarkPreview === 'curve' ? 3407 : aerialMarkPreview === 'yellow' ? 2708 : Math.max(0, Math.min(6950, Number(aerialMarkPreview) || 4400))
       const frame = getRoadRenderPointAtDistance(station), ahead = getRoadRenderPointAtDistance(station + 18)
       position.set(frame.x, frame.y + 1.65, frame.z)
       target.set(ahead.x, ahead.y + 0.2, ahead.z)
       if (aerialMarkPreview === 'curve') {
         position.set(frame.x + 0.1, frame.y + 42, frame.z + 0.1)
+        target.set(frame.x, frame.y, frame.z)
+      }
+      if (aerialMarkPreview === 'yellow') {
+        position.set(frame.x + 0.1, frame.y + 80, frame.z + 0.1)
         target.set(frame.x, frame.y, frame.z)
       }
     } else if (previewPost) {
