@@ -24,6 +24,7 @@ const pointIndices = new Map(points.map((point, i) => [point.distanceMeters, i])
 const dimensions = d.GUARDRAIL_GEOMETRY
 let count = 0
 let beforeHeightError = 0, afterHeightError = 0
+let minPostScale = Infinity, maxPostScale = 0
 const postInstances = []
 for (const side of [-1, 1]) {
   const stations = new Set([
@@ -35,7 +36,10 @@ for (const side of [-1, 1]) {
     assert.notEqual(i, undefined, `支柱の距離アンカーがありません ${station}`)
     const center = d.getGuardrailCenter(points, i, side)
     const { post, spacer, bolt } = d.getGuardrailPostAssembly(points, i, side)
-    postInstances.push({ matrix: new d.Matrix4().makeTranslation(...post.position) })
+    postInstances.push({ matrix: new d.Matrix4().makeScale(...post.scale).setPosition(...post.position) })
+    minPostScale = Math.min(minPostScale, post.scale[1])
+    maxPostScale = Math.max(maxPostScale, post.scale[1])
+    assert.ok(post.scale[1] > 0)
     const outward = [Math.cos(post.yaw), -Math.sin(post.yaw)]
     const offset = ({ position: [x, , z] }) => (x - center.x) * outward[0] + (z - center.z) * outward[1]
     assert.ok(Math.abs(offset(post) - dimensions.postSetbackMeters) < 1e-8)
@@ -47,15 +51,19 @@ for (const side of [-1, 1]) {
       '金具が支柱に届きません')
     assert.ok(dimensions.postSetbackMeters - dimensions.postDiameterMeters / 2 > dimensions.beamCorrugationDepthMeters,
       '支柱が梁に食い込んでいます')
-    const bottom = post.position[1] - (dimensions.postHeightMeters + dimensions.postEmbedMeters) / 2
-    const top = post.position[1] + (dimensions.postHeightMeters + dimensions.postEmbedMeters) / 2
+    const halfHeight = (dimensions.postHeightMeters + dimensions.postEmbedMeters) * post.scale[1] / 2
+    const bottom = post.position[1] - halfHeight
+    const top = post.position[1] + halfHeight
     const surfaceAt = (x, z) => d.getTerrainPlacementHeight(x, z, points, index, d.getTerrainHeight(x, z, points, index))
     const ground = surfaceAt(post.position[0], post.position[2])
     const centerSurface = surfaceAt(center.x, center.z)
     const beamHeight = center.y - centerSurface
     beforeHeightError += (points[i].y - centerSurface) ** 2
     afterHeightError += (beamHeight - dimensions.beamCenterHeightMeters) ** 2
-    assert.ok(ground - bottom >= 0.1 && top >= center.y, `支柱の接地・高さが不正です ${station}`)
+    assert.ok(Math.abs(ground - bottom - dimensions.postEmbedMeters) < 1e-7,
+      `支柱の埋込みが不正です ${station}m`)
+    assert.ok(Math.abs(top - center.y - dimensions.beamHeightMeters / 2 - 0.015) < 1e-7,
+      `支柱が梁上端に届きません ${station}m`)
     assert.ok(beamHeight >= 0.38 && beamHeight <= 0.70, `梁の地上高が不正です ${station}m / ${beamHeight.toFixed(3)}m`)
     count += 1
   }
@@ -101,4 +109,4 @@ assert.throws(() => d.createDistanceLimitedInstanceCell([], geometry, material, 
 d.disposeDistanceLimitedInstanceCell(lod)
 geometry.dispose()
 material.dispose()
-console.log(`防護柵取付検証成功: ${count}箇所 / 梁の地上高の二乗平均平方根差 ${(Math.sqrt(beforeHeightError / count) * 100).toFixed(2)}→${(Math.sqrt(afterHeightError / count) * 100).toFixed(2)}cm / 支柱・金具・ボルト`)
+console.log(`防護柵取付検証成功: ${count}箇所 / 梁の地上高の二乗平均平方根差 ${(Math.sqrt(beforeHeightError / count) * 100).toFixed(2)}→${(Math.sqrt(afterHeightError / count) * 100).toFixed(2)}cm / 支柱の縦倍率 ${minPostScale.toFixed(3)}〜${maxPostScale.toFixed(3)}`)

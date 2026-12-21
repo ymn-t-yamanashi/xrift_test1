@@ -3,6 +3,7 @@ import { RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getTerrainHeight } from './terrainHeight'
+import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
 import { createRouteSegmentIndex } from './routeSpatialIndex'
@@ -26,6 +27,11 @@ export const getPhysicalGuardrailClearance = (station: number, side: number) => 
 
 const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof createRouteSegmentIndex>>()
 const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, Float64Array>>()
+const getRailRouteIndex = (points: readonly RoadPoint[]) => {
+  let index = railGroundRoutes.get(points)
+  if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
+  return index
+}
 
 // 路肩断面と同じ高さを使い、片勾配や擁壁脇でも梁の地上高を保つ。
 const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: number, side: number, clearance: number) => {
@@ -41,8 +47,7 @@ const getGuardrailGroundHeight = (points: readonly RoadPoint[], pointIndex: numb
     if (!heights) { heights = new Float64Array(points.length).fill(NaN); cache.set(key, heights) }
     if (Number.isFinite(heights[pointIndex])) return heights[pointIndex]
   }
-  let index = railGroundRoutes.get(points)
-  if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
+  const index = getRailRouteIndex(points)
   const point = points[pointIndex], normal = getRoadCorridorNormal(points, pointIndex)
   const half = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
   const x = point.x + normal.x * (half + clearance) * side
@@ -160,8 +165,17 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
     position: [center.x + nx * offset, y, center.z + nz * offset], yaw,
   })
   const { postHeightMeters, postEmbedMeters, postSetbackMeters, spacerDepthMeters, boltDepthMeters } = GUARDRAIL_GEOMETRY
+  const post = at(postSetbackMeters, 0)
+  const [x, , z] = post.position
+  const index = getRailRouteIndex(points)
+  const ground = getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))
+  const bottom = ground - postEmbedMeters
+  const top = center.y + GUARDRAIL_GEOMETRY.beamHeightMeters / 2 + 0.015
+  post.position[1] = (top + bottom) / 2
+  // 共有の円柱を縦方向だけ伸縮し、支柱位置の地表へ埋め込む。
+  const scale: [number, number, number] = [1, (top - bottom) / (postHeightMeters + postEmbedMeters), 1]
   return {
-    post: at(postSetbackMeters, center.y - GUARDRAIL_GEOMETRY.beamCenterHeightMeters + (postHeightMeters - postEmbedMeters) / 2),
+    post: { ...post, scale },
     spacer: at(spacerDepthMeters / 2, center.y),
     bolt: at(-boltDepthMeters / 2, center.y),
   }
