@@ -16,7 +16,7 @@ const entry = `
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from './route.ts'
-  export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, createRoadRenderPoints, smoothRoadHorizontalAlignment, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal } from './roadGeometry.ts'
+  export { ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, createRoadRenderPoints, smoothRoadHorizontalAlignment, smoothSummitTurn, getRoadRenderPointAtDistance, getRoadRenderSlice, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal } from './roadGeometry.ts'
   export { getRoadSurfaceWidthAtDistance, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS, WORLD_CONFIG } from './constants.ts'
   export { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex.ts'
   export { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities.ts'
@@ -32,7 +32,7 @@ const bundle = await build({
 const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
 const { HISTORIC_TOLL_SITES } = await import(moduleUrl)
-const { createRoadRenderPoints, smoothRoadHorizontalAlignment } = await import(moduleUrl)
+const { createRoadRenderPoints, smoothRoadHorizontalAlignment, smoothSummitTurn } = await import(moduleUrl)
 const { getSpatialMovementSample, getViewHeightFromRouteStart, getEstimatedRoadElevationMeters, createSpatialMovementTracker } = await import(moduleUrl)
 const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
@@ -115,11 +115,17 @@ const renderHorizontalLength = ROAD_RENDER_POINTS.slice(1).reduce((length, point
 const uncorrectedHorizontalLength = uncorrectedPoints.slice(1).reduce((length, point, index) =>
   length + Math.hypot(point.x - uncorrectedPoints[index].x, point.z - uncorrectedPoints[index].z), 0)
 assert.ok(Math.abs(uncorrectedHorizontalLength - rawHorizontalLength) < 2, '平滑化後の実長が原線から2m以上変化しています')
-const smoothedUncorrected = smoothRoadHorizontalAlignment(uncorrectedPoints)
+const baseSmoothed = smoothRoadHorizontalAlignment(uncorrectedPoints)
+const lengthOf = points => points.slice(1).reduce((length, point, index) =>
+  length + Math.hypot(point.x - points[index].x, point.z - points[index].z), 0)
+const baseSmoothedLength = lengthOf(baseSmoothed)
+assert.ok(Math.abs(baseSmoothedLength - uncorrectedHorizontalLength) < 10,
+  '角の平滑化による水平長の変化が10m以上あります')
+const smoothedUncorrected = smoothSummitTurn(baseSmoothed)
 const smoothedUncorrectedLength = smoothedUncorrected.slice(1).reduce((length, point, index) =>
   length + Math.hypot(point.x - smoothedUncorrected[index].x, point.z - smoothedUncorrected[index].z), 0)
-assert.ok(Math.abs(smoothedUncorrectedLength - uncorrectedHorizontalLength) < 10,
-  '角の平滑化による水平長の変化が10m以上あります')
+assert.ok(Math.abs(smoothedUncorrectedLength - baseSmoothedLength) < 4,
+  '山頂の折返し補正による水平長の変化が4m以上あります')
 assert.ok(Math.abs(renderHorizontalLength - smoothedUncorrectedLength) < 2,
   '画像補正による実長変化 ' + Math.abs(renderHorizontalLength - smoothedUncorrectedLength).toFixed(3) + 'm')
 assert.equal(COURSE_START_COORDINATES.latitude, 34.9686995, 'Issue #28の開始緯度')

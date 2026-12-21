@@ -85,6 +85,27 @@ export const smoothRoadHorizontalAlignment = (points: readonly RoadPoint[]): Roa
   })
 }
 
+// 山頂交差部の急な折返しを、県オルソで確認した舗装内で丸める。
+// 駅程・縦断高を保ち、交差部から離れるにつれて従来の線形へ戻す。
+export const smoothSummitTurn = (points: readonly RoadPoint[]): RoadPoint[] => {
+  const center = 6641.735, radius = 16
+  return points.map(point => {
+    const distance = Math.abs(point.distanceMeters - center)
+    if (distance >= 50) return point
+    const t = Math.min(1, (50 - distance) / 20)
+    const blend = t * t * (3 - 2 * t)
+    let x = 0, z = 0, weight = 0
+    for (let offset = -radius; offset <= radius; offset += 0.5) {
+      const w = (1 + Math.cos(Math.PI * offset / radius)) / 2
+      if (w < 1e-12) continue
+      const sample = getRoadRenderPointAtDistance(point.distanceMeters + offset, points)
+      x += sample.x * w; z += sample.z * w; weight += w
+    }
+    return { ...point, x: point.x + (x / weight - point.x) * blend,
+      z: point.z + (z / weight - point.z) * blend }
+  })
+}
+
 const getTangent = (points: readonly RoadPoint[], index: number, axis: 'x' | 'y' | 'z') => {
   const previous = points[Math.max(0, index - 1)]
   const next = points[Math.min(points.length - 1, index + 1)]
@@ -179,10 +200,9 @@ export const createRoadRenderPoints = (
     const length = Math.hypot(dx, dz) || 1
     return { ...point, x: point.x - dz / length * offset, z: point.z + dx / length * offset }
   })
-  return sourcePoints === ROAD_CENTERLINE_POINTS && smoothAlignment ? smoothRoadHorizontalAlignment(rendered) : rendered
+  return sourcePoints === ROAD_CENTERLINE_POINTS && smoothAlignment
+    ? smoothSummitTurn(smoothRoadHorizontalAlignment(rendered)) : rendered
 }
-
-export const ROAD_RENDER_POINTS = createRoadRenderPoints()
 
 export const getRoadRenderPointAtDistance = (distanceMeters: number, points: readonly RoadPoint[] = ROAD_RENDER_POINTS) => {
   let low = 0
@@ -204,6 +224,8 @@ export const getRoadRenderPointAtDistance = (distanceMeters: number, points: rea
     heading: Math.atan2(end.x - start.x, end.z - start.z),
   }
 }
+
+export const ROAD_RENDER_POINTS = createRoadRenderPoints()
 
 export const getRoadRenderSlice = (fromMeters: number, toMeters: number, points = ROAD_RENDER_POINTS) => [
   getRoadRenderPointAtDistance(fromMeters, points),
