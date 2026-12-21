@@ -10,7 +10,7 @@ const bundle = await build({ stdin: {
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const marks = d.AERIAL_ROAD_CHEVRON_SECTIONS.flatMap(({ side, direction, marks }) =>
   marks.map(([station, shift]) => ({ station, shift, side, direction })))
-assert.equal(marks.length, 106)
+assert.equal(marks.length, 115)
 assert.equal(new Set(marks.map(m => `${m.station}:${m.side}`)).size, marks.length)
 for (const { station, shift, side, direction } of marks) {
   const path = d.getAerialChevronPath(station, shift, side, direction)
