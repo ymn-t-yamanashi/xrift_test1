@@ -44,6 +44,7 @@ import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
+import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGroundCover'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { createRoadsidePulloutBarrier, createRoadsidePulloutGeometry, isNearRoadsidePullout } from './roadsidePullout'
 import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
@@ -2952,6 +2953,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       && !isInsideDigitalTowerSite(x, z, radius) && isClearOfMuseumSign(x, z, radius))
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)
     const forestGrass = createForestGrassPatches(treePositions, getUnderstoryGround)
+    const hillsideGrass = createHillsideGrassPatches(points, routeSegmentIndex, getUnderstoryGround,
+      (x, z) => !isNearNonForestVegetation(x, z, 0.5))
     // 徒歩・フライ視点から見える道路周辺の広葉樹を優先する。
     const leafTrees = [
       ...trees.filter(t => t.species === 'broadleaf').map(t => ({ x: t.position[0], z: t.position[2] })),
@@ -2977,7 +2980,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     const contactTrees = [...trees, ...nearTrees.map((tree) => ({
       position: [tree.x, tree.y, tree.z] as [number, number, number], scale: tree.scale[0],
     }))]
-    return { trees, nearTrees, distantTrees, contactTrees, shrubs, roadsideGrass, understory, forestGrass, forestLeaves, cultivated }
+    return { trees, nearTrees, distantTrees, contactTrees, shrubs, roadsideGrass, understory, forestGrass, hillsideGrass, forestLeaves, cultivated }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const foliageTexture = useMemo(createFoliageTexture, [])
@@ -3137,6 +3140,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(scale, scale, scale)),
     color: new Color().setRGB(shade, shade, shade),
   })), [forestPlacements])
+  const hillsideGrassInstances = useMemo(() => forestPlacements.hillsideGrass.map(patch => ({
+    matrix: getHillsideGrassMatrix(patch), color: new Color().setRGB(patch.shade, patch.shade, patch.shade),
+  })), [forestPlacements])
   const forestLeafInstances = useMemo(() => forestPlacements.forestLeaves.map(patch => ({
     matrix: getForestLeafPatchMatrix(patch), color: new Color().setRGB(patch.shade, patch.shade, patch.shade),
   })), [forestPlacements])
@@ -3226,6 +3232,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         material={groundCoverMaterial} cellSize={16} nearDistance={12} endDistance={45} />
       <UnderstoryInstances instances={understoryInstances} near={fernGeometry} far={distantFernGeometry} material={groundCoverMaterial} />
       <UnderstoryInstances instances={forestGrassInstances} near={forestGrassGeometry} far={distantForestGrassGeometry} material={groundCoverMaterial} />
+      <UnderstoryInstances instances={hillsideGrassInstances} near={forestGrassGeometry} far={distantForestGrassGeometry}
+        material={groundCoverMaterial} cellSize={16} nearDistance={16} endDistance={48} />
       <UnderstoryInstances instances={forestLeafInstances} near={forestLeafGeometry} far={distantForestLeafGeometry}
         material={groundCoverMaterial} cellSize={16} nearDistance={9} endDistance={26} />
     </>

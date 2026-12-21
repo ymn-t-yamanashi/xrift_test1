@@ -25,10 +25,11 @@ import { WalkingProbe } from './walking'
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
 const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
+const hillsideBench = new URLSearchParams(location.search).get('hillside') === '1'
 const orchard = new URLSearchParams(location.search).get('orchard') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
 const stations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
-  : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
+  : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
@@ -62,9 +63,12 @@ const sampleFrames = diagnostic ? 3 : 24
 const views = stations.map((distance) => {
   const point = getRoadRenderPointAtDistance(distance)
   const ahead = getRoadRenderPointAtDistance(distance + 18)
+  const side = distance === 3200 ? -1 : 1
   return {
     position: new Vector3(point.x, point.y + 1.65, point.z),
-    target: vegetation || orchard ? plantTarget(distance, new Vector3(ahead.x, ahead.y + 1.4, ahead.z)) : new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
+    target: hillsideBench
+      ? new Vector3(point.x - Math.cos(point.heading) * 20 * side, point.y + 4, point.z + Math.sin(point.heading) * 20 * side)
+      : vegetation || orchard ? plantTarget(distance, new Vector3(ahead.x, ahead.y + 1.4, ahead.z)) : new Vector3(ahead.x, ahead.y + 1.4, ahead.z),
   }
 })
 
