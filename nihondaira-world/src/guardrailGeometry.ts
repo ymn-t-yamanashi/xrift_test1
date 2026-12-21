@@ -170,23 +170,17 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
 
     const appendCap = (sampleIndex: number) => {
       const ringStart = sideStart + sampleIndex * GUARDRAIL_BEAM_PROFILE.length * 2
-      const centerIndex = vertices.length / 3
-      const ringIndices = [
-        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + profileIndex * 2),
-        ...GUARDRAIL_BEAM_PROFILE.map((_, profileIndex) => ringStart + (GUARDRAIL_BEAM_PROFILE.length - 1 - profileIndex) * 2 + 1),
-      ]
-      let centerX = 0
-      let centerY = 0
-      let centerZ = 0
-      for (const ringIndex of ringIndices) {
-        const vertexIndex = ringIndex * 3
-        centerX += vertices[vertexIndex]
-        centerY += vertices[vertexIndex + 1]
-        centerZ += vertices[vertexIndex + 2]
+      const capStart = vertices.length / 3
+      // 波形の薄板に沿って端面を帯状に閉じ、側面と端面の法線を分ける。
+      const isStart = sampleIndex === 0 || !segmentEnabled[sampleIndex - 1]
+      for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length; profileIndex++) {
+        const v = (ringStart + profileIndex * 2) * 3
+        vertices.push(...vertices.slice(v, v + 6))
       }
-      vertices.push(centerX / ringIndices.length, centerY / ringIndices.length, centerZ / ringIndices.length)
-      for (let ringIndex = 0; ringIndex < ringIndices.length; ringIndex += 1) {
-        indices.push(centerIndex, ringIndices[ringIndex], ringIndices[(ringIndex + 1) % ringIndices.length])
+      for (let profileIndex = 0; profileIndex < GUARDRAIL_BEAM_PROFILE.length - 1; profileIndex++) {
+        const a = capStart + profileIndex * 2, b = a + 2
+        if ((side > 0) === isStart) indices.push(a, a + 1, b + 1, a, b + 1, b)
+        else indices.push(a, b + 1, a + 1, a, b, b + 1)
       }
     }
 
@@ -237,8 +231,10 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   }
 
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
+  // 材質の境界でも側面の法線が連続するよう、全ての面から先に計算する。
+  geometry.setIndex([...indices, ...weatheredIndices])
   geometry.computeVertexNormals()
+  geometry.setIndex(indices)
 
   // 全線の頂点にUVを持たせず、斑点を付ける短区間だけを別の形状にまとめる。
   const compactPositions: number[] = []
@@ -261,6 +257,11 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[]) => {
   weathered.setAttribute('position', new Float32BufferAttribute(compactPositions, 3))
   weathered.setAttribute('uv', new Float32BufferAttribute(compactUvs, 2))
   weathered.setIndex(compactIndices)
-  weathered.computeVertexNormals()
+  const normals = geometry.getAttribute('normal')
+  const compactNormals: number[] = []
+  for (const [vertexIndex] of compactIndexByVertex) {
+    compactNormals.push(normals.getX(vertexIndex), normals.getY(vertexIndex), normals.getZ(vertexIndex))
+  }
+  weathered.setAttribute('normal', new Float32BufferAttribute(compactNormals, 3))
   return { standard: geometry, weathered }
 }
