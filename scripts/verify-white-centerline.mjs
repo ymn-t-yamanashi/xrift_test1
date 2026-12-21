@@ -7,6 +7,14 @@ const bundle = await build({ stdin: {
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+const earlyDashes = d.WHITE_CENTERLINE_SECTIONS.find(v => v.fromDistanceMeters === 1750)
+assert.equal(earlyDashes.patternOffsetMeters, 3)
+assert.ok(d.getWhiteCenterLineProgress(1957.1, earlyDashes) < earlyDashes.dashLengthMeters)
+assert.ok(d.getWhiteCenterLineProgress(1954.1, earlyDashes) >= earlyDashes.dashLengthMeters)
+const joinedDashes = d.WHITE_CENTERLINE_SECTIONS.find(v => v.fromDistanceMeters === 2297)
+assert.ok(d.getWhiteCenterLineProgress(2297.5, joinedDashes) >= joinedDashes.dashLengthMeters)
+assert.ok(d.getWhiteCenterLineProgress(2298.5, joinedDashes) < joinedDashes.dashLengthMeters)
+assert.ok(d.getWhiteCenterLineProgress(2300.5, joinedDashes) < joinedDashes.dashLengthMeters)
 assert.equal(d.getRoadSegmentStyle(5111.9), 'orange')
 assert.equal(d.hasOrangeCenterLineAt(5195), true)
 for (const s of [5112, 5120, 5150, 5194.9]) {

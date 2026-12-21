@@ -257,10 +257,11 @@ export const OBSERVED_GUARDRAIL_GAPS = [
 // 2026年5月、1.8〜2.2kmで白い破線中央線、2.5kmで橙色実線を確認。駅程と破線間隔は概算。
 export const OBSERVED_WHITE_DASHED_CENTERLINE = {
   fromDistanceMeters: 1750,
-  toDistanceMeters: 2300,
+  toDistanceMeters: 2297,
   dashLengthMeters: 4,
   gapLengthMeters: 6,
   widthMeters: 0.14,
+  patternOffsetMeters: 3,
 } as const
 
 // 隧道後の5.8〜5.9km付近でも白い破線が見える。区間端は隣接画像からの概算。
@@ -274,12 +275,12 @@ export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES = [
   },
   // 2021年の県オルソで確認した2.3km付近の白破線。区間端と位相は画像からの概算。
   {
-    fromDistanceMeters: 2300,
+    fromDistanceMeters: 2297,
     toDistanceMeters: 2350,
     dashLengthMeters: 4,
     gapLengthMeters: 6,
     widthMeters: 0.14,
-    patternOffsetMeters: 2,
+    patternOffsetMeters: 9,
   },
 ] as const
 
@@ -417,11 +418,11 @@ export const OBSERVED_PAVEMENT_NUMBER_MARKINGS = [
     color: '#d9782f',
   },
   {
-    distanceMeters: 6336.8,
+    distanceMeters: 6300,
     side: -1,
-    lateralOffsetMeters: 2.6,
-    widthMeters: 1.4,
-    lengthMeters: 4.8,
+    lateralOffsetMeters: 0.75,
+    widthMeters: 1.35,
+    lengthMeters: 2,
     text: '40',
     color: '#d9782f',
   },

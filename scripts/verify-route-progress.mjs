@@ -251,10 +251,11 @@ assert.equal(hasVirtualGuardrailAt(2000, -1), true, '2.0km左側の実柵欠落�
 assert.equal(hasVirtualGuardrailAt(2100, 1), true, '2.1km右側の実柵欠落部に仮想柵を維持')
 assert.deepEqual(OBSERVED_WHITE_DASHED_CENTERLINE, {
   fromDistanceMeters: 1750,
-  toDistanceMeters: 2300,
+  toDistanceMeters: 2297,
   dashLengthMeters: 4,
   gapLengthMeters: 6,
   widthMeters: 0.14,
+  patternOffsetMeters: 3,
 }, '1.8〜2.2km付近の白い破線中央線の概算')
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[0].distanceMeters, 2000, '2.0km付近の路面数字の駅程')
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[0].text, '40', '2.0km付近の路面数字')
@@ -263,7 +264,7 @@ assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[3].text, '40', '4.05km付近の�
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[3].color, '#eeeae2', '4.05km付近の白い路面数字')
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[4].distanceMeters, 4407.6, '4.4km付近の路面数字の駅程')
 assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[4].text, '40', '4.4km付近の路面数字')
-assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[5].distanceMeters, 6336.8, '6.3km付近の路面数字の駅程')
+assert.equal(OBSERVED_PAVEMENT_NUMBER_MARKINGS[5].distanceMeters, 6300, '6.3km付近の路面数字の駅程')
 assert.deepEqual(OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES[0], { fromDistanceMeters: 5760, toDistanceMeters: 5970, dashLengthMeters: 4, gapLengthMeters: 6, widthMeters: 0.14 }, '5.8〜5.9kmの白い破線中央線')
 assert.deepEqual(OBSERVED_GUARDRAIL_GAPS.find(({ fromDistanceMeters }) => fromDistanceMeters === 4240), { fromDistanceMeters: 4240, toDistanceMeters: 4990, sides: [1] }, '4.3〜4.9kmの右側柵欠落区間')
 assert.equal(hasGuardrailAt(4300, -1), true, '4.3km左側の実柵を維持')
