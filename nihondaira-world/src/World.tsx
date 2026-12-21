@@ -77,6 +77,7 @@ import { createRoadParkingCollision } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createNeedleTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
+import { createAerialMedianGeometry } from './aerialRoadMedian'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -1457,6 +1458,16 @@ const AerialRoadChevrons = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
+const AerialRoadMedian = ({ points }: { points: readonly RoadPoint[] }) => {
+  const geometry = useMemo(() => createAerialMedianGeometry(points), [points])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <mesh geometry={geometry} receiveShadow>
+      <meshStandardMaterial vertexColors roughness={0.88} side={DoubleSide} />
+    </mesh>
+  )
+}
+
 const createObservedCrosswalkGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const indices: number[] = []
@@ -2119,6 +2130,7 @@ const Road = ({ points, parking }: { points: readonly RoadPoint[]; parking: Retu
       <ObservedPavementDiagonalStripes points={points} />
       <ObservedPavementChevrons points={points} />
       <AerialRoadChevrons points={points} />
+      <AerialRoadMedian points={points} />
       <ObservedParkwayCrosswalk points={points} />
       <ObservedPavementDirectionArrows points={points} />
       <ObservedTheatronJunctionOutlines points={points} />

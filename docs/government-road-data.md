@@ -74,3 +74,16 @@ node scripts/verify-observed-road-widths.mjs
 ```
 
 幅の広い区間は `/bench/?preview-aerial-marks=3625` と `/bench/?preview-aerial-marks=4805` で確認できる。
+
+## 中央の二重線と斜線
+
+2021年オルソ画像の約3,595〜3,678mには、中央線が二重に広がり、内側に白い斜線状の表示が見える。画像上の線候補を暫定中心線に投影し、横位置と二重線間隔を推定した。線の候補28点について周囲0.5mとの明度差の中央値は30.2だった。一部は影や摩耗で判別しにくく、斜線の向き・間隔・線幅は概算。現地の施工寸法や現在の表示は未確認。
+
+二重線と斜線を路面の横断勾配に沿わせ、区間内の従来の単一中央線を置き換えた。道路中心線、縦断標高、舗装面と衝突形状は維持する。
+
+```sh
+python3 scripts/audit-shizuoka-ortho-median.py --cache /path/to/ortho-cache
+node scripts/verify-aerial-road-median.mjs
+```
+
+画像の取得が必要な場合だけ監査コマンドに `--fetch` を付ける。ローカル表示は `/bench/?preview-aerial-marks=3635` で確認できる。

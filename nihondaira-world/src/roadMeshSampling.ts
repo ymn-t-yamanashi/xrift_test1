@@ -1,4 +1,5 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
+import { isAerialMedianAt } from './aerialRoadMedian'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
@@ -9,10 +10,12 @@ export const WHITE_CENTERLINE_SECTIONS = [OBSERVED_WHITE_DASHED_CENTERLINE, ...O
 export const ROAD_MESH_MAX_SPAN_METERS = 1
 export const ROAD_MESH_MAX_ERROR_METERS = 0.0008
 export const hasOrangeCenterLineAt = (distance: number) =>
-  !WHITE_CENTERLINE_SECTIONS.some((section) => distance >= section.fromDistanceMeters && distance < section.toDistanceMeters)
+  !isAerialMedianAt(distance)
+  && !WHITE_CENTERLINE_SECTIONS.some((section) => distance >= section.fromDistanceMeters && distance < section.toDistanceMeters)
 
 // 元の0.1m区間の塗装境界を保持するため、各区間の種類と破線番号を識別する。
 export const getRoadSegmentStyle = (distance: number) => {
+  if (isAerialMedianAt(distance)) return 'aerial-median'
   const section = WHITE_CENTERLINE_SECTIONS.find((s) => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
   if (!section) return 'orange'
   const progress = distance - section.fromDistanceMeters

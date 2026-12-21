@@ -389,6 +389,7 @@ node "${repo_root}/scripts/verify-road-surface.mjs"
 node "${repo_root}/scripts/verify-road-crossfall.mjs"
 node "${repo_root}/scripts/verify-observed-road-widths.mjs"
 node "${repo_root}/scripts/verify-aerial-road-markings.mjs"
+node "${repo_root}/scripts/verify-aerial-road-median.mjs"
 node "${repo_root}/scripts/verify-summit-road-surface.mjs"
 node "${repo_root}/scripts/derive-road-crossfall.mjs" --check
 
