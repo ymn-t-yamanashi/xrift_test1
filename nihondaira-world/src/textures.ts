@@ -1,7 +1,7 @@
 import { CanvasTexture, ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, SRGBColorSpace } from 'three'
 import { createGuardrailPostPixels, createGuardrailSurfacePixels, GUARDRAIL_POST_TEXTURE_HEIGHT, GUARDRAIL_POST_TEXTURE_WIDTH, GUARDRAIL_SURFACE_HEIGHT, GUARDRAIL_SURFACE_WIDTH } from './guardrailSurface'
 import { BROADLEAF_SPRAY_ATLAS_SIZE, drawBroadleafSprayAtlas } from './broadleafSprays'
-import { createTerrainSurfacePixels, TERRAIN_TEXTURE_SIZE } from './terrainSurface'
+import { createTerrainNormalPixels, createTerrainSurfacePixels, TERRAIN_TEXTURE_SIZE } from './terrainSurface'
 import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
 import { createRoadNormalPixels, createRoadRoughnessPixels, createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
 
@@ -202,6 +202,17 @@ export const createTerrainTexture = () => createTexture(TERRAIN_TEXTURE_SIZE, TE
   image.data.set(createTerrainSurfacePixels())
   context.putImageData(image, 0, 0)
 })
+
+export const createTerrainNormalTexture = () => {
+  const texture = createTexture(TERRAIN_TEXTURE_SIZE, TERRAIN_TEXTURE_SIZE, (context, width, height) => {
+    const image = context.createImageData(width, height)
+    image.data.set(createTerrainNormalPixels())
+    context.putImageData(image, 0, 0)
+  })
+  texture.colorSpace = NoColorSpace
+  texture.anisotropy = 4
+  return texture
+}
 
 export { createBarkTexture } from './barkSurface'
 

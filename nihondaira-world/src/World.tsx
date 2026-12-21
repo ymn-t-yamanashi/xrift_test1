@@ -85,7 +85,7 @@ import { createRoadRepairGeometry } from './roadRepairs'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision } from './roadParkingCollision'
-import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
+import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createFoliageTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainNormalTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
@@ -2620,8 +2620,10 @@ const Terrain = () => {
   const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const terrainTexture = useMemo(createTerrainTexture, [])
+  const terrainNormal = useMemo(createTerrainNormalTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
-  const terrainMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 }), [terrainTexture])
+  const terrainMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, normalMap: terrainNormal, vertexColors: true, roughness: 1 }), [terrainTexture, terrainNormal])
+  const horizonMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 }), [terrainTexture])
   const drainageMaterial = useMemo(() => new MeshStandardMaterial({ map: drainageTexture, roughness: 0.96 }), [drainageTexture])
   const colliders = useMemo(() => [geometries.terrain, geometries.drainage, horizon].flatMap((geometry) => {
     const position = geometry.getAttribute('position')
@@ -2637,17 +2639,19 @@ const Terrain = () => {
     geometries.distant?.dispose()
     geometries.drainage.dispose()
     terrainMaterial.dispose()
+    horizonMaterial.dispose()
     drainageMaterial.dispose()
     terrainTexture.dispose()
+    terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, distantCells, horizonCells, horizon, geometries, terrainMaterial, drainageMaterial, terrainTexture, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, horizon, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
-        {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={terrainMaterial} dispose={null} />)}
+        {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
     </RigidBody>

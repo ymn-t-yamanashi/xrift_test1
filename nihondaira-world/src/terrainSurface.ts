@@ -44,3 +44,33 @@ export const createTerrainSurfacePixels = () => {
   }
   return pixels
 }
+
+// 色模様と同じ草株・土の分布を使い、数cmの凹凸を作る。
+export const getTerrainMicroHeight = (u: number, v: number) => {
+  const warp = field(u, v, 7, 8, 71) - 0.5
+  const soil = field(u + warp * 0.045, v + warp * 0.035, 9, 11, 193)
+  const grass = 1 - Math.max(0, Math.min(1, (soil - 0.42) * 2.1))
+  const clump = field(u + warp * 0.02, v, 37, 43, 317) - 0.5
+  const blades = field(u + warp * 0.009, v, 181, 83, 503) - 0.5
+  const grain = field(u, v, 251, 239, 811) - 0.5
+  return clump * 0.048 + blades * (0.008 + grass * 0.028) + grain * 0.008
+}
+
+export const createTerrainNormalPixels = (size = TERRAIN_TEXTURE_SIZE) => {
+  const heights = new Float32Array(size * size)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    heights[y * size + x] = getTerrainMicroHeight((x + 0.5) / size, (y + 0.5) / size)
+  }
+  const pixels = new Uint8ClampedArray(size * size * 4)
+  const at = (x: number, y: number) => heights[wrap(y, size) * size + wrap(x, size)]
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const nx = -(at(x + 1, y) - at(x - 1, y)) * size / (2 * TERRAIN_TEXTURE_METERS)
+    const ny = (at(x, y + 1) - at(x, y - 1)) * size / (2 * TERRAIN_TEXTURE_METERS)
+    const length = Math.hypot(nx, ny, 1), i = (y * size + x) * 4
+    pixels[i] = (nx / length * 0.5 + 0.5) * 255
+    pixels[i + 1] = (ny / length * 0.5 + 0.5) * 255
+    pixels[i + 2] = (1 / length * 0.5 + 0.5) * 255
+    pixels[i + 3] = 255
+  }
+  return pixels
+}
