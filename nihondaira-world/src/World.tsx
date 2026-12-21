@@ -78,6 +78,7 @@ import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTextu
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
+import { createAerialCanopyTrees, isAerialCanopyCovered } from './aerialCanopy'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -2903,7 +2904,8 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       }
 
       for (const side of [-1, 1]) {
-        for (const row of [0, 1]) {
+        // 画像照合範囲では、後段で樹冠候補から配置する。
+        for (const row of isAerialCanopyCovered(point.distanceMeters) ? [] : [0, 1]) {
           const longitudinal = (variation(point.distanceMeters, side, row, 1) - 0.5) * (row === 0 ? 18 : 30)
           const lateral = (row === 0 ? 8 : 16) + variation(point.distanceMeters, side, row, 2) * (row === 0 ? 4 : 8)
           const x = point.x + normal.x * lateral * side + tangent.x * longitudinal
@@ -2952,6 +2954,17 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         }
       }
     })
+
+    const aerialTrees = createAerialCanopyTrees((x, z, scale) =>
+      shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout, true)
+      && !isNearMappedBuilding(x, z, scale * 1.2) && isClearOfMuseumSign(x, z, scale * 1.2))
+    for (const tree of aerialTrees) {
+      const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
+      const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
+      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout)) continue
+      trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, species: tree.species,
+        foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
+    }
 
     const woodland = createWoodlandTrees(points, routeSegmentIndex,
       trees.map(({ position }) => ({ x: position[0], z: position[2] })),

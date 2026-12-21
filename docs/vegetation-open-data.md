@@ -50,3 +50,19 @@ node scripts/measure-local-render.mjs --diagnose
 ```
 
 区画境界付近の非森林区画への配置を見直した。建物等の除外を加えない配置比較では、非森林区画と樹冠の余裕が重なる林内樹木が10本から0本、遠景を含む森林樹木が187本から0本、非森林区画内の道路脇の草が720株から0株になった。植生図の位置精度と調査年には限界があり、現地の個体位置は未確認。
+
+## 静岡県のオルソ画像による沿道樹木
+
+[静岡県 VIRTUAL SHIZUOKA 中・西部点群データ](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年オルソ画像（CC BY 4.0）を参照した。暫定道路中心線の左右5.5〜22mを0.5m格子へ写し、緑色の割合と周囲に対する局所的な明るさから樹冠候補を抽出した。世界座標で4.8m以上離れた候補4,361点を使用する。植生区画・道路・建物・駐車場などの除外後に配置する。
+
+樹冠候補は個々の樹木の測量位置ではなく、草地や影の誤判定、樹冠と幹のずれがあり得る。樹種は植生図を優先し、未分類地の樹種・樹高は推定する。道路際の樹冠は舗装上に張り出す場合があるが、幹は舗装端から0.85m以上離す。既存の遠景樹林と道路高は維持する。
+
+```sh
+# Pillow、numpy、pyproj、mapbox-vector-tile、shapely が必要
+python3 scripts/extract-shizuoka-canopy.py --cache /path/to/ortho-cache --output /tmp/aerialCanopyData.ts --fetch
+# 取得済みデータだけで再生成
+python3 scripts/extract-shizuoka-canopy.py --cache /path/to/ortho-cache --output /tmp/aerialCanopyData.ts
+node scripts/verify-aerial-canopy.mjs
+```
+
+画像自体はワールドやリポジトリに収録しない。ローカル画面は `/bench/?preview-aerial-marks=6000` で確認できる。

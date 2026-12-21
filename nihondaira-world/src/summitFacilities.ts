@@ -60,10 +60,13 @@ export const shouldKeepForestTree = (
   points: readonly RoadPoint[],
   routeSegmentIndex: RouteSegmentIndexNode,
   parkingLayout: SummitParkingLayout,
+  allowCanopyOverRoad = false,
 ) => {
   const projection = getNearestRouteProjection(x, z, points, routeSegmentIndex)
   const canopyRadiusMeters = treeScale * 1.2
-  const roadClearanceMeters = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2 + canopyRadiusMeters
+  // 画像で路端に樹冠が見える場合も、幹は舗装端の外側に置く。
+  const roadClearanceMeters = getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
+    + (allowCanopyOverRoad ? 0.85 : canopyRadiusMeters)
 
   return !isNearMappedRoadArea(x, z, 0.35)
     && projection.nearestDistance >= roadClearanceMeters
