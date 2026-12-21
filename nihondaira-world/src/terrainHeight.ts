@@ -94,7 +94,11 @@ const getTerrainHeightWithCrossSection = (
   const difference = anchor + delta - base.height
   // 切土や近接道路の誤差を急な崖にしないよう、補正量を距離に応じて制限する。
   const limit = 1.2 * Math.abs(distance - 8) + 0.3
-  return { ...base, height: base.height + weight * limit * Math.tanh(difference / limit) }
+  const ratio = Math.abs(difference) / limit
+  // 小さな高差はそのまま反映し、上限付近だけ傾きを保って滑らかに収束させる。
+  const correction = ratio <= 0.65 ? difference
+    : Math.sign(difference) * limit * (0.65 + 0.35 * Math.tanh((ratio - 0.65) / 0.35))
+  return { ...base, height: base.height + weight * correction }
 }
 
 const summitBounds = SUMMIT_SURFACE_BOUNDARY.flat().reduce((b, [x, z]) => ({

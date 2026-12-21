@@ -338,3 +338,9 @@ uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-r
 node scripts/derive-road-crossfall.mjs --check
 node scripts/verify-road-crossfall.mjs
 ```
+
+## 道路脇の横断補正量の上限制御
+
+道路脇の横断補正は小さい高差をそのまま反映し、上限付近で滑らかに収束させる。補正範囲と道路・擁壁・隧道・山頂の保護条件は維持する。
+
+生成用断面から2.5mずらした駅程で、描画面と静岡県LP地表の8m地点からの横断高差を照合した。中心線から12mと18mのRMSEはそれぞれ0.379→0.303m、0.342→0.286mになった。同じ公開地表の別位置との比較であり、現地測量精度は未確認。
