@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """静岡県公開LPグリッドを道路中心線に照合する。取得は --fetch 指定時のみ。"""
 import argparse
+import bisect
 import csv
 import json
 import math
@@ -25,7 +26,10 @@ def main():
     parser.add_argument("--fetch", action="store_true", help="不足する公開データを取得する")
     parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "xrift-grid-cache")
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--step", type=float, default=10, help="中心線の照合間隔（m）")
     args = parser.parse_args()
+    if args.step <= 0 or not math.isfinite(args.step):
+        parser.error("照合間隔には正の有限値を指定してください")
     args.cache.mkdir(parents=True, exist_ok=True)
 
     def cached(name, url):
@@ -42,10 +46,25 @@ def main():
         r"distanceMeters: ([\d.]+), x: ([\d.-]+), y: ([\d.-]+), z: ([\d.-]+)", source)]
     transform = Transformer.from_crs(4326, 6676, always_xy=True)
     scale = 111320 * math.cos(math.radians(34.9812895))
+    if args.step == 10:
+        route = [p for p in route if abs(p[0] / 10 - round(p[0] / 10)) <= 1e-6]
+    else:
+        centerline = source.split("export const ROAD_CENTERLINE_POINTS:")[1].split("] as const")[0]
+        vertices = [tuple(map(float, m)) for m in re.findall(
+            r"distanceMeters: ([\d.]+), x: ([\d.-]+), y: ([\d.-]+), z: ([\d.-]+)", centerline)]
+        stations = [p[0] for p in vertices]
+        if len(stations) < 2 or stations != sorted(set(stations)):
+            raise ValueError("道路中心線の距離順が不正です")
+        route = []
+        for i in range(math.ceil(stations[-1] / args.step)):
+            station = i * args.step
+            j = min(len(vertices) - 2, bisect.bisect_right(stations, station) - 1)
+            a, b = vertices[j], vertices[j + 1]
+            t = (station - a[0]) / (b[0] - a[0])
+            route.append((station, a[1] + (b[1] - a[1]) * t, 0, a[3] + (b[3] - a[3]) * t))
+        route.append(vertices[-1])
     indexes, groups = {}, {}
     for station, x, _height, z in route:
-        if abs(station / 10 - round(station / 10)) > 1e-6:
-            continue
         lat, lon = 34.9812895 - z / 111320, 138.4385976 + x / scale
         n = 2**15
         wx = (lon + 180) / 360 * n

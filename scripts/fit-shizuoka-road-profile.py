@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs/data/shizuoka-ground-profile.csv"
+LP_SOURCE = ROOT / "docs/data/shizuoka-lp-dense-profile.csv"
 PROFILE = ROOT / "nihondaira-world/src/shizuokaRoadProfile.ts"
 ROUTE = ROOT / "nihondaira-world/src/route.ts"
 TOTAL_RISE = 217.49843
@@ -23,8 +24,12 @@ def smoothstep(t):
 
 
 def fit_profile():
-    with SOURCE.open() as f:
-        rows = [(float(r["distance_m"]), float(r["ground_elevation_m"])) for r in csv.DictReader(f)]
+    with LP_SOURCE.open() as f:
+        lp = [(float(r["distance_m"]), float(r["lp_ground_m"])) for r in csv.DictReader(f) if r["lp_ground_m"]]
+    if len(lp) < 6900 or any(a[0] >= b[0] for a, b in zip(lp, lp[1:])):
+        raise ValueError("LP地表の距離または件数が不正です")
+    # 奇数メートルは独立した照合用に残し、2m間隔の原典を使用する。
+    rows = [(d, h) for d, h in lp if d % 2 == 0 or d == lp[-1][0]]
     distances = [d for d, _ in rows]
     ground = [h for _, h in rows]
     start, end = distances.index(TUNNEL_BUFFER[0]), distances.index(TUNNEL_BUFFER[1])
@@ -32,21 +37,23 @@ def fit_profile():
         t = (distances[i] - distances[start]) / (distances[end] - distances[start])
         ground[i] = ground[start] * (1 - t) + ground[end] * t
 
-    # 15m標準偏差のガウス重みで小さな凹凸を平均する。
+    # 10m標準偏差のガウス重みで小さな凹凸を平均する。
     smoothed = []
-    for distance in distances:
-        weights = [(math.exp(-0.5 * ((d - distance) / 15) ** 2), h)
-                   for d, h in zip(distances, ground) if abs(d - distance) <= 45]
+    targets = list(range(0, math.ceil(distances[-1]), 5)) + [distances[-1]]
+    for distance in targets:
+        lo, hi = bisect.bisect_left(distances, distance - 30), bisect.bisect_right(distances, distance + 30)
+        weights = [(math.exp(-0.5 * ((d - distance) / 10) ** 2), h)
+                   for d, h in zip(distances[lo:hi], ground[lo:hi])]
         smoothed.append(sum(w * h for w, h in weights) / sum(w for w, _ in weights))
     first_error = ground[0] - smoothed[0]
     last_error = ground[-1] - smoothed[-1]
-    for i, d in enumerate(distances):
+    for i, d in enumerate(targets):
         smoothed[i] += first_error * (1 - smoothstep(d / 45))
         smoothed[i] += last_error * (1 - smoothstep((distances[-1] - d) / 45))
     # 旧モデルの起終点高低差を保持するため、全線に線形補正を配分する。
     correction = TOTAL_RISE - (ground[-1] - ground[0])
     return [(d, round(h - ground[0] + correction * d / distances[-1], 6))
-            for d, h in zip(distances, smoothed)]
+            for d, h in zip(targets, smoothed)]
 
 
 def slopes(profile):
@@ -84,7 +91,7 @@ def main():
     origin = float(rows[0]["ground_elevation_m"])
     correction = TOTAL_RISE - (float(rows[-1]["ground_elevation_m"]) - origin)
     length = profile[-1][0]
-    output = ("// 静岡県 VIRTUAL SHIZUOKA の地表を平滑化した推定縦断。CC BY 4.0。\n"
+    output = ("// 静岡県 VIRTUAL SHIZUOKA のLP地表を平滑化した推定縦断。CC BY 4.0。\n"
               "// 隧道は補間し、従来の起終点高低差を保持する補正を加えた。\n"
               "// scripts/fit-shizuoka-road-profile.py で再生成する。\n"
               "export const SHIZUOKA_ROAD_PROFILE = [\n"
