@@ -78,6 +78,7 @@ import { createSeaMaterial } from './seaAtmosphere'
 import { createDistantForestCanopy } from './distantForestCanopy'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
+import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
@@ -3114,7 +3115,6 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   )
   const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, crownWidthFactor = 1, heightDm = 0, heightConfidence = 0, species, foliageHue, foliageLightness, canopyTint, woodland }) => {
     const worldPosition = new Vector3(...position)
-    const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
     // 幹と樹冠に同じ成長比率を使い、樹形の高さと横幅に個体差を付ける。
     const shapeSample = (seed: number) => {
       const value = Math.sin(position[0] * 0.073 + position[2] * 0.091 + seed * 19.17) * 43758.5453
@@ -3123,6 +3123,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     const verticalScale = getCanopyTreeHeightScale(scale * (0.82 + shapeSample(2) * 0.41), species, heightDm, heightConfidence)
     const treeScale = new Vector3(...getCanopyTreeScale(scale, crownWidthFactor,
       0.90 + shapeSample(1) * 0.10, 0.80 + shapeSample(3) * 0.20, verticalScale / scale))
+    const rotation = getTreeGrowthRotation(position[0], position[2], foliageHue * Math.PI * 2, species,
+      treeScale.y * (species === 'broadleaf' ? 3.30 : 4.08))
     const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
     const broadleaf = species === 'broadleaf'
     const community = getForestCommunity(position[0], position[2])
@@ -3157,7 +3159,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     const conifer: SpatialInstance[] = [], pine: SpatialInstance[] = []
     for (const tree of forestPlacements.distantTrees) {
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
-        new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
+        getTreeGrowthRotation(tree.x, tree.z, tree.yaw, tree.species, tree.scale[1] * (tree.species === 'broadleaf' ? 3.30 : 4.08)),
+        new Vector3(...tree.scale))
       const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), tree.shade) }
       if (tree.species === 'broadleaf') broadleaf[getDistantBroadleafVariant(tree.x, tree.z)].push(entry)
       else (getForestCommunity(tree.x, tree.z) === 'pine' ? pine : conifer).push(entry)
@@ -3168,7 +3171,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], pine: SpatialInstance[] = [], canopyConifer: SpatialInstance[] = []
     for (const tree of forestPlacements.nearTrees) {
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
-        new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
+        getTreeGrowthRotation(tree.x, tree.z, tree.yaw, tree.species, tree.scale[1] * (tree.species === 'broadleaf' ? 3.30 : 4.08)),
+        new Vector3(...tree.scale))
       const hue = tree.yaw / (Math.PI * 2), lightness = (tree.shade - 0.8) / 0.2
       const community = getForestCommunity(tree.x, tree.z)
       const color = getForestCanopyColor(community, tree.species, hue, lightness, tree.canopyTint)
