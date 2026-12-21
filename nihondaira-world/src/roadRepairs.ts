@@ -1,4 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance } from './constants'
+import { TUNNEL } from './route'
 
 type Point2 = readonly [number, number]
 type RepairFace = { outline: Point2[]; tone: number; bounds: readonly [number, number, number, number] }
@@ -73,6 +75,89 @@ export const createRoadRepairFaces = (): RepairFace[] => {
   return faces
 }
 
+// ひびは車線内に配置し、中心線・外側線と既存の補修面を避ける。
+// 位置と形状は舗装の経年表現用の推定値。
+export const createRoadCrackFaces = (repairs: readonly RepairFace[] = []): RepairFace[] => {
+  const next = random(418703)
+  const result: RepairFace[] = []
+  const occupied = repairs.map(f => f.bounds)
+  const overlaps = (a: RepairFace['bounds'], b: RepairFace['bounds']) =>
+    a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
+  const ribbon = (path: Point2[], widths: number[], tone: number): { faces: RepairFace[]; edges: [Point2, Point2][] } => {
+    const direction = (a: Point2, b: Point2): Point2 => {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+      return [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+    }
+    const edges = path.map((p, i): [Point2, Point2] => {
+      const before = direction(path[Math.max(0, i - 1)], path[i === 0 ? 1 : i])
+      const after = direction(path[i === path.length - 1 ? i - 1 : i], path[Math.min(path.length - 1, i + 1)])
+      const nx = -before[1] - after[1], ny = before[0] + after[0]
+      const length = Math.hypot(nx, ny) || 1
+      const ux = nx / length, uy = ny / length
+      const scale = widths[i] / 2 / Math.max(0.7, ux * -after[1] + uy * after[0])
+      return [[p[0] + ux * scale, p[1] + uy * scale], [p[0] - ux * scale, p[1] - uy * scale]]
+    })
+    const faces: RepairFace[] = []
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const [a, b] = edges[i], [c, d] = edges[i + 1]
+      const outline = widths[i] === 0 ? [a, c, d] : widths[i + 1] === 0 ? [a, b, c] : [a, b, d, c]
+      faces.push(face(outline, tone))
+    }
+    return { faces, edges }
+  }
+  for (let station = 220 + next() * 65; station < 6570; station += 48 + next() * 90) {
+    if (station > 4180 && station < 4460 || station > TUNNEL.fromMeters - 35 && station < TUNNEL.toMeters + 35) continue
+    const side = next() < 0.5 ? -1 : 1
+    const transverse = next() < 0.28
+    const center = 4 + side * (1.55 + next() * 0.45)
+    const length = transverse ? 0.9 + next() * 0.8 : 1.3 + next() * 2.4
+    const steps = transverse ? 6 : 8
+    const path: Point2[] = []
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, jitter = (next() - 0.5) * 0.10
+      path.push(transverse
+        ? [center + (t - 0.5) * length, station + (t - 0.5) * (0.3 + length * 0.12) + jitter]
+        : [center + Math.sin(t * Math.PI * 1.4) * 0.12 + jitter, station + t * length])
+    }
+    const width = 0.018 + next() * 0.018
+    const widths = path.map((_, i) => width * (i === 0 || i === steps ? 0.12 : 0.65 + next() * 0.55))
+    const main = ribbon(path, widths, 0.53 + next() * 0.14)
+    const feature = [...main.faces]
+    if (next() < 0.72) {
+      const k = 2 + Math.floor(next() * (steps - 3))
+      const edge = main.edges[k][next() < 0.5 ? 0 : 1]
+      const p = path[k], dx = edge[0] - p[0], ds = edge[1] - p[1]
+      const magnitude = Math.hypot(dx, ds) || 1
+      const nx = dx / magnitude, ns = ds / magnitude
+      const branchLength = 0.28 + next() * 0.52
+      const branch: Point2[] = [edge]
+      for (let j = 1; j <= 3; j++) {
+        const t = j / 3
+        branch.push([edge[0] + nx * branchLength * t + (transverse ? 0.07 : 0.20) * t,
+          edge[1] + ns * branchLength * t + (transverse ? 0.20 : 0.07) * t])
+      }
+      feature.push(...ribbon(branch, [0, width * 0.55, width * 0.4, 0], 0.60 + next() * 0.1).faces)
+    }
+    const bounds: RepairFace['bounds'] = [
+      Math.min(...feature.map(f => f.bounds[0])), Math.min(...feature.map(f => f.bounds[1])),
+      Math.max(...feature.map(f => f.bounds[2])), Math.max(...feature.map(f => f.bounds[3])),
+    ]
+    const clear = feature.every(f => f.outline.every(([x, s]) => {
+      const edge = 4 - (getRoadWidthAtDistance(s) / 2 - 0.25) / getRoadSurfaceWidthAtDistance(s) * 8
+      return side < 0 ? x > edge && x < 3.65 : x < 8 - edge && x > 4.35
+    }))
+    if (!clear || occupied.some(b => overlaps(bounds, b))) continue
+    result.push(...feature)
+    occupied.push(bounds)
+  }
+  return result
+}
+
+export const createRoadSurfaceDamageFaces = () => {
+  const repairs = createRoadRepairFaces()
+  return [...repairs, ...createRoadCrackFaces(repairs)]
+}
+
 const interpolate = (a: Vertex, b: Vertex, t: number): Vertex => {
   const lerp = (x: number[], y: number[]) => x.map((v, i) => v + (y[i] - v) * t)
   const q = lerp([...a.q], [...b.q])
@@ -81,7 +166,7 @@ const interpolate = (a: Vertex, b: Vertex, t: number): Vertex => {
 }
 
 // 道路の各三角形を補修輪郭で切り、元の面上で位置・法線・UVを補間する。
-export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoadRepairFaces()) => {
+export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoadSurfaceDamageFaces()) => {
   const position = road.getAttribute('position'), normal = road.getAttribute('normal')
   const uv = road.getAttribute('uv'), color = road.getAttribute('color'), index = road.getIndex()
   if (!index || !position || !normal || !uv || !color) throw new Error('道路の頂点属性が不足しています')
@@ -94,11 +179,26 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
   })
   const asphalt = road.groups[0]
   if (!asphalt || asphalt.materialIndex !== 0) throw new Error('道路の舗装面グループがありません')
+  const binSize = 10
+  const bins = new Map<number, RepairFace[]>()
+  for (const f of faces) {
+    for (let bin = Math.floor(f.bounds[1] / binSize); bin <= Math.floor(f.bounds[3] / binSize); bin++) {
+      const entries = bins.get(bin) ?? []
+      entries.push(f)
+      bins.set(bin, entries)
+    }
+  }
   for (let i = asphalt.start; i < asphalt.start + asphalt.count; i += 3) {
     const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
     const xs = ids.map(k => uv.getX(k) * 8), ys = ids.map(k => uv.getY(k) * 12)
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys)
-    const candidates = faces.filter(({ bounds: b }) => maxX >= b[0] && minX <= b[2] && maxY >= b[1] && minY <= b[3])
+    const firstBin = Math.floor(minY / binSize), lastBin = Math.floor(maxY / binSize)
+    const firstEntries = bins.get(firstBin)
+    if (firstBin === lastBin && !firstEntries) continue
+    const nearby = firstBin === lastBin ? firstEntries! : [...new Set(
+      Array.from({ length: lastBin - firstBin + 1 }, (_, j) => bins.get(firstBin + j) ?? []).flat(),
+    )]
+    const candidates = nearby.filter(({ bounds: b }) => maxX >= b[0] && minX <= b[2] && maxY >= b[1] && minY <= b[3])
     if (!candidates.length) continue
     const triangle = ids.map(vertex)
     for (const { outline, tone } of candidates) {
