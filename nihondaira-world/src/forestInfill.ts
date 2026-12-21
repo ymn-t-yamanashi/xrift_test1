@@ -14,6 +14,7 @@ export const FOREST_INFILL_MIN_DISTANCE = 25
 export const FOREST_INFILL_MAX_DISTANCE = 300
 export const DISTANT_WOODLAND_DRAW_DISTANCE = 380
 export const FOREST_INFILL_NEAR_LIMIT = 75
+export const DISTANT_BROADLEAF_VARIANT_COUNT = 3
 
 const random = (x: number, z: number, seed: number) => {
   let value = Math.imul(x, 0x45d9f3b) ^ Math.imul(z, 0x27d4eb2d) ^ Math.imul(seed, 0x165667b1)
@@ -21,6 +22,10 @@ const random = (x: number, z: number, seed: number) => {
   value = Math.imul(value ^ (value >>> 16), 0x45d9f3b)
   return ((value ^ (value >>> 16)) >>> 0) / 4294967296
 }
+
+// 樹木の位置から樹形を決め、再配置や再描画でも同じ形を使う。
+export const getDistantBroadleafVariant = (x: number, z: number) =>
+  Math.floor(random(Math.floor(x / 10), Math.floor(z / 10), 11) * DISTANT_BROADLEAF_VARIANT_COUNT)
 
 export interface ForestInfillTree {
   x: number; y: number; z: number; scale: [number, number, number]
@@ -84,8 +89,8 @@ export const createForestInfill = (
 }
 
 // 遠景用の樹冠と幹を一つの共有形状にまとめる。
-export const createDistantWoodlandGeometry = (species: 'broadleaf' | 'conifer') => {
-  const canopy = species === 'conifer' ? createDistantConiferCanopyGeometry() : createDistantBroadleafCanopyGeometry()
+export const createDistantWoodlandGeometry = (species: 'broadleaf' | 'conifer', variant = 0) => {
+  const canopy = species === 'conifer' ? createDistantConiferCanopyGeometry() : createDistantBroadleafCanopyGeometry(variant)
   const crown = canopy.index ? canopy.toNonIndexed() : canopy
   const crownColor = new Color(species === 'conifer' ? '#435e35' : '#526c3d')
   const colors = crown.getAttribute('color')

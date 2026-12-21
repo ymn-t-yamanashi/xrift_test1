@@ -353,7 +353,7 @@ export const createDistantConiferCanopyGeometry = () => {
   return shadeCanopy(geometry)
 }
 
-export const createDistantBroadleafCanopyGeometry = () => {
+export const createDistantBroadleafCanopyGeometry = (variant = 0) => {
   const parts: BufferGeometry[] = []
   const anchors: BroadleafAnchor[] = []
   const addLobe = (position: number[], scale: number[], seed: number) => {
@@ -378,13 +378,18 @@ export const createDistantBroadleafCanopyGeometry = () => {
     geometry.translate(position[0], position[1], position[2])
     parts.push(geometry)
   }
-  addLobe([0, 2.65, 0], [0.78, 0.56, 0.77], 1)
+  // 林内の遠景でも、枝の張り方と梢の偏りを樹形ごとに変える。
+  const variantAngle = variant * 2.1
+  const leanX = variant ? Math.cos(variantAngle) * 0.19 : 0
+  const leanZ = variant ? Math.sin(variantAngle) * 0.19 : 0
+  addLobe([leanX, 2.65, leanZ], [0.78, 0.56, 0.77], 1 + variant * 13)
   for (let i = 0; i < 6; i += 1) {
-    const angle = i * 2.39996
-    const radius = 0.70 + variation(i + 6) * 0.30
-    const y = 2.02 + i * 0.105
-    addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
-      [0.45 + variation(i + 9) * 0.17, 0.30 + variation(i + 11) * 0.16, 0.47], i + 3)
+    const seed = i + variant * 29
+    const angle = i * 2.39996 + (variant ? (variation(seed + 31) - 0.5) * 0.65 : 0)
+    const radius = 0.70 + variation(seed + 6) * 0.30
+    const y = 2.02 + i * 0.105 + (variant ? (variation(seed + 17) - 0.5) * 0.24 : 0)
+    addLobe([Math.cos(angle) * radius + leanX * 0.4, y, Math.sin(angle) * radius + leanZ * 0.4],
+      [0.45 + variation(seed + 9) * 0.17, 0.30 + variation(seed + 11) * 0.16, 0.47], seed + 3)
   }
   parts.push(createBroadleafFringe(anchors.slice(1)))
   const geometry = mergeGeometries(parts)

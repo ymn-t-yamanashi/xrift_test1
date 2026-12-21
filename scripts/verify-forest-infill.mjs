@@ -55,6 +55,31 @@ for (const species of ['broadleaf', 'conifer']) {
   assert.ok(geometry.getAttribute('position').count / 3 < 250, '遠景樹木の三角形数が過大です')
   geometry.dispose()
 }
+const variants = Array.from({ length: d.DISTANT_BROADLEAF_VARIANT_COUNT }, (_, i) => d.createDistantWoodlandGeometry('broadleaf', i))
+const base = variants[0].getAttribute('position')
+const counts = Array(d.DISTANT_BROADLEAF_VARIANT_COUNT).fill(0)
+for (const tree of trees.filter(t => !t.near && t.species === 'broadleaf')) {
+  const variant = d.getDistantBroadleafVariant(tree.x, tree.z)
+  assert.equal(variant, d.getDistantBroadleafVariant(tree.x, tree.z))
+  counts[variant]++
+}
+assert.ok(counts.every(n => n > 0.22 * counts.reduce((a, b) => a + b, 0)), '樹形の分布が偏っています')
+for (const geometry of variants.slice(1)) {
+  const position = geometry.getAttribute('position')
+  assert.equal(position.count, base.count, '樹形の違いで三角形数が増えています')
+  let squared = 0
+  for (let i = 0; i < position.count; i++) {
+    squared += (position.getX(i) - base.getX(i)) ** 2 + (position.getY(i) - base.getY(i)) ** 2
+      + (position.getZ(i) - base.getZ(i)) ** 2
+  }
+  assert.ok(Math.sqrt(squared / position.count) > 0.08, '樹形の差が小さすぎます')
+  geometry.computeBoundingBox(); variants[0].computeBoundingBox()
+  for (const axis of ['x', 'y', 'z']) {
+    assert.ok(Math.abs(geometry.boundingBox.min[axis] - variants[0].boundingBox.min[axis]) < 0.4)
+    assert.ok(Math.abs(geometry.boundingBox.max[axis] - variants[0].boundingBox.max[axis]) < 0.4)
+  }
+}
+variants.forEach(g => g.dispose())
 const texture = d.createDistantWoodlandTexture()
 assert.equal(texture.image.data.length, 128 * 128 * 4)
 const shades = new Set()

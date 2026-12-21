@@ -42,7 +42,7 @@ import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getVegetationGroundTint } from './vegetationGroundTint'
-import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
+import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGroundCover'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
@@ -3081,19 +3081,22 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     woodlandConifers: treeMatrices.flatMap(({ coniferCanopy, canopyColor, woodland }) => coniferCanopy && woodland ? [{ matrix: coniferCanopy, color: canopyColor }] : []),
     woodlandBroadleaves: treeMatrices.flatMap(({ broadleafCanopy, canopyColor, woodland }) => broadleafCanopy && woodland ? [{ matrix: broadleafCanopy, color: canopyColor }] : []),
   }), [treeMatrices])
-  const distantBroadleaf = useMemo(() => createDistantWoodlandGeometry('broadleaf'), [])
+  const distantBroadleaves = useMemo(() => Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT },
+    (_, variant) => createDistantWoodlandGeometry('broadleaf', variant)), [])
   const distantConifer = useMemo(() => createDistantWoodlandGeometry('conifer'), [])
   const distantWoodlandTexture = useMemo(createDistantWoodlandTexture, [])
   const distantWoodlandMaterial = useMemo(() => new MeshStandardMaterial({
     map: distantWoodlandTexture, vertexColors: true, roughness: 1, side: DoubleSide,
   }), [distantWoodlandTexture])
   const distantInstances = useMemo(() => {
-    const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = []
+    const broadleaf: SpatialInstance[][] = Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT }, () => [])
+    const conifer: SpatialInstance[] = []
     for (const tree of forestPlacements.distantTrees) {
       const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
         new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), tree.yaw), new Vector3(...tree.scale))
       const entry = { matrix, color: new Color().setRGB(tree.shade, tree.shade, tree.shade) }
-      ;(tree.species === 'broadleaf' ? broadleaf : conifer).push(entry)
+      if (tree.species === 'broadleaf') broadleaf[getDistantBroadleafVariant(tree.x, tree.z)].push(entry)
+      else conifer.push(entry)
     }
     return { broadleaf, conifer }
   }, [forestPlacements])
@@ -3148,7 +3151,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   })), [forestPlacements])
 
   useEffect(() => () => {
-    distantBroadleaf.dispose()
+    distantBroadleaves.forEach(geometry => geometry.dispose())
     distantConifer.dispose()
     distantWoodlandMaterial.dispose()
     distantWoodlandTexture.dispose()
@@ -3192,7 +3195,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaf, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, foliageTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -3217,8 +3220,9 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         maxDistance={160} cellSize={64} castShadow={false} />
       <SpatialInstances instances={nearInfillInstances.conifer} geometry={trunkGeometry} material={barkMaterial}
         maxDistance={160} cellSize={64} castShadow={false} />
-      <SpatialInstances instances={distantInstances.broadleaf} geometry={distantBroadleaf} material={distantWoodlandMaterial}
-        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
+      {distantBroadleaves.map((geometry, variant) => <SpatialInstances key={variant}
+        instances={distantInstances.broadleaf[variant]} geometry={geometry} material={distantWoodlandMaterial}
+        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />)}
       <SpatialInstances instances={distantInstances.conifer} geometry={distantConifer} material={distantWoodlandMaterial}
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
       <SpatialInstances instances={treeInstances.coniferTrunks} geometry={trunkGeometry} material={barkMaterial} />
