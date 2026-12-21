@@ -15,6 +15,20 @@ const bundle = await build({
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const points = d.ROAD_RENDER_POINTS, samples = d.getRoadMeshSampleIndices(points)
+for (const distance of [2300, 2309, 2319, 2329, 2339, 2349]) {
+  assert.equal(d.hasOrangeCenterLineAt(distance), false, '白破線区間に橙色線があります')
+  const section = d.WHITE_CENTERLINE_SECTIONS.find(s => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
+  assert.ok(section && d.getWhiteCenterLineProgress(distance, section) < section.dashLengthMeters, '白破線の位相がずれています')
+}
+for (const distance of [2304, 2314, 2324, 2334, 2344]) {
+  const section = d.WHITE_CENTERLINE_SECTIONS.find(s => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
+  assert.ok(section && d.getWhiteCenterLineProgress(distance, section) >= section.dashLengthMeters, '白破線の間隔がずれています')
+}
+for (const distance of [2350, 2370, 2400, 2417.9]) {
+  assert.equal(d.getRoadSegmentStyle(distance), 'unmarked')
+  assert.equal(d.hasOrangeCenterLineAt(distance), false, '中央線のない区間に橙色線があります')
+}
+assert.equal(d.hasOrangeCenterLineAt(2418), true, '橙色実線への切替')
 assert.equal(samples[0], 0)
 assert.equal(samples.at(-1), points.length - 1)
 assert.ok(samples.length < points.length / 3, '描画断面の削減が不足しています')

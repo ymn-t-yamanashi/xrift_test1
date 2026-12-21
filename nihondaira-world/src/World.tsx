@@ -26,7 +26,7 @@ import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBounda
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
 import { getSummitVirtualFencePath, isSummitVirtualFenceStation } from './summitVirtualFence'
-import { getRoadMeshSampleIndices, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
+import { getRoadMeshSampleIndices, getWhiteCenterLineProgress, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
 import { getLandUseTint } from './landUseTint'
 import { createTerrainGeometry } from './terrainGeometry'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
@@ -342,8 +342,7 @@ const createWhiteCenterLineGeometry = (points: readonly RoadPoint[], samples: re
     const whiteSection = WHITE_CENTERLINE_SECTIONS.find((section) => midpointDistance >= section.fromDistanceMeters
       && midpointDistance < section.toDistanceMeters)
     if (!whiteSection) continue
-    const progressInPattern = (midpointDistance - whiteSection.fromDistanceMeters)
-      % (whiteSection.dashLengthMeters + whiteSection.gapLengthMeters)
+    const progressInPattern = getWhiteCenterLineProgress(midpointDistance, whiteSection)
     if (progressInPattern >= whiteSection.dashLengthMeters) continue
 
     const startNormal = getRoadCorridorNormal(points, samples[index])

@@ -3,24 +3,43 @@ import { isAerialMedianAt } from './aerialRoadMedian'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
-import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
+import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_UNMARKED_CENTERLINE, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
 import type { RoadPoint } from './route'
 
-export const WHITE_CENTERLINE_SECTIONS = [OBSERVED_WHITE_DASHED_CENTERLINE, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
+type WhiteCenterLineSection = {
+  fromDistanceMeters: number
+  toDistanceMeters: number
+  dashLengthMeters: number
+  gapLengthMeters: number
+  widthMeters: number
+  patternOffsetMeters?: number
+}
+export const WHITE_CENTERLINE_SECTIONS: readonly WhiteCenterLineSection[] = [OBSERVED_WHITE_DASHED_CENTERLINE, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
 export const ROAD_MESH_MAX_SPAN_METERS = 1
 export const ROAD_MESH_MAX_ERROR_METERS = 0.0008
+const isUnmarkedCenterLineAt = (distance: number) =>
+  distance >= OBSERVED_UNMARKED_CENTERLINE.fromDistanceMeters && distance < OBSERVED_UNMARKED_CENTERLINE.toDistanceMeters
+
+export const getWhiteCenterLineProgress = (
+  distance: number,
+  section: { fromDistanceMeters: number; dashLengthMeters: number; gapLengthMeters: number; patternOffsetMeters?: number },
+) => (distance - section.fromDistanceMeters + (section.patternOffsetMeters ?? 0))
+  % (section.dashLengthMeters + section.gapLengthMeters)
+
 export const hasOrangeCenterLineAt = (distance: number) =>
   !isAerialMedianAt(distance)
+  && !isUnmarkedCenterLineAt(distance)
   && !WHITE_CENTERLINE_SECTIONS.some((section) => distance >= section.fromDistanceMeters && distance < section.toDistanceMeters)
 
 // 元の0.1m区間の塗装境界を保持するため、各区間の種類と破線番号を識別する。
 export const getRoadSegmentStyle = (distance: number) => {
   if (isAerialMedianAt(distance)) return 'aerial-median'
+  if (isUnmarkedCenterLineAt(distance)) return 'unmarked'
   const section = WHITE_CENTERLINE_SECTIONS.find((s) => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
   if (!section) return 'orange'
-  const progress = distance - section.fromDistanceMeters
+  const progress = distance - section.fromDistanceMeters + (section.patternOffsetMeters ?? 0)
   const period = section.dashLengthMeters + section.gapLengthMeters
-  return `${section.fromDistanceMeters}:${Math.floor(progress / period)}:${progress % period < section.dashLengthMeters}`
+  return `${section.fromDistanceMeters}:${Math.floor(progress / period)}:${getWhiteCenterLineProgress(distance, section) < section.dashLengthMeters}`
 }
 
 // 道路の両端を元の全点と照合し、塗装の切替点を残して描画用の断面を選ぶ。

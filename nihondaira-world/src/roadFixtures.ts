@@ -271,7 +271,22 @@ export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES = [
     gapLengthMeters: 6,
     widthMeters: 0.14,
   },
+  // 2021年の県オルソで確認した2.3km付近の白破線。区間端と位相は画像からの概算。
+  {
+    fromDistanceMeters: 2300,
+    toDistanceMeters: 2350,
+    dashLengthMeters: 4,
+    gapLengthMeters: 6,
+    widthMeters: 0.14,
+    patternOffsetMeters: 2,
+  },
 ] as const
+
+// 幅の広い路面に文字がある区間。県オルソで中央線を判読できない範囲の概算。
+export const OBSERVED_UNMARKED_CENTERLINE = {
+  fromDistanceMeters: 2350,
+  toDistanceMeters: 2418,
+} as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
 export const OBSERVED_ROADSIDE_CAUTION_SIGNS = [
