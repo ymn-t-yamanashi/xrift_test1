@@ -127,3 +127,9 @@ node scripts/verify-distant-forest-canopy.mjs
 道路から離れた森林の樹木へ飛行で近づくと、枝・根元・樹冠の小さな葉群を追加した近景形状へ個体ごとに切り替える。45mを基準に切り替え、遠景の76面の形状と配置・樹高を維持する。樹形は推定で、樹種や個体の測量結果ではない。
 
 `node scripts/verify-woodland-flight-detail.mjs` で形状と切替を検査する。ローカル画面は `/bench/?preview-woodland-flight=1` で北側遠景の樹木を確認できる。XRift実機での飛行表示と性能は未確認。
+
+### 樹幹の衝突
+
+沿道と林内の樹幹に、配置の回転・縮尺を反映した固定衝突面を設ける。128m区画ごとにまとめ、徒歩と飛行の移動判定に使う。枝葉は衝突面に含めない。樹幹の断面は描画形状に合わせた六角形の近似で、現地の幹径の実測値ではない。
+
+`node scripts/verify-tree-trunk-collision.mjs` で形状、区画、カプセルの通過阻止を検証する。XRift実機での操作は未確認。

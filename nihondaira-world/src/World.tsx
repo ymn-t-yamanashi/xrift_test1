@@ -13,6 +13,7 @@ import { FujiLandscape } from './components/FujiLandscape'
 import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { createTreeTrunkColliders, type TreeTrunkInstance } from './treeTrunkCollision'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
@@ -2646,6 +2647,7 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
   }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
+    <>
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
@@ -2655,8 +2657,9 @@ const Terrain = ({ woodlandMaterial }: { woodlandMaterial: Material }) => {
         {forestCanopyCells.map(({ key, geometry }, i) => <mesh key={`forest-canopy-${key}-${i}`} name="forest-canopy" geometry={geometry} material={forestCanopyMaterial} dispose={null} />)}
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
-      <WoodlandInstances instances={surroundingTrees} material={woodlandMaterial} />
     </RigidBody>
+    <WoodlandInstances instances={surroundingTrees} material={woodlandMaterial} />
+    </>
   )
 }
 
@@ -2776,8 +2779,19 @@ const WoodlandInstances = ({ instances, material }: { instances: readonly Spatia
   const far = useMemo(() => createHorizonWoodlandGeometry(), [])
   const nearMaterial = useMemo(() => { const copy = material.clone(); copy.side = DoubleSide; return copy }, [material])
   useEffect(() => () => { near.dispose(); far.dispose(); nearMaterial.dispose() }, [near, far, nearMaterial])
-  return <CanopyInstances instances={instances} nearGeometry={near} farGeometry={far} material={nearMaterial} farMaterial={material}
-    castShadow={false} nearDistance={45} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} individualDistance />
+  const trunks = useMemo(() => instances.map(({ matrix }): TreeTrunkInstance => ({ matrix, kind: 'woodland' })), [instances])
+  return <>
+    <TreeTrunkColliders trees={trunks} />
+    <CanopyInstances instances={instances} nearGeometry={near} farGeometry={far} material={nearMaterial} farMaterial={material}
+      castShadow={false} nearDistance={45} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} individualDistance />
+  </>
+}
+
+const TreeTrunkColliders = ({ trees }: { trees: readonly TreeTrunkInstance[] }) => {
+  const cells = useMemo(() => createTreeTrunkColliders(trees), [trees])
+  return <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
+    {cells.map(({ key, args }) => <TrimeshCollider key={key} args={args} />)}
+  </RigidBody>
 }
 
 const UnderstoryLodCell = ({ entries, near, far, material, nearDistance, endDistance }: {
@@ -3150,6 +3164,13 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     }
     return { broadleaf, conifer }
   }, [forestPlacements])
+  const trunkColliders = useMemo(() => [
+    ...treeMatrices.map(({ trunk }): TreeTrunkInstance => ({ matrix: trunk, kind: 'tree' })),
+    ...[...nearInfillInstances.broadleaf, ...nearInfillInstances.conifer]
+      .map(({ matrix }): TreeTrunkInstance => ({ matrix, kind: 'tree' })),
+    ...[...distantInstances.broadleaf.flat(), ...distantInstances.conifer]
+      .map(({ matrix }): TreeTrunkInstance => ({ matrix, kind: 'distant' })),
+  ], [treeMatrices, nearInfillInstances, distantInstances])
   const cultivatedInstances = useMemo(() => {
     const tea: SpatialInstance[] = [], bamboo: SpatialInstance[] = [], shrub: SpatialInstance[] = [], orchard: SpatialInstance[] = []
     for (const plant of forestPlacements.cultivated) {
@@ -3240,6 +3261,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   return (
     <>
       <ForestContactShadows trees={forestPlacements.contactTrees} points={points} />
+      <TreeTrunkColliders trees={trunkColliders} />
       <WoodlandInstances instances={forestPlacements.terrainWoodland} material={terrainWoodlandMaterial} />
       <SpatialInstances instances={cultivatedInstances.tea} geometry={teaGeometry} material={teaHedgeMaterial}
         maxDistance={240} cellSize={64} castShadow={false} />
