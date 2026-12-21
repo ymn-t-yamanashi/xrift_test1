@@ -93,6 +93,7 @@ import { createRoadRepairMaterial } from './roadRepairMaterial'
 import { createPavementNumberGeometry } from './pavementNumberGeometry'
 import { applyPavementNumberWear } from './pavementNumberWear'
 import { createWarningSignPlateGeometry } from './warningSignPlate'
+import { createSpeedSignMountGeometry, SPEED_SIGN_ASSEMBLY } from './speedSignAssembly'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
@@ -848,6 +849,30 @@ const WarningSignPlate = ({ position, radius = 0.36 }: { position: [number, numb
   )
 }
 
+const SpeedLimitSignAssembly = ({ x = 0, texture }: { x?: number; texture: Texture | null }) => {
+  const s = SPEED_SIGN_ASSEMBLY
+  const postBottom = -0.35
+  const mount = useMemo(createSpeedSignMountGeometry, [])
+  useEffect(() => () => mount.dispose(), [mount])
+  return (
+    <group position={[x, 0, 0]}>
+      <mesh position={[0, (s.postTop + postBottom) / 2, s.postZ]} castShadow>
+        <cylinderGeometry args={[0.032, 0.04, s.postTop - postBottom, 7]} />
+        <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
+      </mesh>
+      <mesh position={[0, s.centerY, 0]} geometry={mount} castShadow receiveShadow>
+        <meshStandardMaterial color={SPEED_SIGN_COLORS.back} roughness={0.78} metalness={0.25} />
+      </mesh>
+      {texture && (
+        <mesh position={[0, s.centerY, s.faceZ]} receiveShadow>
+          <planeGeometry args={[s.faceSize, s.faceSize]} />
+          <meshStandardMaterial map={texture} transparent alphaTest={0.08} roughness={0.78} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
 const makeRightCurveWarningTexture = () => {
   const canvas = document.createElement('canvas')
   canvas.width = 256
@@ -906,22 +931,11 @@ const ObservedRoadsideTrafficSignGroup = ({ points }: { points: readonly RoadPoi
 
   return (
     <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
-      {[-0.43, 0.43].map((x) => (
-        <mesh key={`observed-traffic-sign-post-${x}`} position={[x, 1.05, -0.045]} castShadow>
-          <cylinderGeometry args={[0.028, 0.036, 2.1, 7]} />
-          <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
-        </mesh>
-      ))}
-      <mesh position={[-0.43, 2.02, 0.012]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.353, 0.353, 0.055, 32]} />
-        <meshStandardMaterial color={SPEED_SIGN_COLORS.back} roughness={0.82} />
+      <SpeedLimitSignAssembly x={-0.43} texture={speedTexture} />
+      <mesh position={[0.43, 1.05, -0.045]} castShadow>
+        <cylinderGeometry args={[0.028, 0.036, 2.1, 7]} />
+        <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
       </mesh>
-      {speedTexture && (
-        <mesh position={[-0.43, 2.02, 0.045]}>
-          <planeGeometry args={[0.74, 0.74]} />
-          <meshBasicMaterial map={speedTexture} transparent toneMapped={false} />
-        </mesh>
-      )}
       <WarningSignPlate position={[0.43, 2.02, 0]} />
       {curveTexture && (
         <mesh position={[0.43, 2.02, 0.021]} receiveShadow>
@@ -947,20 +961,7 @@ const ObservedRoadsideSpeedLimitSign = ({ points, sign }: { points: readonly Roa
 
   return (
     <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
-      <mesh position={[0, 1.05, 0]} castShadow>
-        <cylinderGeometry args={[0.032, 0.04, 2.1, 7]} />
-        <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
-      </mesh>
-      <mesh position={[0, 2.02, 0.012]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.353, 0.353, 0.055, 32]} />
-        <meshStandardMaterial color={SPEED_SIGN_COLORS.back} roughness={0.82} />
-      </mesh>
-      {texture && (
-        <mesh position={[0, 2.02, 0.045]}>
-          <planeGeometry args={[0.74, 0.74]} />
-          <meshBasicMaterial map={texture} transparent toneMapped={false} />
-        </mesh>
-      )}
+      <SpeedLimitSignAssembly texture={texture} />
     </group>
   )
 }

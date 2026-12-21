@@ -67,6 +67,7 @@ const repairPreview = new URLSearchParams(location.search).get('preview-repair')
 const crackPreview = new URLSearchParams(location.search).get('preview-crack')
 const numberPreview = new URLSearchParams(location.search).get('preview-number')
 const warningPreview = new URLSearchParams(location.search).get('preview-warning')
+const speedSignPreview = new URLSearchParams(location.search).get('preview-speed-sign')
 const warningBack = new URLSearchParams(location.search).get('back') === '1'
 const repairPreviewFaces = repairPreview ? createRoadRepairFaces().filter(face => face.outline.length === 8) : []
 const crackPreviewFaces = crackPreview ? createRoadCrackFaces(createRoadRepairFaces()) : []
@@ -211,6 +212,13 @@ function VegetationPreview() {
         position.set(frame.x + 0.1, frame.y + 80, frame.z + 0.1)
         target.set(frame.x, frame.y, frame.z)
       }
+    } else if (speedSignPreview !== null) {
+      const station = Number(speedSignPreview) === 1 ? 4700 : 4400
+      const frame = getRoadRenderPointAtDistance(station)
+      const near = getRoadRenderPointAtDistance(station + (warningBack ? 7 : -7))
+      const offset = -(getRoadSurfaceWidthAtDistance(station) / 2 + 0.95)
+      position.set(near.x + Math.cos(frame.heading) * 2, near.y + 1.65, near.z - Math.sin(frame.heading) * 2)
+      target.set(frame.x - Math.cos(frame.heading) * offset, frame.y + 2.02, frame.z + Math.sin(frame.heading) * offset)
     } else if (warningPreview !== null) {
       const station = [2800, 4700, 6100][Math.min(2, Math.max(0, Math.floor(Number(warningPreview) || 0)))]
       const frame = getRoadRenderPointAtDistance(station)
@@ -564,7 +572,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || woodlandFlightPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || woodlandFlightPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

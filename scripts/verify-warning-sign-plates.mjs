@@ -24,6 +24,6 @@ for (const radius of [0.28, 0.36]) {
 const world = await readFile(new URL('../nihondaira-world/src/World.tsx', import.meta.url), 'utf8')
 assert.ok(world.includes('position={[0.43, 2.02, 0]}') && world.includes('position={[0, 2.02, 0]}'))
 assert.ok(world.includes('position={[-0.267, 2.506, -0.003]}') && world.includes('position={[0.267, 2.506, 0.003]}'))
-assert.ok(world.includes('position={[x, 1.05, -0.045]}') && world.includes('position={[0, 1.05, -0.045]}'))
+assert.ok(world.includes('position={[0.43, 1.05, -0.045]}') && world.includes('position={[0, 1.05, -0.045]}'))
 assert.ok(world.includes('position={[x, 1.42, -0.045]}'), '標識の支柱が表示面に重なります')
 console.log('警戒標識板の表裏・厚み・配置を検証成功')
