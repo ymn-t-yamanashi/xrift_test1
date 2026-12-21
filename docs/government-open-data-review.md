@@ -8,6 +8,18 @@
 
 土地利用の森林区分は約100m単位の判読結果。樹木の位置、樹種、本数は推定として扱う。個別許諾が必要な資料は使用しない。
 
+## 道路照明の追加調査
+
+静岡県の[道路照明灯オープンデータ](https://opendata.pref.shizuoka.jp/dataset/fuji-163.html)は、県が管理する照明灯の位置をCC BYで公開している。2023年10月更新のCSV全11,087行のうち、座標が有効な10,768行を暫定ルートの隣接点間と照合した。30m以内は0件、最寄りは約11.87km離れた県道上だった。距離は局所平面近似で、ルートも暫定値。市管理の照明は収録対象外のため、静岡側に照明が存在しないことは示さない。このCSVからワールドの照明位置は追加しない。
+
+静岡市の[道路トンネル個別施設計画](https://www.city.shizuoka.lg.jp/documents/1338/dourotonnerukobetsu202603.pdf)は、日本平隧道を延長75m、1963年建設、矢板構造と記載する。照明設備設置は計画上の記載で、完成状況や灯具の位置は確認できない。既存の75mの隧道と推定照明を維持する。2025年の市の[専門委員会資料](https://www.city.shizuoka.lg.jp/documents/51642/siryou_3.pdf)では、夜間利用のための道路照明に要望がある一方、当時は設置予定がなく、隧道内は予算次第と説明している。路肩の街灯配置を確定する根拠には使わない。
+
+県CSVは必要な場合だけ公開ページから取得し、次のコマンドでローカル照合する。ワールドと通常の検証では外部取得を行わない。
+
+```sh
+python3 scripts/audit-shizuoka-road-lights.py --input /path/to/照明灯.csv
+```
+
 ## 公開資料の再調査
 
 - 静岡県の [VIRTUAL SHIZUOKA](https://virtualshizuokaproject.my.canva.site/) は、航空レーザと移動車両計測による点群、地表、オルソ画像などを CC BY 4.0 で公開している。静岡市周辺の点群公開例は [産総研の公開ページ](https://tiles.gsj.jp/tiles/pcpng/shizuokaCity/index.html) で確認できる。現行の標高・道路照合には県の公開データを使用済み。出典、加工方法、推定範囲は [標高照合](shizuoka-open-elevation.md) と [道路照合](government-road-data.md) を参照する。
