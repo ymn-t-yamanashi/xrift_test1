@@ -32,7 +32,8 @@ export const WHITE_CENTERLINE_SECTIONS: readonly WhiteCenterLineSection[] = [
 export const ROAD_MESH_MAX_SPAN_METERS = 1
 export const ROAD_MESH_MAX_ERROR_METERS = 0.0008
 const isUnmarkedCenterLineAt = (distance: number) =>
-  OBSERVED_FAINT_CENTERLINE_SECTIONS.some(s => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
+  (distance >= 6627 && distance < 6658)
+  || OBSERVED_FAINT_CENTERLINE_SECTIONS.some(s => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
 
 export const getWhiteCenterLineOffset = (distance: number, section: WhiteCenterLineSection) => {
   const start = section.lateralOffsetMeters ?? 0

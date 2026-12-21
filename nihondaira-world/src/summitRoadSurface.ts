@@ -8,6 +8,7 @@ import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { SUMMIT_SURFACE_BOUNDARY, SUMMIT_SURFACE_FACES, SUMMIT_SURFACE_VERTICES } from './summitRoadSurfaceData'
 
 const smooth = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t) }
+const PLANE_FROM = 6630, PLANE_TO = 6660
 const contexts = new WeakMap<readonly RoadPoint[], { points: readonly RoadPoint[]; index: RouteSegmentIndexNode }>()
 const getContext = (points: readonly RoadPoint[]) => {
   const cached = contexts.get(points)
@@ -32,9 +33,9 @@ export const getSummitRoadSurfaceSample = (
     s = Math.max(points[0].distanceMeters, Math.min(points[points.length - 1].distanceMeters, s + along))
   }
   const center = getRoadRenderPointAtDistance(s, points), normal = getRoadCorridorNormalAtDistance(points, s)
-  const a = getRoadRenderPointAtDistance(SUMMIT_ROAD_FROM, points)
+  const a = getRoadRenderPointAtDistance(PLANE_FROM, points)
   const b = getRoadRenderPointAtDistance(6641.735, points)
-  const c = getRoadRenderPointAtDistance(SUMMIT_ROAD_TO, points)
+  const c = getRoadRenderPointAtDistance(PLANE_TO, points)
   const bx = b.x - a.x, bz = b.z - a.z, cx = c.x - a.x, cz = c.z - a.z
   const determinant = bx * cz - bz * cx
   const dx = ((b.y - a.y) * cz - (c.y - a.y) * bz) / determinant
@@ -43,7 +44,7 @@ export const getSummitRoadSurfaceSample = (
   const half = getRoadSurfaceWidthAtDistance(s) / 2
   const lateral = Math.max(-half, Math.min(half, (x - center.x) * normal.x + (z - center.z) * normal.z))
   const original = center.y + getRoadCrossfallHeight(lateral, s) + surfaceOffset
-  const blend = smooth((s - SUMMIT_ROAD_FROM) / 5) * smooth((SUMMIT_ROAD_TO - s) / 5)
+  const blend = smooth((s - PLANE_FROM) / 5) * smooth((PLANE_TO - s) / 5)
   return { height: original + (plane - original) * blend, station: s, lateral, half }
 }
 

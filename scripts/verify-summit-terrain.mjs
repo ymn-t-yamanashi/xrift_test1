@@ -12,6 +12,7 @@ const entry = `
   export { getRoadSurfaceWidthAtDistance } from './constants'
   export { getShizuokaCrossSectionWeight } from './shizuokaCrossSectionTerrain'
   export { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
+  export { SUMMIT_SURFACE_BOUNDARY } from './summitRoadSurfaceData'
 `
 const load = async (original) => {
   const bundle = await build({
@@ -39,6 +40,10 @@ const points = current.ROAD_RENDER_POINTS
 const index = current.createRouteSegmentIndex(points)
 const originalIndex = original.createRouteSegmentIndex(original.ROAD_RENDER_POINTS)
 const datum = current.SHIZUOKA_ROAD_ELEVATION_DATUM
+const boundary = current.SUMMIT_SURFACE_BOUNDARY.flat()
+const bounds = [Math.min(...boundary.map(p => p[0])) - 4, Math.max(...boundary.map(p => p[0])) + 4,
+  Math.min(...boundary.map(p => p[1])) - 4, Math.max(...boundary.map(p => p[1])) + 4]
+let cutSamples = 0
 const at = (station, offset) => {
   const p = current.getRoadRenderPointAtDistance(station)
   const n = current.getRoadCorridorNormalAtDistance(points, station)
@@ -53,7 +58,11 @@ for (let station = 6040; station <= 6980; station += 5) {
     const old = original.getBaseTerrainHeight(x, z, original.ROAD_RENDER_POINTS, originalIndex)
     const half = current.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
     if (current.getShizuokaCrossSectionWeight(ground.distanceMeters, ground.distanceToRoad, half) === 0) {
-      assert.equal(ground.height, base.height)
+      assert.ok(ground.height <= base.height + 1e-9, '舗装下の切土で地表が上昇しています')
+      if (ground.height < base.height - 1e-9) {
+        assert.ok(x >= bounds[0] && x <= bounds[1] && z >= bounds[2] && z <= bounds[3], '山頂舗装から離れた地形が変化しています')
+        cutSamples++
+      }
     }
     const weight = current.getSummitTerrainWeight(x, z, points, ground.distanceToRoad, half)
     assert.ok(weight >= 0 && weight <= 1)
@@ -79,5 +88,6 @@ for (let station = 6040; station <= 6980; station += 5) {
   }
 }
 assert.ok(protectedCount > 1000 && samples > 300)
+assert.ok(cutSamples > 0, '山頂舗装下の切土がありません')
 assert.ok(after < before && afterMesh < beforeMesh, '公開標高との差が減っていません')
 console.log(`山頂地形 ${samples}点、連続地表の平均絶対差 ${(before / samples).toFixed(3)}→${(after / samples).toFixed(3)}m、配置面 ${(beforeMesh / samples).toFixed(3)}→${(afterMesh / samples).toFixed(3)}m、保護 ${protectedCount}点、接続誤差 ${maxBlendError.toExponential(1)}m`)

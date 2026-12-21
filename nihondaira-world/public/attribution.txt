@@ -24,3 +24,10 @@
   https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-2021.html
   https://creativecommons.org/licenses/by/4.0/deed.ja
   日本平周辺の土地利用区分を抽出・補間し、地表色に反映しています。個々の植生や標高を示すものではありません。
+
+山頂交差部
+- 静岡県 VIRTUAL SHIZUOKA 2021年オルソ画像を加工して舗装と横断歩道を推定しました。
+  https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw
+- 日本道路交通情報センター「交通規制情報」静岡県2026年10月分を横断歩道と速度規制の照合に使用しました。
+  https://www.jartic.or.jp/service/opendata/
+  CC BY 4.0 https://creativecommons.org/licenses/by/4.0/deed.ja

@@ -1,5 +1,22 @@
 # 道路の公的データ調査
 
+## 山頂進入交差部の舗装と横断歩道
+
+[静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年オルソ画像を加工し、山頂交差部の舗装外周と横断歩道2箇所をモデルに反映した。県の[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)を選択。画像から白線31本を読み取り、既存の縦断標高に接続した。舗装の高さは既存標高に基づく推定で、外周・白線の位置も画像からの概算。画像範囲の外側や2021年以降の変更は未確認。
+
+[日本道路交通情報センターの交通規制オープンデータ](https://www.jartic.or.jp/service/opendata/)の静岡県2026年10月分で照合した。[利用規約](https://www.jartic.or.jp/d/opendata/riyou_kiyaku.pdf)のCC BY 4.0を選択。路線中心から30m以内に横断歩道の点データが2件あり、モデル駅程は約6,621mと6,665m。点は白線の輪郭を示さないため、配置形状には県画像を使用した。付近の最高速度40km/hの線データも確認したが、線の重なりだけでは個々の路面数字や標識の位置を確定できないため、既存表示は変更していない。
+
+両側の仮想柵を統合舗装の外端から約2m離し、地形が舗装上に出ないよう局所的に調整した。柵の経路は歩行範囲を保つための推定で、現地設備の位置を示さない。
+
+```sh
+python3 scripts/audit-jartic-shizuoka.py --zip /path/to/typeD_shizuoka.zip
+python3 scripts/derive-summit-road-surface.py --check
+python3 scripts/derive-summit-crosswalks.py --check
+node scripts/verify-summit-crosswalks.mjs
+```
+
+生成・照合には Shapely 2.1以上を使用する。取得済みZIPを指定し、実行時の外部通信は行わない。
+
 ## 山頂手前の中央線
 
 静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像で、モデル駅程6,359〜6,560mの中央付近を照合した。6,359〜6,398mと6,463〜6,530mは白い連続線状の表示が見える。間の区間と6,530〜6,560mでは白い明部が断続的に見えるため、判読できた断片を配置し、従来の橙色線を省いた。

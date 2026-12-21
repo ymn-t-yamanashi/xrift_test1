@@ -5,7 +5,7 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const sourceDirectory = new URL('../nihondaira-world/src/', import.meta.url).pathname
 const bundle = await build({
   stdin: {
-    contents: "export { getGuardrailTerminalPostDistances, hasGuardrailAt } from './roadFixtures.ts'; export { ROUTE_LENGTH_METERS, TUNNEL } from './route.ts'",
+    contents: "export { getGuardrailTerminalPostDistances, hasGuardrailAt } from './roadFixtures.ts'; export { ROUTE_LENGTH_METERS, TUNNEL } from './route.ts'; export * from './summitRoadRange'",
     resolveDir: sourceDirectory,
     sourcefile: 'guardrail-join-verification.mjs',
   },
@@ -15,14 +15,14 @@ const bundle = await build({
   write: false,
 })
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`
-const { getGuardrailTerminalPostDistances, hasGuardrailAt, ROUTE_LENGTH_METERS, TUNNEL } = await import(moduleUrl)
+const { getGuardrailTerminalPostDistances, hasGuardrailAt, ROUTE_LENGTH_METERS, TUNNEL, SUMMIT_VIRTUAL_FENCE_FROM, SUMMIT_VIRTUAL_FENCE_TO } = await import(moduleUrl)
 const leftTerminals = getGuardrailTerminalPostDistances(ROUTE_LENGTH_METERS, -1)
 const rightTerminals = getGuardrailTerminalPostDistances(ROUTE_LENGTH_METERS, 1)
 
-for (const distanceMeters of [0, 2940, 3060, 3160, 3250, 4180, 4240, 5250, TUNNEL.toMeters, ROUTE_LENGTH_METERS]) {
+for (const distanceMeters of [0, 2940, 3060, 3160, 3250, 4180, 4240, 5250, TUNNEL.toMeters, SUMMIT_VIRTUAL_FENCE_FROM, SUMMIT_VIRTUAL_FENCE_TO, ROUTE_LENGTH_METERS]) {
   assert.ok(leftTerminals.includes(distanceMeters), `左側のガードレール終端に支柱がありません: ${distanceMeters}m`)
 }
-for (const distanceMeters of [0, 4180, 4990, 5050, 5320, TUNNEL.fromMeters, TUNNEL.toMeters, 6634, 6662, ROUTE_LENGTH_METERS]) {
+for (const distanceMeters of [0, 4180, 4990, 5050, 5320, TUNNEL.fromMeters, TUNNEL.toMeters, SUMMIT_VIRTUAL_FENCE_FROM, SUMMIT_VIRTUAL_FENCE_TO, ROUTE_LENGTH_METERS]) {
   assert.ok(rightTerminals.includes(distanceMeters), `右側のガードレール終端に支柱がありません: ${distanceMeters}m`)
 }
 assert.ok(!leftTerminals.includes(TUNNEL.fromMeters), '連続した柵欠落区間の継ぎ目に不要な終端支柱があります')

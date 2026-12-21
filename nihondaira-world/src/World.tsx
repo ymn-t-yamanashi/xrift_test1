@@ -73,7 +73,7 @@ import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPa
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
@@ -81,6 +81,7 @@ import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, 
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
+import { createSummitCrosswalkGeometry } from './summitCrosswalk'
 import { drawPavementNumber, drawSpeedLimitSign, getPavementNumberUvs, SPEED_SIGN_COLORS } from './roadSignAppearance'
 import { createRoadRepairGeometry } from './roadRepairs'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
@@ -456,8 +457,8 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         }))
       return [...barrierSegments, ...transitionSegments]
     })
-    const summit = getSummitVirtualFencePath(points)
-    return [...standard, ...getSegments(summit).map(segment => ({ segment }))]
+    const summit = [-1, 1].flatMap(side => getSegments(getSummitVirtualFencePath(points, side)))
+    return [...standard, ...summit.map(segment => ({ segment }))]
   }, [points, pointIndexByDistance])
 
   return (
@@ -1355,41 +1356,8 @@ const AerialRoadMedian = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const createObservedCrosswalkGeometry = (points: readonly RoadPoint[]) => {
-  const vertices: number[] = []
-  const indices: number[] = []
-  const crosswalk = OBSERVED_PARKWAY_CROSSWALK
-  const firstStripeDistance = crosswalk.distanceMeters - ((crosswalk.stripeCount - 1) * crosswalk.stripeCenterSpacingMeters) / 2
-  const halfRoadWidth = getRoadWidthAtDistance(crosswalk.distanceMeters) / 2
-  const heightOffset = 0.05
-
-  for (let stripeIndex = 0; stripeIndex < crosswalk.stripeCount; stripeIndex += 1) {
-    const centerDistance = firstStripeDistance + stripeIndex * crosswalk.stripeCenterSpacingMeters
-    const startFrame = getRouteFrame(points, centerDistance - crosswalk.stripeWidthMeters / 2)
-    const endFrame = getRouteFrame(points, centerDistance + crosswalk.stripeWidthMeters / 2)
-    const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
-      frame.point.x + frame.normal.x * lateralOffset,
-      getPaintSurfaceHeight(points, frame, lateralOffset, heightOffset),
-      frame.point.z + frame.normal.z * lateralOffset,
-    ]
-    const baseVertex = vertices.length / 3
-    vertices.push(
-      ...positionAt(startFrame, -halfRoadWidth), ...positionAt(startFrame, 0), ...positionAt(startFrame, halfRoadWidth),
-      ...positionAt(endFrame, -halfRoadWidth), ...positionAt(endFrame, 0), ...positionAt(endFrame, halfRoadWidth),
-    )
-    indices.push(baseVertex, baseVertex + 1, baseVertex + 3, baseVertex + 3, baseVertex + 1, baseVertex + 4,
-      baseVertex + 1, baseVertex + 2, baseVertex + 4, baseVertex + 4, baseVertex + 2, baseVertex + 5)
-  }
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
 const ObservedParkwayCrosswalk = ({ points }: { points: readonly RoadPoint[] }) => {
-  const geometry = useMemo(() => createObservedCrosswalkGeometry(points), [points])
+  const geometry = useMemo(() => createSummitCrosswalkGeometry(points), [points])
   useEffect(() => () => geometry.dispose(), [geometry])
 
   return (
@@ -1652,7 +1620,7 @@ const ObservedJunctionPedestrianDetails = ({ points }: { points: readonly RoadPo
       length,
       heading: Math.atan2(dx, dz),
     }))
-  })), [fence.lateralOffsetMeters, fence.railHeightsMeters, fence.side, points, runs])
+  })), [fence.railHeightsMeters, points, runs])
   const signFrame = useMemo(() => getRouteFrame(points, sign.distanceMeters), [points, sign.distanceMeters])
   const signPosition: [number, number, number] = [
     signFrame.point.x + signFrame.normal.x * sign.lateralOffsetMeters * sign.side,

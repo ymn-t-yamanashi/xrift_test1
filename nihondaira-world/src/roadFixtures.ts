@@ -3,6 +3,7 @@ import { JUNCTION_GAP } from './plateauJunctionData'
 import { PLATEAU_INTERSECTION_GAP } from './plateauIntersectionData'
 import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
 import { ROADSIDE_PULLOUT } from './roadsidePulloutData'
+import { SUMMIT_VIRTUAL_FENCE_FROM, SUMMIT_VIRTUAL_FENCE_TO } from './summitRoadRange'
 
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
@@ -219,10 +220,10 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     sides: [1],
   },
   {
-    // 山頂交差部の歩行者柵・植栽島側は実物の防護柵が見えないため、景観だけ開けて仮想柵を残す。
-    fromDistanceMeters: 6634,
-    toDistanceMeters: 6662,
-    sides: [1],
+    // 交差部の舗装を横切らないよう、両側の仮想柵を舗装外周へ移す。
+    fromDistanceMeters: SUMMIT_VIRTUAL_FENCE_FROM,
+    toDistanceMeters: SUMMIT_VIRTUAL_FENCE_TO,
+    sides: [-1, 1],
   },
   // PLATEAUの進入部。仮想柵は本線を横切らず進入部外周へ移す。
   {
@@ -290,6 +291,9 @@ export const OBSERVED_UNMARKED_CENTERLINE = {
 
 // 2021年県オルソで白い連続線が見える範囲。樹冠下の接続と横位置は概算。
 export const OBSERVED_WHITE_SOLID_CENTERLINES = [
+  // 山頂交差部の両側。県オルソから読んだ白線の位置は概算。
+  { fromDistanceMeters: 6600, toDistanceMeters: 6627, widthMeters: 0.14, lateralOffsetMeters: 1.8 },
+  { fromDistanceMeters: 6658, toDistanceMeters: 6690, widthMeters: 0.14, lateralOffsetMeters: -0.7 },
   { fromDistanceMeters: 5112, toDistanceMeters: 5195, widthMeters: 0.14, lateralOffsetMeters: 0.5 },
   // 県オルソ画像で判読した山頂手前の白線。横位置と区間端は画像からの概算。
   { fromDistanceMeters: 6359, toDistanceMeters: 6370, widthMeters: 0.14, lateralOffsetMeters: -1.0, endLateralOffsetMeters: -1.0 },
@@ -477,15 +481,6 @@ export const OBSERVED_PAVEMENT_CHEVRONS = [
   })),
 ] as const
 
-// 山頂駐車場進入部の横断歩道と進行方向矢印。位置・左右はStreet Viewからの近似。
-// 横断歩道は白線幅0.45m、白線間隔0.45mとなる中心間隔0.9mを採用。現地の実測値ではない。
-export const OBSERVED_PARKWAY_CROSSWALK = {
-  distanceMeters: 6637,
-  stripeCount: 5,
-  stripeCenterSpacingMeters: 0.9,
-  stripeWidthMeters: 0.45,
-} as const
-
 export const OBSERVED_PAVEMENT_DIRECTION_ARROWS = [
   { distanceMeters: 6656, side: -1, direction: 1 },
   { distanceMeters: 6663, side: 1, direction: -1 },
@@ -521,10 +516,9 @@ export const OBSERVED_JUNCTION_LANDSCAPED_ISLAND = {
 
 // 白い歩行者用柵の配置・寸法はパノラマからの目視近似。
 export const OBSERVED_JUNCTION_PEDESTRIAN_FENCE = {
-  fromDistanceMeters: 6634,
-  toDistanceMeters: 6642,
-  side: 1,
-  lateralOffsetMeters: 4.35,
+  // 県オルソの交差部東側の縁へ合わせた概算端点。
+  boundaryStart: [2509.18109, 547.28104],
+  boundaryEnd: [2505.84775, 550.28104],
   postSpacingMeters: 1.25,
   postWidthMeters: 0.09,
   heightMeters: 1.05,
@@ -631,6 +625,8 @@ export const getGuardrailTerminalPostDistances = (routeLengthMeters: number, sid
 // 実物の柵がない区間は見た目だけ開け、コース逸脱防止の見えない衝突柵を残す。
 export const hasVirtualGuardrailAt = (distanceMeters: number, side: number) =>
   !(distanceMeters >= PLATEAU_INTERSECTION_GAP.from && distanceMeters <= PLATEAU_INTERSECTION_GAP.to)
+  && !(side === ROADSIDE_PARKING_ENTRANCE.side && distanceMeters >= ROADSIDE_PARKING_ENTRANCE.from
+    && distanceMeters <= ROADSIDE_PARKING_ENTRANCE.to)
   && OBSERVED_GUARDRAIL_GAPS.some((gap) => !('virtualCollider' in gap && gap.virtualCollider === false)
     && gap.sides.some((gapSide) => gapSide === side)
     && distanceMeters >= gap.fromDistanceMeters

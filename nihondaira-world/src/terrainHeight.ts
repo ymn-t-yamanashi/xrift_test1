@@ -10,6 +10,8 @@ import { getFoldedTerrainHeight, getNonlocalRoadClearanceWeight } from './folded
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
 import { getShizuokaCrossSectionDelta, getShizuokaCrossSectionWeight } from './shizuokaCrossSectionTerrain'
 import { getDistantTerrainHeight } from './distantTerrain'
+import { getSummitRoadGroundHeight } from './summitRoadSurface'
+import { SUMMIT_SURFACE_BOUNDARY } from './summitRoadSurfaceData'
 
 export const getBaseTerrainHeight = (
   x: number,
@@ -66,7 +68,7 @@ const getCrossSectionAnchor = (
   return anchor
 }
 
-export const getTerrainHeight = (
+const getTerrainHeightWithCrossSection = (
   x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
 ) => {
   const base = getBaseTerrainHeight(x, z, points, index)
@@ -93,5 +95,32 @@ export const getTerrainHeight = (
   // 切土や近接道路の誤差を急な崖にしないよう、補正量を距離に応じて制限する。
   const limit = 1.2 * Math.abs(distance - 8) + 0.3
   return { ...base, height: base.height + weight * limit * Math.tanh(difference / limit) }
+}
+
+const summitBounds = SUMMIT_SURFACE_BOUNDARY.flat().reduce((b, [x, z]) => ({
+  minX: Math.min(b.minX, x), maxX: Math.max(b.maxX, x),
+  minZ: Math.min(b.minZ, z), maxZ: Math.max(b.maxZ, z),
+}), { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity })
+
+// 航空画像で追加した舗装も地形の下に埋まらないよう、外周の近くで滑らかに切土する。
+export const getTerrainHeight = (
+  x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
+) => {
+  const ground = getTerrainHeightWithCrossSection(x, z, points, index)
+  const margin = 4, b = summitBounds
+  if (x < b.minX - margin || x > b.maxX + margin || z < b.minZ - margin || z > b.maxZ + margin
+    || points.length < 2 || points[0].distanceMeters > 6590 || points[points.length - 1].distanceMeters < 6710) return ground
+  let inside = false, distanceSquared = Infinity
+  for (const line of SUMMIT_SURFACE_BOUNDARY) for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1], [bx, bz] = line[i], dx = bx - ax, dz = bz - az
+    if ((az > z) !== (bz > z) && x < ax + (z - az) * dx / dz) inside = !inside
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
+    distanceSquared = Math.min(distanceSquared, (x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2)
+  }
+  if (!inside && distanceSquared >= margin * margin) return ground
+  const t = inside ? 0 : Math.sqrt(distanceSquared) / margin
+  const weight = 1 - t * t * (3 - 2 * t)
+  const target = getSummitRoadGroundHeight(points, x, z) - 0.25
+  return { ...ground, height: ground.height + Math.min(0, target - ground.height) * weight }
 }
 

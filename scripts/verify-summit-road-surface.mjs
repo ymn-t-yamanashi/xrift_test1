@@ -5,26 +5,28 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({ stdin: {
   contents: `export * from './roadMesh'; export * from './roadMeshSampling'; export * from './roadGeometry';
     export * from './summitRoadSurface'; export * from './summitRoadRange'; export * from './routeSpatialIndex';
-    export * from './junctionPedestrianFence'; export { OBSERVED_PARKWAY_CROSSWALK, OBSERVED_JUNCTION_PEDESTRIAN_FENCE } from './roadFixtures';
+    export * from './junctionPedestrianFence'; export * from './summitCrosswalkData'; export { OBSERVED_JUNCTION_PEDESTRIAN_FENCE } from './roadFixtures';
     export { getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance } from './constants'`,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
-const points = d.ROAD_RENDER_POINTS.filter(p => p.distanceMeters >= 6625 && p.distanceMeters <= 6665)
+const points = d.ROAD_RENDER_POINTS.filter(p => p.distanceMeters >= d.SUMMIT_ROAD_FROM - 5
+  && p.distanceMeters <= d.SUMMIT_ROAD_TO + 5)
 const samples = d.getRoadMeshSampleIndices(points)
 for (const s of [d.SUMMIT_ROAD_FROM, d.SUMMIT_ROAD_TO]) assert.ok(samples.some(i => Math.abs(points[i].distanceMeters - s) < 1e-7))
 const geometry = d.createRoadGeometry(points, samples)
 const pos = geometry.getAttribute('position'), idx = geometry.getIndex().array
 const local = points, index = d.createRouteSegmentIndex(local)
-const crossing = d.OBSERVED_PARKWAY_CROSSWALK, fence = d.OBSERVED_JUNCTION_PEDESTRIAN_FENCE
+const fence = d.OBSERVED_JUNCTION_PEDESTRIAN_FENCE
 const runs = d.getJunctionPedestrianFenceRuns(points)
 assert.ok(runs.length > 0)
 const crosswalkSamples = []
-for (let i = 0; i < crossing.stripeCount; i++) for (let j = 0; j <= 5; j++) for (let k = 0; k <= 70; k++) {
-  const s = crossing.distanceMeters + (i - (crossing.stripeCount - 1) / 2) * crossing.stripeCenterSpacingMeters
-    + (j / 5 - 0.5) * crossing.stripeWidthMeters
-  const p = d.getRoadRenderPointAtDistance(s, points), offset = (k / 70 - 0.5) * d.getRoadWidthAtDistance(crossing.distanceMeters)
-  crosswalkSamples.push([p.x - Math.cos(p.heading) * offset, p.z + Math.sin(p.heading) * offset])
+for (const stripe of d.SUMMIT_CROSSWALK_TRIANGLES) for (const [a, b, c] of stripe) {
+  for (let i = 0; i <= 5; i++) for (let j = 0; j <= 5 - i; j++) {
+    const u = i / 5, v = j / 5
+    crosswalkSamples.push([a[0] * (1 - u - v) + b[0] * u + c[0] * v,
+      a[1] * (1 - u - v) + b[1] * u + c[1] * v])
+  }
 }
 for (const run of runs) {
   for (let i = 1; i < run.length; i++) {

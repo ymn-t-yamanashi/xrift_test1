@@ -14,7 +14,7 @@ const bundle = await build({
       export { createSummitParkingSurface } from './summitParkingSurface'
       export { createRoadParkingCollision } from './roadParkingCollision'
       export { getSummitRoadGroundHeight } from './summitRoadSurface'
-      export { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
+      export { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO, SUMMIT_VIRTUAL_FENCE_FROM, SUMMIT_VIRTUAL_FENCE_TO } from './summitRoadRange'
       export { getSummitVirtualFencePath } from './summitVirtualFence'
       export { getGuardrailCenter } from './guardrailGeometry'
       export { getGuardrailSampleIndices } from './guardrailGeometry'
@@ -44,10 +44,11 @@ try {
   const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
   world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices), fixed)
   world.step()
-  const fence = d.getSummitVirtualFencePath(points)
-  for (const [p, station] of [[fence[0], 6634], [fence.at(-1), 6662]]) {
+  for (const side of [-1, 1]) {
+  const fence = d.getSummitVirtualFencePath(points, side)
+  for (const [p, station] of [[fence[0], d.SUMMIT_VIRTUAL_FENCE_FROM], [fence.at(-1), d.SUMMIT_VIRTUAL_FENCE_TO]]) {
     const i = points.findIndex(point => Math.abs(point.distanceMeters - station) < 1e-7)
-    const expected = d.getGuardrailCenter(points, i, 1, 2)
+    const expected = d.getGuardrailCenter(points, i, side, 2)
     assert.ok(Math.hypot(p.x - expected.x, p.y - expected.y, p.z - expected.z) < 0.002, '山頂仮想柵の接続がずれています')
   }
   for (let i = 1; i < fence.length; i++) {
@@ -60,6 +61,7 @@ try {
       const hit = world.castRay(new RAPIER.Ray({ x, y: Math.max(a.y, b.y) + 10, z }, { x: 0, y: -1, z: 0 }), 25, true)
       assert.ok(!hit, `山頂仮想柵が舗装に近すぎます ${i} / ${j}`)
     }
+  }
   }
   for (const side of [-1, 1]) {
     const samples = d.getGuardrailSampleIndices(points, side, d.GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, d.hasGuardrailCollisionAt)
