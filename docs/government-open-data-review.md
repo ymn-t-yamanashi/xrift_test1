@@ -1,5 +1,21 @@
 # 日本平の再現に使う官公庁データ
 
+## 静岡県の森林計画図と森林簿
+
+[令和8年度静岡森林計画図](https://opendata.pref.shizuoka.jp/dataset/12826.html)と[令和8年度森林簿](https://opendata.pref.shizuoka.jp/dataset/12830.html)は、静岡県の公開カタログでCC BYと表示されている。2026年3月末時点の民有林情報で、計画図のKEY1を森林簿のKEY1に対応させる。出典と加工の表示が必要。
+
+暫定ルートから320m以内に図形1,604件、異なるKEY1が1,445件あり、森林簿の1,604行と対応した。155個のKEY1には複数の樹種コードがある。単一コードのKEY1は「その他広」557件、ヒノキ356件、アカマツ243件など。件数は区画コードの数で、樹木の本数ではない。県の[利用案内](https://www.pref.shizuoka.jp/sangyoshigoto/ringyo/shinrinkeikaku/1026825.html)によると森林計画情報は間接調査に基づき、現況と異なる場合がある。
+
+既存の環境省植生図と重ねると、ヒノキ区画にも広葉樹分類と重なる部分があった。両資料の年代、区画境界、分類が異なるため、樹種の現地確定には使わない。今回の照合ではワールドの樹木配置・地形・高低差は変更していない。原本は同梱しない。
+
+計画図ZIPを展開してSHP一式を同じ場所に置き、森林簿XLSXを取得した後、次で集計を再現できる。
+
+```sh
+uv run --no-project --with pyogrio --with shapely --with pyproj --with openpyxl python scripts/audit-shizuoka-forest-plan.py --plan /path/to/plan.shp --ledger /path/to/ledger.xlsx
+```
+
+[静岡県森林資源解析データ](https://www.geospatial.jp/ckan/dataset/shizuoka-keikaku)には航空レーザ由来の単木ポイントもある。[利用者案内](https://www.pref.shizuoka.jp/sangyoshigoto/ringyo/shinrinkeikaku/1026825.html)と公開目録の解析範囲ポリゴンを確認した。今回の暫定ルート中心線との交差は0件で、最短距離は約15.2kmだった。この解析の単木情報は日本平の樹木位置として採用していない。
+
 南側の海岸は国土交通省の[行政区域データ2025年版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html)（CC BY 4.0）の陸側境界を利用した。既存の標高格子を切り抜き、境界を推定海面高へ接続した。加工と検証方法は[標高照合](shizuoka-open-elevation.md)に記載する。海岸線専用のC23は公式ページで非商用とされているため採用していない。
 
 | 公開元 | 用途と確認結果 |
