@@ -69,6 +69,10 @@ class OrthoSampler:
         length = math.hypot(bx - ax, bz - az)
         x -= offset * (bz - az) / length
         z += offset * (bx - ax) / length
+        return self.sample_xy(x, z)
+
+    def sample_xy(self, x, z):
+        """モデル座標の地点でオルソ画像の画素を読む。"""
         lon, lat = 138.4385976 + x / self.scale, 34.9812895 - z / 111320
         wx = (lon + 180) / 360 * 2**15
         wy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2**15

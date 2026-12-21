@@ -15,8 +15,19 @@ for (const s of [5112, 5120, 5150, 5194.9]) {
   assert.ok(section && section.lateralOffsetMeters === 0.5)
   assert.ok(d.getWhiteCenterLineProgress(s, section) < section.dashLengthMeters)
 }
+for (const s of [6359, 6375, 6388, 6397.9, 6398.5, 6411, 6462, 6463, 6499, 6529.9, 6531, 6559]) {
+  assert.equal(d.hasOrangeCenterLineAt(s), false, '県オルソの白線区間に橙色線があります')
+  const section = d.WHITE_CENTERLINE_SECTIONS.find(v => s >= v.fromDistanceMeters && s < v.toDistanceMeters)
+  assert.ok(section, '県オルソで判読した白線がありません')
+}
+for (const s of [6402, 6430, 6458, 6532.4, 6542.4, 6557.9]) {
+  assert.equal(d.getRoadSegmentStyle(s), 'unmarked', '白線断片の間に線があります')
+  assert.equal(d.hasOrangeCenterLineAt(s), false)
+}
+const summitSection = d.WHITE_CENTERLINE_SECTIONS.find(v => v.fromDistanceMeters === 6370)
+assert.ok(Math.abs(d.getWhiteCenterLineOffset(6375, summitSection) + 1.2) < 1e-9)
 let checked = 0, maxError = 0
-for (const [from, to] of [[2299, 2351], [5110, 5197], [5798, 5812]]) {
+for (const [from, to] of [[2299, 2351], [5110, 5197], [5798, 5812], [6358, 6402], [6461, 6532], [6530, 6561]]) {
   const points = d.ROAD_RENDER_POINTS.filter(p => p.distanceMeters >= from && p.distanceMeters <= to)
   const samples = d.getRoadMeshSampleIndices(points)
   const road = d.createRoadGeometry(points, samples), paint = d.createWhiteCenterLineGeometry(points, samples)

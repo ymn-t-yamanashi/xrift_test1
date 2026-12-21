@@ -291,6 +291,41 @@ export const OBSERVED_UNMARKED_CENTERLINE = {
 // 2021年県オルソで白い連続線が見える範囲。樹冠下の接続と横位置は概算。
 export const OBSERVED_WHITE_SOLID_CENTERLINES = [
   { fromDistanceMeters: 5112, toDistanceMeters: 5195, widthMeters: 0.14, lateralOffsetMeters: 0.5 },
+  // 県オルソ画像で判読した山頂手前の白線。横位置と区間端は画像からの概算。
+  { fromDistanceMeters: 6359, toDistanceMeters: 6370, widthMeters: 0.14, lateralOffsetMeters: -1.0, endLateralOffsetMeters: -1.0 },
+  { fromDistanceMeters: 6370, toDistanceMeters: 6380, widthMeters: 0.14, lateralOffsetMeters: -1.0, endLateralOffsetMeters: -1.4 },
+  { fromDistanceMeters: 6380, toDistanceMeters: 6385, widthMeters: 0.14, lateralOffsetMeters: -1.4, endLateralOffsetMeters: -1.4 },
+  { fromDistanceMeters: 6385, toDistanceMeters: 6390, widthMeters: 0.14, lateralOffsetMeters: -1.4, endLateralOffsetMeters: -0.8 },
+  { fromDistanceMeters: 6390, toDistanceMeters: 6398, widthMeters: 0.14, lateralOffsetMeters: -0.8, endLateralOffsetMeters: -0.2 },
+  { fromDistanceMeters: 6463, toDistanceMeters: 6465, widthMeters: 0.14, lateralOffsetMeters: 0.8, endLateralOffsetMeters: 1.0 },
+  { fromDistanceMeters: 6465, toDistanceMeters: 6470, widthMeters: 0.14, lateralOffsetMeters: 1.0, endLateralOffsetMeters: 0.8 },
+  { fromDistanceMeters: 6470, toDistanceMeters: 6480, widthMeters: 0.14, lateralOffsetMeters: 0.8, endLateralOffsetMeters: 0.4 },
+  { fromDistanceMeters: 6480, toDistanceMeters: 6490, widthMeters: 0.14, lateralOffsetMeters: 0.4, endLateralOffsetMeters: 0.6 },
+  { fromDistanceMeters: 6490, toDistanceMeters: 6505, widthMeters: 0.14, lateralOffsetMeters: 0.6, endLateralOffsetMeters: 0.6 },
+  { fromDistanceMeters: 6505, toDistanceMeters: 6515, widthMeters: 0.14, lateralOffsetMeters: 0.6, endLateralOffsetMeters: 0.4 },
+  { fromDistanceMeters: 6515, toDistanceMeters: 6530, widthMeters: 0.14, lateralOffsetMeters: 0.4, endLateralOffsetMeters: 0.6 },
+] as const
+
+// 画像で白い塗装らしい明部を判読できる範囲。摩耗や反射材の可能性があり、位置と幅は推定。
+export const OBSERVED_SUMMIT_WHITE_FRAGMENTS = [
+  [6398.2, 6401.2, -0.2], [6404.6, 6405, 0], [6408.6, 6409, 0.1],
+  [6410.8, 6411.6, 0.2], [6412.8, 6413.4, 0.2], [6413.8, 6415, 0.2],
+  [6416, 6417.2, 0.2], [6418.8, 6419.4, 0.2], [6420.6, 6421.2, 0.2],
+  [6423, 6423.4, 0.2], [6424.8, 6425.4, 0], [6426.8, 6427.4, -0.1],
+  [6434.8, 6437.2, 0], [6441, 6441.6, 0.2], [6449, 6449.4, 0.2],
+  [6453, 6453.6, 0.4], [6461, 6462.8, 0.6],
+  [6530.2, 6532, 0.6], [6532.8, 6534, 0.6], [6534.8, 6536, 0.8],
+  [6536.8, 6540.2, 0.8], [6540.8, 6542, 0.8], [6542.8, 6544, 0.8],
+  [6544.8, 6546, 0.8], [6546.8, 6548, 1], [6548.8, 6550, 1],
+  [6550.8, 6552, 1], [6552.8, 6553.8, 0.8], [6554.8, 6556, 1],
+  [6556.6, 6557.8, 0.9], [6558.6, 6560, 0.8],
+] as const
+
+// 断片間にも橙色の中央線は描かない。
+export const OBSERVED_FAINT_CENTERLINE_SECTIONS = [
+  OBSERVED_UNMARKED_CENTERLINE,
+  { fromDistanceMeters: 6398, toDistanceMeters: 6463 },
+  { fromDistanceMeters: 6530, toDistanceMeters: 6560 },
 ] as const
 
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。

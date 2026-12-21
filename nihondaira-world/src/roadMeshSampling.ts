@@ -3,7 +3,7 @@ import { isAerialMedianAt } from './aerialRoadMedian'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
-import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_UNMARKED_CENTERLINE, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_WHITE_SOLID_CENTERLINES } from './roadFixtures'
+import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_FAINT_CENTERLINE_SECTIONS, OBSERVED_SUMMIT_WHITE_FRAGMENTS, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_WHITE_SOLID_CENTERLINES } from './roadFixtures'
 import type { RoadPoint } from './route'
 
 type WhiteCenterLineSection = {
@@ -14,6 +14,7 @@ type WhiteCenterLineSection = {
   widthMeters: number
   patternOffsetMeters?: number
   lateralOffsetMeters?: number
+  endLateralOffsetMeters?: number
 }
 export const WHITE_CENTERLINE_SECTIONS: readonly WhiteCenterLineSection[] = [
   OBSERVED_WHITE_DASHED_CENTERLINE,
@@ -23,11 +24,22 @@ export const WHITE_CENTERLINE_SECTIONS: readonly WhiteCenterLineSection[] = [
     dashLengthMeters: section.toDistanceMeters - section.fromDistanceMeters,
     gapLengthMeters: 0,
   })),
+  ...OBSERVED_SUMMIT_WHITE_FRAGMENTS.map(([from, to, offset]) => ({
+    fromDistanceMeters: from, toDistanceMeters: to, widthMeters: 0.14,
+    lateralOffsetMeters: offset, dashLengthMeters: to - from, gapLengthMeters: 0,
+  })),
 ]
 export const ROAD_MESH_MAX_SPAN_METERS = 1
 export const ROAD_MESH_MAX_ERROR_METERS = 0.0008
 const isUnmarkedCenterLineAt = (distance: number) =>
-  distance >= OBSERVED_UNMARKED_CENTERLINE.fromDistanceMeters && distance < OBSERVED_UNMARKED_CENTERLINE.toDistanceMeters
+  OBSERVED_FAINT_CENTERLINE_SECTIONS.some(s => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
+
+export const getWhiteCenterLineOffset = (distance: number, section: WhiteCenterLineSection) => {
+  const start = section.lateralOffsetMeters ?? 0
+  const end = section.endLateralOffsetMeters ?? start
+  const t = Math.max(0, Math.min(1, (distance - section.fromDistanceMeters) / (section.toDistanceMeters - section.fromDistanceMeters)))
+  return start * (1 - t) + end * t
+}
 
 export const getWhiteCenterLineProgress = (
   distance: number,
@@ -43,8 +55,8 @@ export const hasOrangeCenterLineAt = (distance: number) =>
 // 元の0.1m区間の塗装境界を保持するため、各区間の種類と破線番号を識別する。
 export const getRoadSegmentStyle = (distance: number) => {
   if (isAerialMedianAt(distance)) return 'aerial-median'
-  if (isUnmarkedCenterLineAt(distance)) return 'unmarked'
   const section = WHITE_CENTERLINE_SECTIONS.find((s) => distance >= s.fromDistanceMeters && distance < s.toDistanceMeters)
+  if (!section && isUnmarkedCenterLineAt(distance)) return 'unmarked'
   if (!section) return 'orange'
   const progress = distance - section.fromDistanceMeters + (section.patternOffsetMeters ?? 0)
   const period = section.dashLengthMeters + section.gapLengthMeters
@@ -80,8 +92,12 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
   }
   let start = 0, previousStyle = getRoadSegmentStyle((points[0].distanceMeters + points[1].distanceMeters) / 2)
   for (let i = 1; i < points.length - 1; i += 1) {
-    const style = getRoadSegmentStyle((points[i].distanceMeters + points[i + 1].distanceMeters) / 2)
-    if (style !== previousStyle || points[i + 1].distanceMeters - points[start].distanceMeters > ROAD_MESH_MAX_SPAN_METERS) {
+    const midpoint = (points[i].distanceMeters + points[i + 1].distanceMeters) / 2
+    const style = getRoadSegmentStyle(midpoint)
+    // 山頂手前の細い白線に路面の横断勾配を追従させる。
+    const summitMarkings = midpoint >= 6359 && midpoint < 6560
+    const maxSpan = summitMarkings ? 0.2 + 1e-8 : ROAD_MESH_MAX_SPAN_METERS
+    if (style !== previousStyle || points[i + 1].distanceMeters - points[start].distanceMeters > maxSpan) {
       append(start, i)
       start = i
     }
