@@ -1,7 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from './roadGeometry'
-import { getRoadsideParkingHeight } from './roadsideParking'
+import { getRoadsidePavementHeight } from './roadsidePavement'
 import { ROAD_VERGE } from './roadVergeData'
 import type { RoadPoint } from './route'
 import type { RouteSegmentIndexNode } from './routeSpatialIndex'
@@ -41,8 +41,7 @@ export const createRoadVergeGeometry = (points: readonly RoadPoint[], index: Rou
     for (let j = 0; j <= columns; j++) {
       const t = j / columns, offset = half - 0.12 + (width + 0.12) * t
       const { x, z } = getRoadVergePoint(station, offset, points)
-      const edge = Math.max(0, (t - 0.92) / 0.08), fade = edge * edge * (3 - 2 * edge)
-      positions.push(x, getRoadsideParkingHeight(x, z, points, index) + 0.04 - 0.065 * fade, z)
+      positions.push(x, getRoadsidePavementHeight(station, offset, ROAD_VERGE.side, t, x, z, points, index), z)
       uvs.push(x / 12, z / 12)
     }
   }

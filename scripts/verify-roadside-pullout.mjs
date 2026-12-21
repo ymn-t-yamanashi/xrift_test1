@@ -8,6 +8,8 @@ const bundle = await build({
     export * from './roadsidePulloutData'
     export { getRoadsideParkingHeight } from './roadsideParking'
     export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
+    export { getRoadCrossfallHeight } from './roadCrossfall'
+    export { ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
     export { createRouteSegmentIndex } from './routeSpatialIndex'
     export { getRoadSurfaceWidthAtDistance } from './constants'
     export { hasGuardrailCollisionAt, hasGuardrailAt } from './roadFixtures'
@@ -31,10 +33,15 @@ for (let i = 0; i < positions.count; i++) {
   assert.ok(d.isNearRoadsidePullout(x, z, 0.02), `植生除外範囲 ${i} / ${row} / ${column}`)
   const ground = d.getRoadsideParkingHeight(x, z, points, index)
   const error = y - ground
-  assert.ok(error >= -0.026 && error <= 0.041, '地表との段差')
+  assert.ok(error >= -0.06 && error <= 0.041, '地表との段差')
   maxGroundError = Math.max(maxGroundError, Math.abs(error))
   if (row > 0) maxStep = Math.max(maxStep, Math.abs(y - positions.getY(i - 13)))
-  if (column === 0) assert.ok(Math.abs(error - 0.04) < 0.0001)
+  if (column === 0) {
+    const station = from + row / 4, road = d.getRoadRenderPointAtDistance(station, points)
+    const offset = (d.getRoadSurfaceWidthAtDistance(station) / 2 - 0.12) * side
+    const roadHeight = road.y + d.ROAD_SURFACE_Y_OFFSET_METERS + d.getRoadCrossfallHeight(offset, station)
+    assert.ok(Math.abs(y - roadHeight - 0.002) < 0.0001, '本線との接合高')
+  }
 }
 assert.ok(maxStep < 0.12, '長手方向の段差')
 assert.equal(d.getRoadsidePulloutWidth(from), 0)

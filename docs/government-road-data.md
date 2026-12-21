@@ -168,6 +168,12 @@ node scripts/verify-roadside-parking.mjs
 
 ローカルでは `/bench/?preview-pullout=top` と `/bench/?preview-pullout=road` で確認できる。`node scripts/verify-roadside-pullout.mjs` で接合、高さ、柵の連続性と植生除外を検証する。
 
+### 路端舗装と本線の接合
+
+2,269〜2,292mの張り出しと6,405〜6,463mの舗装帯は、本線の横断勾配と縦断高から接合部の高さを求める。内端は本線より約2mm高くし、路肩側は0.8mかけて推定地表高へつなぐ。地形の高低差は維持する。舗装位置の根拠は[静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)と[静岡市の道路区域](plateau-road-areas.md)で、接合の高さと幅は設計上の推定値。現地の舗装段差は未測定。
+
+`node scripts/verify-roadside-pavement.mjs` は本線と路端の描画メッシュを下向きに照合する。
+
 矢羽の線幅を含めて路端白線の内側に収める。画像上で路端に近い矢羽は、暫定道路幅に合わせて外端を調整した。道路の縦断・横断は変更していない。
 
 再照合には Python の Pillow、mapbox-vector-tile、pyproj、shapely を使う。取得は `--fetch` 指定時のみ実施する。必要な図郭は照合位置に応じて選ぶ。

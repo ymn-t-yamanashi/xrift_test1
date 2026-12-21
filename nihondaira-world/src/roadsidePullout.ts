@@ -2,6 +2,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from './roadGeometry'
 import { getRoadsideParkingHeight } from './roadsideParking'
+import { getRoadsidePavementHeight } from './roadsidePavement'
 import { getRoadsidePulloutWidth, ROADSIDE_PULLOUT } from './roadsidePulloutData'
 import { GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
 import { getGuardrailCenter } from './guardrailGeometry'
@@ -28,9 +29,7 @@ export const createRoadsidePulloutGeometry = (points: readonly RoadPoint[], inde
     for (let j = 0; j <= columns; j++) {
       const t = j / columns, offset = half - 0.12 + (width + 0.12) * t
       const { x, z } = getRoadsidePulloutPoint(station, offset, points)
-      // 内側は本線と重ね、外縁は地面へ沈める。
-      const lift = 0.04 - 0.065 * smooth((t - 0.92) / 0.08)
-      positions.push(x, getRoadsideParkingHeight(x, z, points, index) + lift, z)
+      positions.push(x, getRoadsidePavementHeight(station, offset, ROADSIDE_PULLOUT.side, t, x, z, points, index), z)
       uvs.push(x / 12, z / 12)
     }
   }

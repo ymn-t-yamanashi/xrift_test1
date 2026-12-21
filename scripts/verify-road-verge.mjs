@@ -6,7 +6,9 @@ const bundle = await build({
   stdin: { resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname, contents: `
     export * from './roadsidePavedVerge'
     export * from './roadVergeData'
-    export { ROAD_RENDER_POINTS } from './roadGeometry'
+    export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance } from './roadGeometry'
+    export { getRoadCrossfallHeight } from './roadCrossfall'
+    export { ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
     export { createRouteSegmentIndex } from './routeSpatialIndex'
     export { getRoadSurfaceWidthAtDistance } from './constants'
     export { getRoadsideParkingHeight } from './roadsideParking'
@@ -34,7 +36,13 @@ for (let i = 0; i < p.count; i++) {
   assert.ok(d.isNearMappedRoadArea(x, z, 0.25), '公開道路区域の外へ出ています')
   assert.ok(d.isNearRoadVerge(x, z, 0.03), `植生除外範囲の外へ出ています ${i} / ${from + Math.floor(i / 13) / 4}m`)
   const ground = d.getRoadsideParkingHeight(x, z, points, index)
-  assert.ok(y - ground >= -0.026 && y - ground <= 0.041, '地表との段差')
+  assert.ok(y - ground >= -0.06 && y - ground <= 0.041, '地表との段差')
+  if (i % 13 === 0) {
+    const station = from + Math.floor(i / 13) / 4, road = d.getRoadRenderPointAtDistance(station, points)
+    const offset = (d.getRoadSurfaceWidthAtDistance(station) / 2 - 0.12) * side
+    const roadHeight = road.y + d.ROAD_SURFACE_Y_OFFSET_METERS + d.getRoadCrossfallHeight(offset, station)
+    assert.ok(Math.abs(y - roadHeight - 0.002) < 0.0001, '本線との接合高')
+  }
 }
 for (let s = from + 0.25; s < to; s += 0.25) {
   const q = d.getRoadVergePoint(s, d.getRoadSurfaceWidthAtDistance(s) / 2 + d.getRoadVergeWidth(s) / 2, points)
