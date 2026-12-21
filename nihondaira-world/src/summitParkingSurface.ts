@@ -77,31 +77,76 @@ export const createSummitParkingSurface = (points: readonly RoadPoint[]) => {
   }
   const length = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
   const midpoint = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  const triangle = (a: Point, b: Point, c: Point) => {
-    const lengths = [length(a, b), length(b, c), length(c, a)]
-    const longest = lengths.indexOf(Math.max(...lengths))
-    if (lengths[longest] > 1.5) {
-      if (longest === 0) { const m = midpoint(a, b); triangle(a, m, c); triangle(m, b, c) }
-      else if (longest === 1) { const m = midpoint(b, c); triangle(a, b, m); triangle(a, m, c) }
-      else { const m = midpoint(c, a); triangle(a, b, m); triangle(m, b, c) }
-      return
+  const pointKey = ([x, z]: Point) => x.toFixed(6) + ':' + z.toFixed(6)
+  const edgeKey = (a: Point, b: Point) => [pointKey(a), pointKey(b)].sort().join('/')
+  const heights = new Map<string, number>()
+  const height = (p: Point) => {
+    const key = pointKey(p), cached = heights.get(key)
+    if (cached !== undefined) return cached
+    const y = elevation(p[0], p[1])
+    heights.set(key, y)
+    return y
+  }
+  const splits = new Map<string, Point>()
+  type Triangle = readonly [Point, Point, Point]
+  const leaves: Triangle[] = []
+  const refine = (a: Point, b: Point, c: Point) => {
+    const edges = [[a, b], [b, c], [c, a]] as const
+    const lengths = edges.map(([p, q]) => length(p, q))
+    const longest = lengths.indexOf(Math.max(...lengths)), span = lengths[longest]
+    let needsSplit = span > 6
+    if (!needsSplit && span > 1.5) {
+      for (const [p, q] of edges) {
+        for (const t of [0.25, 0.5, 0.75]) {
+          const x: Point = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+          if (Math.abs(height(x) - (height(p) * (1 - t) + height(q) * t)) > 0.015) needsSplit = true
+        }
+        if (needsSplit) break
+      }
+      for (const [u, v, w] of [[1/3, 1/3, 1/3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]]) {
+        if (needsSplit) break
+        const p: Point = [a[0]*u + b[0]*v + c[0]*w, a[1]*u + b[1]*v + c[1]*w]
+        if (Math.abs(height(p) - (height(a)*u + height(b)*v + height(c)*w)) > 0.015) needsSplit = true
+      }
     }
-    const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-    indices.push(vertex(a), vertex(cross > 0 ? c : b), vertex(cross > 0 ? b : c))
+    if (!needsSplit) { leaves.push([a, b, c]); return }
+    const [p, q] = edges[longest], m = midpoint(p, q)
+    splits.set(edgeKey(p, q), m)
+    if (longest === 0) { refine(a, m, c); refine(m, b, c) }
+    else if (longest === 1) { refine(a, b, m); refine(a, m, c) }
+    else { refine(a, b, m); refine(m, b, c) }
   }
   const outline: readonly Point[] = SUMMIT_PARKING_OUTLINE
   const faces = ShapeUtils.triangulateShape(outline.map(([x, z]) => new Vector2(x, z)), [])
-  for (const [a, b, c] of faces) triangle(outline[a], outline[b], outline[c])
-  // 道路との接続部分を除き、舗装端を地中に延ばす。
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i], b = outline[(i + 1) % outline.length], steps = Math.ceil(length(a, b))
+  for (const [a, b, c] of faces) refine(outline[a], outline[b], outline[c])
+  const boundary = new Map<string, { a: Point; b: Point; count: number }>()
+  // 隣接面で分割された辺を共有し、舗装に亀裂が生じないようにする。
+  const stitch = (a: Point, b: Point, c: Point) => {
+    const ab = splits.get(edgeKey(a, b)), bc = splits.get(edgeKey(b, c)), ca = splits.get(edgeKey(c, a))
+    if (ab) { stitch(a, ab, c); stitch(ab, b, c); return }
+    if (bc) { stitch(a, b, bc); stitch(a, bc, c); return }
+    if (ca) { stitch(a, b, ca); stitch(ca, b, c); return }
+    const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    indices.push(vertex(a), vertex(cross > 0 ? c : b), vertex(cross > 0 ? b : c))
+    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+      const key = edgeKey(p, q), old = boundary.get(key)
+      if (old) old.count++
+      else boundary.set(key, { a: p, b: q, count: 1 })
+    }
+  }
+  for (const [a, b, c] of leaves) stitch(a, b, c)
+  // 外周の上端は舗装と同じ高さを使い、地中へ延ばす。
+  for (const { a, b, count } of boundary.values()) {
+    if (count !== 1) continue
+    const steps = Math.ceil(length(a, b))
     for (let j = 0; j < steps; j++) {
       const point = (t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
       const p = point(j / steps), q = point((j + 1) / steps), m = midpoint(p, q)
       const projection = getNearestRouteProjection(m[0], m[1], points, index)
       if (projection.nearestDistance < getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2 + 1) continue
       const lp = getSummitParkingLocalCoordinates(p[0], p[1], layout), lq = getSummitParkingLocalCoordinates(q[0], q[1], layout)
-      const py = elevation(p[0], p[1]), qy = elevation(q[0], q[1]), n = positions.length / 3
+      const py = height(a) + (height(b) - height(a)) * j / steps
+      const qy = height(a) + (height(b) - height(a)) * (j + 1) / steps, n = positions.length / 3
       positions.push(lp.x, py, lp.z, lq.x, qy, lq.z, lp.x, py - 0.4, lp.z, lq.x, qy - 0.4, lq.z)
       uvs.push(0, 0, 1, 0, 0, 0.04, 1, 0.04)
       indices.push(n, n + 1, n + 2, n + 2, n + 1, n + 3)
