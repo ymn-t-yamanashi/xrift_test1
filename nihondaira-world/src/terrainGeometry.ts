@@ -11,8 +11,9 @@ import { createDrainageGeometry } from './terrainShoulder'
 import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import type { RoadPoint } from './route'
+import { createDistantTerrainGeometry } from './terrainSimplification'
 
-export const createTerrainGeometry = (points: readonly RoadPoint[]) => {
+export const createTerrainGeometry = (points: readonly RoadPoint[], includeDistant = false) => {
   const routeSegmentIndex = createRouteSegmentIndex(points)
   const grid = getTerrainPlacementGrid(points)
   const { cellsX, cellsZ } = grid
@@ -21,6 +22,7 @@ export const createTerrainGeometry = (points: readonly RoadPoint[]) => {
   const roadDistances: number[] = []
   const roadCutDistances: number[] = []
   const clippedEdgeVertices = new Map<string, number>()
+  const cellStarts = includeDistant ? new Uint32Array(cellsX * cellsZ + 1) : null
   for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
       const x = grid.minX + xIndex * grid.stepX
@@ -101,12 +103,14 @@ export const createTerrainGeometry = (points: readonly RoadPoint[]) => {
 
   for (let zIndex = 0; zIndex < cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex < cellsX; xIndex += 1) {
+      if (cellStarts) cellStarts[zIndex * cellsX + xIndex] = indices.length
       const vertex = (p: TerrainGridPoint) => getGridVertex(xIndex * 2 + p[0], zIndex * 2 + p[1])
       for (const [a, b, c] of getTerrainCellTriangles(grid, xIndex, zIndex, points, routeSegmentIndex)) {
         appendTerrainTriangle([vertex(a), vertex(b), vertex(c)])
       }
     }
   }
+  if (cellStarts) cellStarts[cellsX * cellsZ] = indices.length
 
   const channelIndices: number[] = []
   const channelUvs = new Map<number, [number, number]>()
@@ -130,5 +134,6 @@ export const createTerrainGeometry = (points: readonly RoadPoint[]) => {
   }
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return { terrain: geometry, drainage: drainageGeometry }
+  const distant = cellStarts ? createDistantTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances) : null
+  return { terrain: geometry, drainage: drainageGeometry, distant }
 }

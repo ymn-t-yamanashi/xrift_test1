@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider, useAfterPhysicsStep, useRapier } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { createAmbientAudio } from './ambientAudio'
@@ -64,6 +64,7 @@ import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
+import { createTerrainVisibility } from './terrainVisibility'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
@@ -1985,7 +1986,7 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
         <TrimeshCollider args={intersectionCollider} />
         <mesh geometry={junctionGeometry} material={roadMaterial} receiveShadow dispose={null} />
         {intersectionCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={roadMaterial} receiveShadow dispose={null} />)}
-        {roadCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry}
+        {roadCells.map(({ key, geometry }) => <mesh key={key} name="road" geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
       <mesh geometry={repairGeometry} material={repairMaterial} renderOrder={1} receiveShadow dispose={null} />
@@ -2583,8 +2584,31 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
 }
 
 const Terrain = () => {
-  const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS), [])
+  const scene = useThree((state) => state.scene)
+  const renderCells = useRef<Group>(null)
+  const geometries = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true), [])
   const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries])
+  const distantCells = useMemo(() => geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries])
+  const visibility = useMemo(() => {
+    const distant = new Map(distantCells.map(({ key, geometry }) => [key, geometry]))
+    return createTerrainVisibility(new Map(terrainCells.flatMap(({ key, geometry }) => {
+      const simplified = distant.get(key)
+      return simplified ? [[geometry, simplified] as const] : []
+    })))
+  }, [terrainCells, distantCells])
+  useLayoutEffect(() => {
+    const previous = scene.onBeforeRender
+    const beforeRender: typeof previous = function (...args) {
+      previous.apply(scene, args)
+      const [renderer, , camera] = args
+      if (renderCells.current) visibility.update(renderCells.current, camera, renderer.xr.isPresenting)
+    }
+    scene.onBeforeRender = beforeRender
+    return () => {
+      if (scene.onBeforeRender === beforeRender) scene.onBeforeRender = previous
+      renderCells.current?.children.forEach((child) => { child.visible = true })
+    }
+  }, [scene, visibility])
   const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const terrainTexture = useMemo(createTerrainTexture, [])
@@ -2598,21 +2622,25 @@ const Terrain = () => {
   }), [geometries, horizon])
   useEffect(() => () => {
     terrainCells.forEach(({ geometry }) => geometry.dispose())
+    distantCells.forEach(({ geometry }) => geometry.dispose())
     horizonCells.forEach(({ geometry }) => geometry.dispose())
     horizon.dispose()
     geometries.terrain.dispose()
+    geometries.distant?.dispose()
     geometries.drainage.dispose()
     terrainMaterial.dispose()
     drainageMaterial.dispose()
     terrainTexture.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, horizonCells, horizon, geometries, terrainMaterial, drainageMaterial, terrainTexture, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, horizon, geometries, terrainMaterial, drainageMaterial, terrainTexture, drainageTexture])
 
   return (
     <RigidBody type="fixed" colliders={false} restitution={0} friction={1}>
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
-      {terrainCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
-      {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} geometry={geometry} material={terrainMaterial} dispose={null} />)}
+      <group ref={renderCells}>
+        {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
+        {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={terrainMaterial} dispose={null} />)}
+      </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
     </RigidBody>
   )

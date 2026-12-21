@@ -338,7 +338,7 @@ function RenderProbe() {
           original.call(this, renderer, renderedScene, renderedCamera, geometry, material, group)
           const count = group?.count ?? geometry.index?.count ?? geometry.getAttribute('position')?.count ?? 0
           const instances = mesh.isInstancedMesh ? mesh.count ?? 0 : 1
-          const key = `${geometry.type} vertices=${geometry.getAttribute('position')?.count} instances=${instances} ${material.type}`
+          const key = `${mesh.name || geometry.type} vertices=${geometry.getAttribute('position')?.count} instances=${instances} ${material.type}`
           const entry = breakdown.get(key) ?? { triangles: 0, draws: 0 }
           entry.triangles += count / 3 * instances
           entry.draws += 1

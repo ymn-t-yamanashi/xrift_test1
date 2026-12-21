@@ -1,0 +1,44 @@
+import { Frustum, Matrix4, Vector3, type ArrayCamera, type BufferGeometry, type Camera, type Group, type Mesh } from 'three'
+import { TERRAIN_LOD_DISTANCE_METERS } from './terrainSimplification'
+
+// 地形の区画は親座標系に配置される。球より狭い境界箱で視野外の描画を除く。
+export const createTerrainVisibility = (distantByFull = new Map<BufferGeometry, BufferGeometry>()) => {
+  const frustum = new Frustum()
+  const projection = new Matrix4()
+  const inverse = new Matrix4()
+  const cameraLocal = new Vector3()
+  const eyePositions: Vector3[] = []
+  const pairs = new WeakMap<Mesh, { full: BufferGeometry; distant: BufferGeometry }>()
+  const update = (group: Group, camera: Camera, presenting: boolean) => {
+    if (!presenting) {
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld)
+      frustum.setFromProjectionMatrix(projection)
+    }
+    inverse.copy(group.matrixWorld).invert()
+    cameraLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
+    const eyes = presenting && (camera as ArrayCamera).isArrayCamera ? (camera as ArrayCamera).cameras : []
+    for (let i = 0; i < eyes.length; i++) {
+      eyePositions[i] ??= new Vector3()
+      eyePositions[i].setFromMatrixPosition(eyes[i].matrixWorld).applyMatrix4(inverse)
+    }
+    for (const child of group.children) {
+      const mesh = child as Mesh
+      let pair = pairs.get(mesh)
+      if (!pair) {
+        const distant = distantByFull.get(mesh.geometry)
+        if (distant) { pair = { full: mesh.geometry, distant }; pairs.set(mesh, pair) }
+      }
+      const bounds = (pair?.full ?? mesh.geometry)?.boundingBox
+      // VRでは左右の視野を両方含めるため、通常の描画判定に任せる。
+      child.visible = presenting || !bounds || frustum.intersectsBox(bounds)
+      if (pair && bounds) {
+        const threshold = TERRAIN_LOD_DISTANCE_METERS + (mesh.geometry === pair.distant ? -10 : 10)
+        // VRでは両眼から十分離れた区画だけを簡略化する。
+        let distance = presenting ? (eyes.length ? Infinity : 0) : bounds.distanceToPoint(cameraLocal)
+        for (let i = 0; i < eyes.length; i++) distance = Math.min(distance, bounds.distanceToPoint(eyePositions[i]))
+        mesh.geometry = distance > threshold ? pair.distant : pair.full
+      }
+    }
+  }
+  return { update }
+}
