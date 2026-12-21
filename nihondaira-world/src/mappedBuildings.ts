@@ -15,6 +15,7 @@ import { getBuildingRooftopEquipment } from './buildingRooftop'
 import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
 import { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
+import { getBuildingEntrance } from './buildingEntrance'
 
 type XY = readonly [number, number]
 interface BuildingSite {
@@ -107,11 +108,13 @@ export const getMappedBuildingSites = () => {
 }
 
 // 樹冠や低木が建物へ入り込まないよう、外形とその周囲を調べる。
-export const isNearMappedBuilding = (x: number, z: number, margin = 0) => {
+export const isNearMappedBuilding = (x: number, z: number, margin = 0, excludeId?: number) => {
   getMappedBuildingSites()
   for (let cx = Math.floor((x - margin) / CELL); cx <= Math.floor((x + margin) / CELL); cx += 1) {
     for (let cz = Math.floor((z - margin) / CELL); cz <= Math.floor((z + margin) / CELL); cz += 1) {
-      for (const site of cells.get(`${cx}:${cz}`) ?? []) if (distanceToOutline(x, z, site.outline) <= margin) return true
+      for (const site of cells.get(`${cx}:${cz}`) ?? []) {
+        if (site.id !== excludeId && distanceToOutline(x, z, site.outline) <= margin) return true
+      }
     }
   }
   return false
@@ -197,16 +200,26 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
     const eave = observedRoof ? Math.min(...outline.map(([x, z]) => roofAt(x, z))) : top - (layout?.rise ?? 0)
     const wall = new Color(wallColors[site.id % wallColors.length]), roof = new Color(roofColors[site.id % roofColors.length])
     const orientation = Math.sign(signedArea(outline))
-    // 道路に近く、地表と一階の高さの差が小さい辺に推定入口を置く。
-    let entranceEdge = -1, entranceScore = Infinity
-    edges.forEach(({ a, b, length }, i) => {
-      if (length < 3.5) return
-      const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2
-      const gap = base - ground(x, z)
-      if (gap > 1) return
-      const score = getNearestRouteProjection(x, z, points, index).nearestDistance + Math.max(0, gap) * 5
-      if (score < entranceScore) { entranceScore = score; entranceEdge = i }
-    })
+    const roadProjection = (x: number, z: number) => getNearestRouteProjection(x, z, points, index)
+    const entrance = site.area >= 50 ? getBuildingEntrance(outline, base, (eave - base) / site.floors,
+      ground, (x, z) => roadProjection(x, z).nearestDistance,
+      (x, z) => {
+        const road = roadProjection(x, z)
+        return road.nearestDistance >= getRoadSurfaceWidthAtDistance(road.nearestDistanceMeters) / 2 + 0.5
+          && !isNearMappedBuilding(x, z, 0.15, site.id)
+      }) : null
+    if (entrance) for (const [stepIndex, step] of entrance.steps.entries()) {
+      const lower = step.corners.map(([x, z]): Vertex => [x, step.bottom, z])
+      const upper = step.corners.map(([x, z]): Vertex => [x, step.top, z])
+      const positive = signedArea(step.corners) > 0
+      const outwardQuad = (vertices: Vertex[]) => quad(body, positive ? [...vertices].reverse() : vertices, foundationColor)
+      outwardQuad(upper)
+      // 隣の段と重なる内部面を省き、露出する蹴上げと両側面だけを描く。
+      for (const i of [1, 3]) outwardQuad([lower[i], lower[(i + 1) % 4], upper[(i + 1) % 4], upper[i]])
+      const frontY = entrance.steps[stepIndex + 1]?.top ?? step.bottom
+      const [a, b] = [step.corners[2], step.corners[3]]
+      outwardQuad([[a[0], frontY, a[1]], [b[0], frontY, b[1]], upper[3], upper[2]])
+    }
     if (layout) {
       const [a, b, c, d] = layout.corners.map(([x, z]): Vertex => [x, eave, z])
       const [r, s] = layout.ridge.map(([x, z]): Vertex => [x, top, z])
@@ -302,12 +315,14 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       }
       if (site.area < 50 || length < 3) continue
       const count = Math.floor(length / 2.5), width = Math.min(1.2, length / (count + 1) * 0.62)
-      if (edgeIndex === entranceEdge) {
-        const mid = length / 2
-        quad(glass, [edge(mid - 0.48, base, -0.03), edge(mid + 0.48, base, -0.03),
-          edge(mid + 0.48, base + 2.05, -0.03), edge(mid - 0.48, base + 2.05, -0.03)], frameColor)
-        quad(glass, [edge(mid - 0.39, base + 0.08, -0.04), edge(mid + 0.39, base + 0.08, -0.04),
-          edge(mid + 0.39, base + 1.95, -0.04), edge(mid - 0.39, base + 1.95, -0.04)], windowColor)
+      if (edgeIndex === entrance?.edge) {
+        const mid = entrance.along, y = entrance.threshold
+        quad(glass, [edge(mid - 0.48, y, -0.03), edge(mid + 0.48, y, -0.03),
+          edge(mid + 0.48, y + 2.05, -0.03), edge(mid - 0.48, y + 2.05, -0.03)], frameColor)
+        quad(glass, [edge(mid - 0.39, y + 0.08, -0.04), edge(mid + 0.39, y + 0.08, -0.04),
+          edge(mid + 0.39, y + 1.95, -0.04), edge(mid - 0.39, y + 1.95, -0.04)], windowColor)
+        quad(glass, [edge(mid + 0.26, y + 0.90, -0.08), edge(mid + 0.29, y + 0.90, -0.08),
+          edge(mid + 0.29, y + 1.22, -0.08), edge(mid + 0.26, y + 1.22, -0.08)], frameColor)
       }
       const floorHeight = (eave - base) / site.floors
       if (floorHeight < 2) continue
@@ -323,7 +338,7 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       }
       for (let floor = 0; floor < site.floors; floor += 1) for (let j = 1; j <= count; j += 1) {
         const mid = length * j / (count + 1), low = base + floor * floorHeight + Math.min(1.05, floorHeight * 0.32)
-        if (edgeIndex === entranceEdge && floor === 0 && Math.abs(mid - length / 2) < width / 2 + 0.55) continue
+        if (edgeIndex === entrance?.edge && floor === 0 && Math.abs(mid - entrance.along) < width / 2 + 0.55) continue
         const rectangle = (left: number, right: number, bottomY: number, topY: number, offset: number, color: Color) =>
           quad(glass, [edge(left, bottomY, offset), edge(right, bottomY, offset),
             edge(right, topY, offset), edge(left, topY, offset)], color)
