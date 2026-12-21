@@ -282,3 +282,9 @@ python3 scripts/derive-shizuoka-road-network-profiles.py --check
 node scripts/derive-observed-road-centers.mjs --check
 node scripts/verify-shizuoka-road-network-profiles.mjs
 ```
+
+## 日本平動物園入口の交通状況
+
+静岡市の[都市再生整備計画](https://www.city.shizuoka.lg.jp/documents/7528/000081865.pdf#page=2)は、市道池田日本平線で休日に動物園の入庫待ちや山頂への交通が集中し、動物園入口交差点の右折待ちも課題と記載している。交差点を確認する際の参考にする。資料だけでは右折車線の実寸や信号の現況を確定できないため、道路形状と信号位置は変更しない。
+
+静岡市の[日本平公園基本計画改定資料](https://www.city.shizuoka.lg.jp/documents/59691/20261125001.pdf#page=3)は将来の整備方針を示す。体験茶畑や新しい施設は計画として扱い、現況の設備として追加しない。
