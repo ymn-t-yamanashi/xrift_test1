@@ -86,7 +86,11 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
       }
     }
     // 各軸の誤差を抑え、3次元の端点誤差も上限以内に収める。
-    if (split >= 0 && worst > ROAD_MESH_MAX_ERROR_METERS / Math.sqrt(3)) {
+    // 白い中央線は厚さ1mmのため、その区間の路面断面を細かく残す。
+    const middle = (points[start].distanceMeters + points[end].distanceMeters) / 2
+    const whiteCenterLine = WHITE_CENTERLINE_SECTIONS.some(s => middle >= s.fromDistanceMeters && middle < s.toDistanceMeters)
+    const tolerance = whiteCenterLine ? 0.0003 : ROAD_MESH_MAX_ERROR_METERS
+    if (split >= 0 && worst > tolerance / Math.sqrt(3)) {
       append(start, split)
       append(split, end)
     } else selected.push(end)

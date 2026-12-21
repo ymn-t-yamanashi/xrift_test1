@@ -1,5 +1,6 @@
 import { writeFile, readFile } from 'node:fs/promises'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+import { fitRoadCrossfallProfile, readCrossfallSamples } from './road-crossfall-fit.mjs'
 
 // 公開地表の左右差と道路の曲率から片勾配を推定する。路面測量値ではない。
 const bundle = await build({ stdin: {
@@ -40,10 +41,17 @@ const profile = stations.map(({ s }, i) => {
   return [s, rounded(0.02 * (1 - blend)), rounded(bank)]
 })
 profile.push([6985.531, 0.02, 0])
+if (process.argv.includes('--baseline')) {
+  process.stdout.write(JSON.stringify(profile))
+  process.exit(0)
+}
+const samples = readCrossfallSamples(await readFile(new URL('../docs/data/shizuoka-road-crossfall-samples.csv', import.meta.url), 'utf8'))
+const refined = fitRoadCrossfallProfile(profile, samples)
 const output = '// 静岡県 VIRTUAL SHIZUOKA 公開地表と道路曲率から推定した横断勾配。\n'
-  + '// 距離、両勾配係数、符号付き片勾配。scripts/derive-road-crossfall.mjs で生成。\n'
+  + '// LP地表の左右差で補正。距離、両勾配係数、符号付き片勾配。\n'
+  + '// scripts/derive-road-crossfall.mjs で生成。\n'
   + 'export const ROAD_CROSSFALL_PROFILE: readonly (readonly [number, number, number])[] = [\n'
-  + profile.map((row) => '  [' + row.join(', ') + '],\n').join('') + ']\n'
+  + refined.map((row) => '  [' + row.join(', ') + '],\n').join('') + ']\n'
 const path = new URL('../nihondaira-world/src/roadCrossfallData.ts', import.meta.url)
 if (process.argv.includes('--check')) {
   if (await readFile(path, 'utf8') !== output) throw Error('横断勾配の生成結果が一致しません')

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
+import { readCrossfallSamples } from './road-crossfall-fit.mjs'
 
 const bundle = await build({ stdin: {
   contents: `export * from './roadMesh'; export * from './roadCrossfall'; export * from './roadGeometry';
@@ -16,7 +19,7 @@ let banked = 0, positive = 0, negative = 0, oldError = 0, newError = 0, samples 
 let oldHeightError = 0, newHeightError = 0
 for (let s = 5; s < 6980; s += 10) {
   const [crown, bank] = d.getRoadCrossfallCoefficients(s)
-  assert.ok(crown >= 0 && crown <= 0.02 && Math.abs(bank) <= 0.08)
+  assert.ok(crown >= 0 && crown <= 0.04 && Math.abs(bank) <= 0.08)
   assert.equal(d.getRoadCrossfallHeight(0, s), 0)
   if (Math.abs(bank) > 0.02) { banked++; if (bank > 0) positive++; else negative++ }
   if (s >= 5650 && s <= 5780) {
@@ -37,6 +40,27 @@ for (let s = 5; s < 6980; s += 10) {
   }
   samples++
 }
+// 生成に使わない2.5mずらした駅程と±1.5m・±2.5mでLP地表の高低差を照合する。
+const baseline = JSON.parse(execFileSync(process.execPath, [
+  new URL('./derive-road-crossfall.mjs', import.meta.url).pathname, '--baseline',
+], { encoding: 'utf8' }))
+const audit = readCrossfallSamples(await readFile(new URL('../docs/data/shizuoka-road-crossfall-audit.csv', import.meta.url), 'utf8'))
+let baselineError = 0, refinedError = 0, auditCount = 0
+for (const [s, ...heights] of audit) {
+  if (s < 40 || s >= 6600 || (s >= 5620 && s <= 5800) || !heights.every(Number.isFinite)) continue
+  const i = Math.min(baseline.length - 2, Math.floor(s / 10))
+  const a = baseline[i], b = baseline[i + 1], t = (s - a[0]) / (b[0] - a[0])
+  const crown = a[1] + (b[1] - a[1]) * t, bank = a[2] + (b[2] - a[2]) * t
+  for (const [column, offset] of [[0, -2.5], [2, -1.5], [6, 1.5], [8, 2.5]]) {
+    const observed = heights[column] - heights[4]
+    baselineError += (-Math.abs(offset) * crown + offset * bank - observed) ** 2
+    refinedError += (d.getRoadCrossfallHeight(offset, s) - observed) ** 2
+    auditCount++
+  }
+}
+assert.ok(auditCount > 4500 && refinedError < baselineError * 0.9,
+  '独立した県LP横断断面への近似が改善していません')
+console.log(`県LP横断監査 ${auditCount}点 / 高低差RMSE ${Math.sqrt(baselineError / auditCount).toFixed(4)}→${Math.sqrt(refinedError / auditCount).toFixed(4)}m`)
 assert.ok(banked > 100 && positive > 30 && negative > 30, '両方向の片勾配が不足しています')
 assert.ok(newError < oldError * 0.65, '公開地表の左右差への近似が改善していません')
 assert.ok(newHeightError < oldHeightError * 0.75, '横断面の高さの近似が改善していません')
@@ -72,6 +96,9 @@ for (const station of [0, 696, 1200, 2288, 3200, 4560, 5700, 6500]) {
   geometry.dispose()
 }
 for (let s = 10; s < 6980; s += 10) {
+  const before = d.getRoadCrossfallCoefficients(s - 10), after = d.getRoadCrossfallCoefficients(s)
+  assert.ok(Math.abs(after[0] - before[0]) <= 0.03 && Math.abs(after[1] - before[1]) <= 0.06,
+    `横断勾配の変化が急です ${s}m`)
   for (const offset of [-3, 3]) {
     assert.ok(Math.abs(d.getRoadCrossfallHeight(offset, s - 0.00001)
       - d.getRoadCrossfallHeight(offset, s + 0.00001)) < 0.000001, '横断勾配が不連続です')

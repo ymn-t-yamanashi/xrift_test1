@@ -292,3 +292,17 @@ node scripts/verify-shizuoka-surroundings.mjs
 ```
 
 ローカル画面は `/bench/?preview-surroundings=south`、`east`、`west` で確認できる。
+## 道路横断勾配のLP地表照合
+
+静岡県 VIRTUAL SHIZUOKA の[中・西部LP地表格子](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)をCC BY 4.0で利用した。描画道路の中心と横断方向から、左右2.5mまでの地表高を0.5m格子で双線形補間した。原格子の高さは0.1m単位で、CSVの小数第3位は補間結果の表示桁に当たる。
+
+10m間隔の±1m・±2mから両勾配と片勾配を推定し、前後30mの範囲で重み付き平均した。地表の段差の影響を抑え、両勾配0〜4%、片勾配±8%に制限した。欠損部、隧道、山頂交差部付近は従来の推定へ滑らかに戻す。道路中心の縦断高は維持する。
+
+生成に使わない2.5mずらした駅程の±1.5m・±2.5m、4,952点で、高低差のRMSEは従来の0.0547mから0.0457mになった。同じLP地表の別位置との比較で、道路の実測横断勾配や精度保証を示さない。中心線の位置ずれ、橋梁、交差部、撮影後の改変による差は残る。
+
+```sh
+uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-road-crossfall.py --cache /path/to/grid-cache --output docs/data/shizuoka-road-crossfall-samples.csv
+uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-road-crossfall.py --cache /path/to/grid-cache --phase 2.5 --output docs/data/shizuoka-road-crossfall-audit.csv
+node scripts/derive-road-crossfall.mjs --check
+node scripts/verify-road-crossfall.mjs
+```
