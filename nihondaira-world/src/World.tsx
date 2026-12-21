@@ -1955,7 +1955,7 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; normalTexture: CanvasTexture }) => {
+const Road = ({ points, parking, normalTexture, whitePaint }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; normalTexture: CanvasTexture; whitePaint: CanvasTexture }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
   const junctionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points)), [points])
@@ -1979,7 +1979,6 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
     vertexColors: true, roughness: 0.95, metalness: 0.05,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }), [roadTexture, normalTexture, roadRoughnessTexture])
-  const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const orangePaint = useMemo(() => {
     const texture = createRoadPaintTexture(COLORS.roadCenterLine)
     // 道路UVの中央付近を塗装幅へ展開する。幅員差はクランプで吸収する。
@@ -1999,9 +1998,8 @@ const Road = ({ points, parking, normalTexture }: { points: readonly RoadPoint[]
     repairGeometry.dispose()
     repairMaterial.dispose()
     orangeCenterLineMaterial.dispose()
-    whitePaint.dispose()
     orangePaint.dispose()
-  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, repairGeometry, repairMaterial, orangeCenterLineMaterial, whitePaint, orangePaint])
+  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, repairGeometry, repairMaterial, orangeCenterLineMaterial, orangePaint])
 
   return (
     <>
@@ -2096,16 +2094,18 @@ const DigitalTower = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const SummitParking = ({ parking, normalTexture }: { parking: ReturnType<typeof createSummitParkingSurface>; normalTexture: CanvasTexture }) => {
+const SummitParking = ({ parking, normalTexture, whitePaint }: { parking: ReturnType<typeof createSummitParkingSurface>; normalTexture: CanvasTexture; whitePaint: CanvasTexture }) => {
   const { layout } = parking
   const asphaltTexture = useMemo(createRoadTexture, [])
   const signTexture = useMemo(makeSummitHotelSignTexture, [])
   const surfaceMaterial = useMemo(() => new MeshStandardMaterial({ map: asphaltTexture, normalMap: normalTexture, color: '#ffffff', roughness: 0.98 }), [asphaltTexture, normalTexture])
+  const paintMaterial = useMemo(() => new MeshStandardMaterial({ map: whitePaint, roughness: 0.88, side: DoubleSide }), [whitePaint])
   useEffect(() => () => {
     asphaltTexture.dispose()
     signTexture?.dispose()
     surfaceMaterial.dispose()
   }, [asphaltTexture, parking, signTexture, surfaceMaterial])
+  useEffect(() => () => paintMaterial.dispose(), [paintMaterial])
 
   const signX = 10.3
   const signZ = -17.8
@@ -2113,9 +2113,7 @@ const SummitParking = ({ parking, normalTexture }: { parking: ReturnType<typeof 
   return (
     <group position={[layout.centerX, layout.centerY, layout.centerZ]} rotation={[0, layout.heading, 0]}>
       <mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />
-      <mesh geometry={parking.markings}>
-        <meshBasicMaterial color="#eeeade" toneMapped={false} side={DoubleSide} />
-      </mesh>
+      <mesh geometry={parking.markings} material={paintMaterial} receiveShadow />
       <group position={[signX, parking.heightAt(signX, signZ), signZ]}>
         {[-1, 1].map((side) => (
           <mesh key={`summit-hotel-sign-post-${side}`} position={[side * 1.55, 1.025, 0]} castShadow>
@@ -3327,6 +3325,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
   const worldRootRef = useRef<Group | null>(null)
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
+  const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
   const woodlandMaterial = useMemo(() => new MeshStandardMaterial({
     map: woodlandSurface,
@@ -3334,6 +3333,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
   }), [woodlandSurface])
   useEffect(() => () => { woodlandMaterial.dispose(); woodlandSurface.dispose() }, [woodlandMaterial, woodlandSurface])
   useEffect(() => () => { roadNormalTexture.dispose() }, [roadNormalTexture])
+  useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
   const [showHistoricBridge, setShowHistoricBridge] = useState(false)
@@ -3358,8 +3358,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <HorizonWoodland material={woodlandMaterial} />
         <DistantLandscape />
         <FujiLandscape worldRootRef={worldRootRef} />
-        <Road points={ROAD_RENDER_POINTS} parking={parking} normalTexture={roadNormalTexture} />
-        <SummitParking parking={parking} normalTexture={roadNormalTexture} />
+        <Road points={ROAD_RENDER_POINTS} parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+        <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
         <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
         <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
         <DigitalTower points={ROAD_RENDER_POINTS} />

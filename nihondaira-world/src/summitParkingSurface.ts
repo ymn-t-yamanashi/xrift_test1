@@ -2,6 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, ShapeUtils, Vector2 } from 'thr
 import { getRoadSurfaceWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getRoadsideParkingHeight } from './roadsideParking'
+import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createParkingSurfaceSampler, PARKING_PAINT_CLEARANCE } from './roadsideParkingMarkings'
 import { SUMMIT_PARKING_OUTLINE } from './summitParkingData'
 import { getSummitParkingLayout, getSummitParkingLocalCoordinates, isInsideSummitParkingFootprint } from './summitFacilities'
@@ -153,10 +154,11 @@ export const createSummitParkingSurface = (points: readonly RoadPoint[]) => {
     }
   }
   const surface = geometry(positions, indices, uvs), sample = createParkingSurfaceSampler(surface)
-  const paintPositions: number[] = [], paintIndices: number[] = []
+  const paintPositions: number[] = [], paintIndices: number[] = [], paintUvs: number[] = []
   for (const [start, end] of imageLines) {
     const a = imagePoint(start), b = imagePoint(end), len = length(a, b), steps = Math.ceil(len / 0.35)
     const nx = -(b[1] - a[1]) / len * 0.06, nz = (b[0] - a[0]) / len * 0.06
+    const phase = ((a[0] * 0.017 + a[1] * 0.013) % 1 + 1) % 1
     const edge = (t: number, side: number): Point => [a[0] + (b[0] - a[0]) * t + side * nx, a[1] + (b[1] - a[1]) * t + side * nz]
     for (let i = 0; i < steps; i++) {
       const corners = [edge(i / steps, -1), edge(i / steps, 1), edge((i + 1) / steps, -1), edge((i + 1) / steps, 1)]
@@ -165,8 +167,12 @@ export const createSummitParkingSurface = (points: readonly RoadPoint[]) => {
       const heights = local.map(p => sample(p.x, p.z))
       const n = paintPositions.length / 3
       local.forEach((p, j) => paintPositions.push(p.x, heights[j] + PARKING_PAINT_CLEARANCE, p.z))
+      for (const t of [i / steps, (i + 1) / steps]) {
+        const along = phase + t * len / ROAD_PAINT_PERIOD_METERS
+        paintUvs.push(0, along, 1, along)
+      }
       paintIndices.push(n, n + 1, n + 2, n + 1, n + 3, n + 2)
     }
   }
-  return { layout, heightAt: sample, surface, markings: geometry(paintPositions, paintIndices) }
+  return { layout, heightAt: sample, surface, markings: geometry(paintPositions, paintIndices, paintUvs) }
 }

@@ -76,12 +76,13 @@ assert.equal(shouldKeepForestTree(nearRoadX, nearRoadZ, 2, ROAD_RENDER_POINTS, r
 assert.equal(shouldKeepForestTree(clearTreeX, clearTreeZ, 2, ROAD_RENDER_POINTS, routeSegmentIndex, layout), true, '道路から離れた樹木が誤って除外されます')
 
 assert.ok(worldSource.includes('const SummitParking ='), '山頂駐車場コンポーネントがありません')
-assert.ok(worldSource.includes('<SummitParking parking={parking} normalTexture={roadNormalTexture} />'), '山頂駐車場がワールドに配置されていません')
+assert.ok(worldSource.includes('<SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />'), '山頂駐車場がワールドに配置されていません')
 assert.ok(worldSource.includes('<mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />')
   && worldSource.includes('createRoadParkingCollision(renderGeometry, parking)')
   && worldSource.includes('<TrimeshCollider args={roadCollider} />'), '駐車場と道路の衝突面が接続されていません')
 assert.ok(worldSource.includes("context.fillText('日本平ホテル'"), 'ホテル名の文字案内板がありません')
-assert.ok(worldSource.includes('<mesh geometry={parking.markings}>'), '駐車区画線がありません')
+assert.ok(worldSource.includes('<mesh geometry={parking.markings} material={paintMaterial} receiveShadow />')
+  && worldSource.includes('new MeshStandardMaterial({ map: whitePaint, roughness: 0.88, side: DoubleSide })'), '駐車区画線の材質がありません')
 assert.ok(outline.length >= 20, '公開外形の点が不足しています')
 
 const surface = createSummitParkingSurface(ROAD_RENDER_POINTS)
@@ -105,7 +106,15 @@ for (const [wx, wz] of [[2390, 840], [2410, 840], [2370, 870], [2335, 837], [239
   }
 }
 const paint = surface.markings.getAttribute('position')
+const paintUv = surface.markings.getAttribute('uv')
 assert.ok(paint.count > 1000, '画像で判読した区画線がありません')
+assert.equal(paintUv.count, paint.count, '区画線のUV数')
+for (let i = 0; i < paint.count; i += 4) {
+  assert.deepEqual([0, 1, 2, 3].map(j => paintUv.getX(i + j)), [0, 1, 0, 1])
+  const length = Math.hypot(paint.getX(i + 2) - paint.getX(i), paint.getZ(i + 2) - paint.getZ(i))
+  closeTo((paintUv.getY(i + 2) - paintUv.getY(i)) * 12, length, 0.001, '塗装模様の距離尺度')
+  closeTo(paintUv.getY(i), paintUv.getY(i + 1), 1e-6, '塗装模様の横断位置')
+}
 for (let i = 0; i < paint.count; i++) {
   const delta = paint.getY(i) - surface.heightAt(paint.getX(i), paint.getZ(i))
   closeTo(delta, 0.012, 0.0001, '区画線の高さ')
