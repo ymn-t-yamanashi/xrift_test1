@@ -39,6 +39,22 @@ assert.ok(radius <= 0.92 && height > 1 && height < 1.6, '低木の外形が配�
 const triangles = position.count / 3
 assert.ok(triangles < 800, '低木形状の三角形数が予算を超えています')
 geometry.dispose()
+for (const [name, shrub] of [
+  ['近景', data.createRoadsideShrubGeometry()],
+  ['遠景', data.createDistantRoadsideShrubGeometry()],
+]) {
+  const p = shrub.getAttribute('position'), n = shrub.getAttribute('normal')
+  assert.equal(p.count, n.count)
+  assert.equal(p.count, shrub.getAttribute('uv').count)
+  let radius = 0, top = -Infinity
+  for (let i = 0; i < p.count; i++) {
+    radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)))
+    top = Math.max(top, p.getY(i))
+    assert.ok(Number.isFinite(n.getX(i) + n.getY(i) + n.getZ(i)))
+  }
+  assert.ok(radius <= 0.9 && top > 0.5 && top < 0.9, name + '低木が配置範囲を超えています')
+  shrub.dispose()
+}
 const surface = data.createThicketSurfaceTexture()
 const { data: pixels, width, height: textureHeight } = surface.image
 assert.ok(pixels.some((value, i) => i % 4 === 3 && value === 0), '葉群に透けがありません')

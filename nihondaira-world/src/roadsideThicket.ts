@@ -101,6 +101,47 @@ export const createThicketGeometry = () => {
   return geometry
 }
 
+// 道路脇の低木は配置原点を株の中心に置く。近景は枝葉を共有する。
+export const createRoadsideShrubGeometry = () => {
+  const geometry = createThicketGeometry()
+  geometry.scale(0.97, 0.85, 0.97)
+  geometry.translate(0, -0.48, 0)
+  return geometry
+}
+
+// 遠景では葉群を少数の丸い房にまとめ、近景と同じ範囲に収める。
+export const createDistantRoadsideShrubGeometry = () => {
+  const positions: number[] = [], normals: number[] = [], colors: number[] = [], uvs: number[] = []
+  const lobe = new IcosahedronGeometry(1, 0)
+  const p = lobe.getAttribute('position'), uv = lobe.getAttribute('uv')
+  const palette = [new Color('#496636'), new Color('#58743c'), new Color('#627e42')]
+  for (let branch = 0; branch < 7; branch++) {
+    const angle = branch * 2.39996
+    const radius = branch === 0 ? 0.04 : 0.42
+    const center = new Vector3(Math.cos(angle) * radius, 0.01 + (branch % 3) * 0.19, Math.sin(angle) * radius)
+    const size = new Vector3(0.42, 0.36, 0.42)
+    const color = palette[branch % palette.length]
+    for (let i = 0; i < p.count; i++) {
+      const v = new Vector3(p.getX(i), p.getY(i), p.getZ(i))
+      const n = v.clone().divide(size).normalize()
+      const point = v.clone().multiply(size).add(center)
+      const shade = 0.88 + v.y * 0.12
+      positions.push(point.x, point.y, point.z)
+      normals.push(n.x, n.y, n.z)
+      colors.push(color.r * shade, color.g * shade, color.b * shade)
+      uvs.push(uv.getX(i) + branch * 0.173, uv.getY(i) + branch * 0.287)
+    }
+  }
+  lobe.dispose()
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
 export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
   const index = createRouteSegmentIndex(points)
   const plants: Array<{ position: [number, number, number]; distanceMeters: number; side: number; scale: number; heightScale: number; yaw: number; tint: string }> = []

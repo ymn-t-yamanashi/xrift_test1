@@ -194,7 +194,7 @@ const uvAttribute = "setAttribute(" + String.fromCharCode(39) + "uv";
 if (!worldSource.includes(uvAttribute)) {
   throw new Error("道路メッシュのテクスチャUVがありません");
 }
-if (!worldSource.includes("map: roadTexture") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: foliageTexture") || !worldSource.includes("map: needleTexture") || !worldSource.includes("flatShading: true")) {
+if (!worldSource.includes("map: roadTexture") || !worldSource.includes("map: barkTexture") || !worldSource.includes("map: shrubSurface") || !worldSource.includes("map: needleTexture") || !worldSource.includes("createRoadsideShrubGeometry")) {
   throw new Error("道路・木のテクスチャ接続がありません");
 }
 const vegetationChecks = [
@@ -208,7 +208,7 @@ const vegetationChecks = [
   ["separate conifer needle texture", foliageTextureSource.includes("export const createNeedleTexture") && worldSource.includes("map: needleTexture") && worldSource.includes("needleMaterial")],
   ["leaf-shaped broadleaf texture", foliageTextureSource.includes("export const createFoliageTexture") && foliageTextureSource.includes("0.9 + sample(index + 203) * 1.8") && foliageTextureSource.includes("fillWrappedEllipse")],
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, color)") && worldSource.includes("matrix: coniferCanopy, color: canopyColor") && worldSource.includes("matrix: broadleafCanopy, color: canopyColor")],
-  ["tree and shrub instances", ["coniferTrunks", "broadleafTrunks"].every((name) => worldSource.includes(`<SpatialInstances instances={treeInstances.${name}}`)) && ["coniferCanopies", "broadleafCanopies"].every((name) => worldSource.includes(`<CanopyInstances instances={treeInstances.${name}}`)) && worldSource.includes("<SpatialInstances instances={shrubInstances}")],
+  ["tree and shrub instances", ["coniferTrunks", "broadleafTrunks"].every((name) => worldSource.includes(`<SpatialInstances instances={treeInstances.${name}}`)) && ["coniferCanopies", "broadleafCanopies"].every((name) => worldSource.includes(`<CanopyInstances instances={treeInstances.${name}}`)) && worldSource.includes("<CanopyInstances instances={shrubInstances}") && worldSource.includes("farGeometry={distantShrubGeometry}")],
   ["vegetation spacing", forestSpacing === 8 && shrubSpacing === 40 && worldSource.includes("WORLD_CONFIG.forestSpacingMeters") && worldSource.includes("WORLD_CONFIG.shrubSpacingMeters")],
   ["tree species variation", worldSource.includes("species: mapped === ") && worldSource.includes("variation(point.distanceMeters, side, row, 4)")],
   ["hemisphere lighting", worldSource.includes("<hemisphereLight args={[" + String.fromCharCode(39) + "#d8e5eb" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "#5d5945" + String.fromCharCode(39) + ", 0.55]} />")],
