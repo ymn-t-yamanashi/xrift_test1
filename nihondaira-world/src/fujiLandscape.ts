@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { FUJI_GRID_AXIS, FUJI_GRID_HEIGHTS } from './fujiElevationData'
+import { createFujiMeshIndices } from './fujiMeshIndices'
 
 // 国土地理院「日本の主な山岳」の剣ヶ峯。座標は道路と同じ東・南向きの軸へ変換する。
 export const FUJI_SUMMIT = { latitude: 35 + 21 / 60 + 39 / 3600, longitude: 138 + 43 / 60 + 39 / 3600, altitude: 3776 }
@@ -32,7 +33,7 @@ export const getFujiProjection = (cameraX: number, cameraY: number, cameraZ: num
 
 // 公開標高で山体を形成する。雪線と大気による色の変化は推定する。
 export const createFujiGeometry = () => {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = []
+  const positions: number[] = [], colors: number[] = []
   const axis = FUJI_GRID_AXIS, size = axis.length, missing = -32768
   const rock = new Color('#597186'), lower = new Color('#8199a9')
   const snow = new Color('#e6edef'), haze = new Color('#b7c9d3')
@@ -61,12 +62,7 @@ export const createFujiGeometry = () => {
       colors.push(color.r, color.g, color.b)
     }
   }
-  for (let j = 0; j < size - 1; j += 1) for (let i = 0; i < size - 1; i += 1) {
-    const a = j * size + i, b = a + 1, c = a + size, d = c + 1
-    if (Math.hypot((axis[i] + axis[i + 1]) / 2, (axis[j] + axis[j + 1]) / 2) > 13000) continue
-    if ([a, b, c, d].some(index => FUJI_GRID_HEIGHTS[index] === missing)) continue
-    indices.push(a, c, b, b, c, d)
-  }
+  const indices = createFujiMeshIndices(axis, FUJI_GRID_HEIGHTS, positions, colors)
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
