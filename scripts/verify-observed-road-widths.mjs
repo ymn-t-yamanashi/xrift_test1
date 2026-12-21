@@ -14,7 +14,7 @@ const bundle = await build({ stdin: {
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const csv = await readFile(new URL('../docs/data/shizuoka-ortho-road-widths.csv', import.meta.url), 'utf8')
 const rows = csv.trim().split('\n').slice(1).map(line => line.split(',').map(Number))
-assert.equal(rows.length, 57)
+assert.equal(rows.length, 61)
 let baselineError = 0, observedError = 0
 for (const [station, negative, positive, score] of rows) {
   assert.ok(score >= 25 && Math.abs(negative - positive) <= 1.6)
