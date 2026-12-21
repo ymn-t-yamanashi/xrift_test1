@@ -42,7 +42,7 @@ import { createDetailedConiferCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getVegetationGroundTint } from './vegetationGroundTint'
-import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE } from './forestInfill'
+import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
@@ -78,7 +78,7 @@ import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTextu
 import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialMedianGeometry } from './aerialRoadMedian'
-import { createAerialCanopyTrees, isAerialCanopyCovered } from './aerialCanopy'
+import { createAerialCanopyTrees, createOuterCanopyTrees, isAerialCanopyCovered } from './aerialCanopy'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -2866,8 +2866,21 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
 
+    const outerTrees = createOuterCanopyTrees((x, z, scale) =>
+      shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
+      && !isNearMappedBuilding(x, z, scale * 1.2) && isClearOfMuseumSign(x, z, scale * 1.2))
+    const outerInfill: ForestInfillTree[] = []
+    for (const tree of outerTrees) {
+      const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
+      const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
+      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout)) continue
+      outerInfill.push({ x: tree.x, y: height, z: tree.z, species: tree.species,
+        scale: [tree.scale, tree.scale, tree.scale * (0.83 + tree.foliageHue * 0.17)],
+        yaw: tree.foliageHue * Math.PI * 2, shade: 0.8 + tree.foliageLightness * 0.2, near: true })
+    }
+
     const woodland = createWoodlandTrees(points, routeSegmentIndex,
-      trees.map(({ position }) => ({ x: position[0], z: position[2] })),
+      [...trees.map(({ position }) => ({ x: position[0], z: position[2] })), ...outerInfill],
       (x, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
         && !isNearMappedBuilding(x, z, scale * 1.2)
         && isClearOfMuseumSign(x, z, scale * 1.2))
@@ -2878,13 +2891,14 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, species: tree.species, woodland: true,
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
-    const treePositions = trees.map(({ position }) => ({ x: position[0], z: position[2] }))
+    const treePositions = [...trees.map(({ position }) => ({ x: position[0], z: position[2] })),
+      ...outerInfill.map(({ x, z }) => ({ x, z }))]
     const infill = createForestInfill(points, routeSegmentIndex, treePositions,
       (x, y, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
         && !isNearMappedBuilding(x, z, scale * 1.2)
         && isTreeClearOfUtilityLines(x, y, z, scale, utilityLayout))
     const distantTrees = infill.filter((tree) => !tree.near)
-    const nearTrees = infill.filter((tree) => tree.near)
+    const nearTrees = [...outerInfill, ...infill.filter((tree) => tree.near)]
     for (const tree of infill) {
       if (!tree.near) continue
       treePositions.push({ x: tree.x, z: tree.z })
@@ -3147,10 +3161,10 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
         maxDistance={300} cellSize={64} castShadow={false} />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={woodlandBroadleafGeometry}
         farGeometry={distantBroadleafGeometry} material={broadleafMaterial} castShadow={false} receiveShadow={false}
-        nearDistance={65} maxDistance={160} cellSize={32} individualDistance />
+        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
       <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={woodlandCanopyGeometry}
         farGeometry={distantCanopyGeometry} material={needleMaterial} castShadow={false} receiveShadow={false}
-        nearDistance={65} maxDistance={160} cellSize={32} individualDistance />
+        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
       <SpatialInstances instances={nearInfillInstances.broadleaf} geometry={broadleafWoodGeometry} material={barkMaterial}
         maxDistance={160} cellSize={64} castShadow={false} />
       <SpatialInstances instances={nearInfillInstances.conifer} geometry={trunkGeometry} material={barkMaterial}

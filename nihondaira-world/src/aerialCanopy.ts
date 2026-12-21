@@ -2,9 +2,20 @@ import { AERIAL_CANOPY_CANDIDATES, AERIAL_CANOPY_COVERAGE } from './aerialCanopy
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { ROAD_CENTERLINE_POINTS } from './route'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
+import { getForestLandUseCoverage } from './landUseTint'
+import { OUTER_CANOPY_CANDIDATES, OUTER_CANOPY_COVERAGE } from './outerCanopyData'
 
 export const isAerialCanopyCovered = (station: number) =>
   AERIAL_CANOPY_COVERAGE.some(([from, to]) => station >= from && station < to)
+
+// 画像の揃う側と駅程だけで林内の推定配置を置き換える。
+export const isOuterCanopyCovered = (station: number, signedDistance: number) => {
+  const distance = Math.abs(signedDistance)
+  if (distance < 27 || distance > 57) return false
+  const side = Math.sign(signedDistance)
+  return OUTER_CANOPY_COVERAGE.some(([s, ranges]) => s === side
+    && ranges.some(([from, to]) => station >= from && station < to))
+}
 
 const variation = (station: number, offset: number, seed: number) => {
   let n = Math.imul(Math.round(station * 2) + 1, 0x45d9f3b)
@@ -34,6 +45,20 @@ export const createAerialCanopyTrees = (
     : 2.1 + variation(station, offset, 1) * 1.2
   if (isNearNonForestVegetation(x, z, scale * 0.6) || !canPlace(x, z, scale)) return []
   const mapped = getVegetationKind(x, z)
+  const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
+    : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
+  return [{ x, z, scale, species, station, offset,
+    foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
+})
+
+export const createOuterCanopyTrees = (
+  canPlace: (x: number, z: number, scale: number) => boolean,
+) => OUTER_CANOPY_CANDIDATES.flatMap(([station, offset]) => {
+  const { x, z } = getAerialCanopyPosition(station, offset)
+  const scale = 2.1 + variation(station, offset, 1) * 1.2
+  const mapped = getVegetationKind(x, z)
+  if (mapped === null && getForestLandUseCoverage(x, z) < 0.72) return []
+  if (isNearNonForestVegetation(x, z, scale * 0.6) || !canPlace(x, z, scale)) return []
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
   return [{ x, z, scale, species, station, offset,

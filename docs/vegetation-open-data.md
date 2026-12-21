@@ -66,3 +66,14 @@ node scripts/verify-aerial-canopy.mjs
 ```
 
 画像自体はワールドやリポジトリに収録しない。ローカル画面は `/bench/?preview-aerial-marks=6000` で確認できる。
+
+### 道路から奥の樹冠
+
+同じ2021年オルソ画像の左右27〜57mで樹冠候補を追加した。片側ごとに24〜60mの画像が揃う20m区間を判定し、照合できた区間の林内推定配置を置き換える。画像が揃わない区間と範囲外は従来の推定配置を使う。植生図・土地利用・道路・建物等との離隔を検査する。抽出した6,304候補のうち、道路と建物等の検査を通る候補は5,349点だった。架空線との離隔によって実際の配置数はさらに減る。
+
+樹冠の明暗から得た候補で、幹位置・樹種・樹高は推定。樹木以外の緑地の誤判定や、撮影後の変化は未確認。元画像は同梱しない。
+
+```sh
+python3 scripts/extract-shizuoka-canopy.py --outer --cache /path/to/ortho-cache --output /tmp/outerCanopyData.ts
+node scripts/verify-outer-canopy.mjs
+```

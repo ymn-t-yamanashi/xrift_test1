@@ -7,6 +7,7 @@ import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSp
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
 import type { RoadPoint } from './route'
+import { isOuterCanopyCovered } from './aerialCanopy'
 
 export const FOREST_INFILL_SPACING = 10
 export const FOREST_INFILL_MIN_DISTANCE = 25
@@ -60,6 +61,7 @@ export const createForestInfill = (
       const coverage = mapped === null ? getForestLandUseCoverage(x, z) : isMappedForest(mapped) ? 1 : 0
       if (coverage < 0.72 || random(col, row, 3) > coverage * 0.94) continue
       const projection = getNearestRouteProjection(x, z, points, index)
+      if (isOuterCanopyCovered(projection.nearestDistanceMeters, projection.signedLateralDistance)) continue
       if (projection.nearestDistance < FOREST_INFILL_MIN_DISTANCE
         || projection.nearestDistance > FOREST_INFILL_MAX_DISTANCE || !clear(x, z)) continue
       // 既存の山側林内樹木と重なる境界は徐々に密度を増やす。

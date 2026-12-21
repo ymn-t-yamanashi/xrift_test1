@@ -5,6 +5,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './woodland'
+      export { isOuterCanopyCovered } from './aerialCanopy'
       export { getWoodlandLandUseWeight } from './landUseTint'
       export { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
       export { ROAD_RENDER_POINTS } from './roadGeometry'
@@ -19,7 +20,7 @@ const points = data.ROAD_RENDER_POINTS
 const index = data.createRouteSegmentIndex(points)
 const trees = data.createWoodlandTrees(points, index, [], () => true)
 assert.deepEqual(trees, data.createWoodlandTrees(points, index, [], () => true), '配置が再現できません')
-assert.ok(trees.length > 750 && trees.length < 1000, `奥行きの樹木数が範囲外です ${trees.length}`)
+assert.ok(trees.length > 150 && trees.length < 450, `画像未照合域の樹木数が範囲外です ${trees.length}`)
 // 植生図の区画内では森林だけを使い、区画外は土地利用で判定する。
 for (const tree of trees) {
   assert.equal(data.isNearNonForestVegetation(tree.x, tree.z, tree.scale * 0.6), false, '非森林区画に樹冠が入っています')
@@ -36,6 +37,8 @@ const occupied = new Map(), cell = data.WOODLAND_MIN_SPACING
 const sections = new Set(), sides = new Set()
 for (const tree of trees) {
   const projection = data.getNearestRouteProjection(tree.x, tree.z, points, index)
+  assert.equal(data.isOuterCanopyCovered(projection.nearestDistanceMeters, projection.signedLateralDistance), false,
+    '画像照合域に推定樹木が重複しています')
   assert.ok(projection.nearestDistance >= 27 && projection.nearestDistance <= 65, '道路との距離が範囲外です')
   const section = data.WOODLAND_SECTIONS.findIndex(({ from, to }) =>
     projection.nearestDistanceMeters >= from - 120 && projection.nearestDistanceMeters <= to + 120)

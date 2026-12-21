@@ -3,6 +3,7 @@ import { getWoodlandLandUseWeight } from './landUseTint'
 import { getVegetationKind, isMappedForest, isNearNonForestVegetation } from './vegetationMap'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { isOuterCanopyCovered } from './aerialCanopy'
 
 // 樹林が見える区間の奥行きを推定する。範囲と密度は測量値ではない。
 export const WOODLAND_SECTIONS = [
@@ -70,6 +71,7 @@ export const createWoodlandTrees = (
         if (mapped !== null && !isMappedForest(mapped)) continue
         if (mapped === null && sample(station, side, row, 7) > getWoodlandLandUseWeight(x, z)) continue
         const projection = getNearestRouteProjection(x, z, points, index)
+        if (isOuterCanopyCovered(projection.nearestDistanceMeters, projection.signedLateralDistance)) continue
         if (projection.nearestDistance < 27 || projection.nearestDistance > 65
           || Math.abs(projection.nearestDistanceMeters - along) > 120) continue
         const scale = 2.1 + sample(station, side, row, 3) * 1.15
