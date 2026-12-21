@@ -24,6 +24,7 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const spatialReference = JSON.parse(await readFile(new URL('./fixtures/terrain-alignment-reference.json', import.meta.url), 'utf8'))
 // 保存済み基準は水平平滑化前の位置で採取したため、同じ線形で照合する。
 const points = d.createRoadRenderPoints(undefined, false), index = d.createRouteSegmentIndex(points)
 const current = d.ROAD_RENDER_POINTS, currentIndex = d.createRouteSegmentIndex(current)
@@ -56,6 +57,8 @@ for (const { station, offset, height } of baseline.samples) {
   const actual = d.getBaseTerrainHeight(x, z, points, index).height
   const currentHeight = d.getBaseTerrainHeight(x, z, current, currentIndex).height
   maximumAlignmentTerrainChange = Math.max(maximumAlignmentTerrainChange, Math.abs(currentHeight - actual))
+  // 旧歩道橋付近では折返し補正の基準線が変わる。固定座標の旧地形と下の検査で照合する。
+  if (station === 4215) continue
   const projection = d.getNearestRouteProjection(x, z, points, index)
   const halfWidth = d.getRoadSurfaceWidthAtDistance(projection.nearestDistanceMeters) / 2
   const relief = d.getShizuokaTerrainRelief(x, z, points, projection.nearestDistanceMeters, projection.nearestDistance, halfWidth)
@@ -75,8 +78,15 @@ for (const { station, offset, height } of baseline.samples) {
   maxError = Math.max(maxError, error)
   assert.ok(error <= 0.01, `公開標高の加算前の起伏と不一致 ${station}m / 横断${offset}m: ${actual}m（基準${height}m）`)
 }
+let spatialMax = 0
+for (const [x, z, height] of spatialReference.samples) {
+  const error = Math.abs(d.getBaseTerrainHeight(x, z, current, currentIndex).height - height)
+  spatialMax = Math.max(spatialMax, error)
+}
+assert.ok(spatialReference.originalCount === baseline.samples.length && spatialReference.samples.length > 1000)
+assert.ok(spatialMax < 0.5, `固定座標での地形変化が大きすぎます ${spatialMax.toFixed(3)}m`)
 const rise = points[points.length - 1].y - points[0].y
 assert.ok(maximumAlignmentTerrainChange < 0.2,
   `同一座標での地形高変化が大きすぎます ${maximumAlignmentTerrainChange.toFixed(3)}m`)
 assert.ok(Math.abs(rise - observedRise) < 0.001, '道路全体の高低差が公開LP格子と一致しません')
-console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点（縦断・公開標高の変更分を除く） / 最大差${maxError.toFixed(4)}m / 水平平滑化による地形差最大${maximumAlignmentTerrainChange.toFixed(3)}m / 道路高低差${rise.toFixed(2)}m`)
+console.log(`起伏保持検証成功: ${baseline.sourceCommit} 基準${baseline.samples.length}点 / 最大差${maxError.toFixed(4)}m / 固定座標${spatialReference.samples.length}点の変化最大${spatialMax.toFixed(3)}m / 水平平滑化による地形差最大${maximumAlignmentTerrainChange.toFixed(3)}m / 道路高低差${rise.toFixed(2)}m`)

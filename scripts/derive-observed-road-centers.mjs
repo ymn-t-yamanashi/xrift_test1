@@ -4,7 +4,11 @@ const csvPath = new URL('../docs/data/shizuoka-ortho-road-widths.csv', import.me
 const outputPath = new URL('../nihondaira-world/src/observedRoadCenters.ts', import.meta.url)
 const rows = (await readFile(csvPath, 'utf8')).trim().split('\n').slice(1)
   .map(line => line.split(',').map(Number))
-const ranges = [[105, 205], [1960, 2045], [3610, 3690], [4275, 4385], [4780, 4860], [5170, 5235], [6385, 6470]]
+const extensionRows = (await readFile(new URL('../docs/data/shizuoka-ortho-road-edge-extensions.csv', import.meta.url), 'utf8'))
+  .trim().split('\n').slice(1).map(line => line.split(',').map(Number))
+rows.push(...extensionRows)
+const ranges = [[105, 205], [1960, 2045], [3610, 3690], [4160, 4220], [4275, 4385],
+  [4780, 4860], [5170, 5235], [5805, 5870], [6385, 6520]]
 const smoothstep = t => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x) }
 const sections = ranges.map(([from, to]) => {
   const samples = rows.filter(([station]) => station > from && station < to)

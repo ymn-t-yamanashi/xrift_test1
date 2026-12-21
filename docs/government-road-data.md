@@ -202,3 +202,17 @@ node scripts/verify-aerial-curve-markings.mjs
 約2,656〜2,769mの片側車線には黄色い山形表示が連続する。樹冠で判別しにくい箇所を除き、画像から推定した25個を追加した。既存の赤い表示13個と合わせた38個の局所明度差は中央値37.3。黄色い表示の端はモデルの中央線と舗装端に重ならないよう調整した。間隔・線幅・色は概算で、2021年以降の現況は未確認。俯瞰は `/bench/?preview-aerial-marks=yellow`、徒歩視点は `/bench/?preview-aerial-marks=2730` で確認できる。
 
 約4,804〜4,866mの片側車線に赤い山形表示14個を追加した。画像の赤成分と周辺舗装との差の中央値は6.6。樹冠や影で判別しにくい箇所は除外した。表示の端は中央線と舗装端から離して配置する。色・幅・位置は推定で、現況は未確認。徒歩視点は `/bench/?preview-aerial-marks=4800` で確認できる。
+
+## 白線照合の追加区間
+
+県の2021年オルソ画像で4,175〜4,205m、5,820〜5,855m、6,480〜6,505mの両側白線候補を5m間隔で抽出した。候補は横断方向の明度差と前後0.4mの照合で選ぶ。幅は前後6mの加重平均、中心位置は両側候補の中点を前後8mで加重平均し、区間端で既存線形へつなぐ。縦断と距離標は維持する。6,385mからの既存区間と6,520mまでの追加区間は中心補正を連続させた。
+
+生成に使わなかった中間18断面のうち、明度差40以上の17断面で幅のRMSEは0.75→0.32m、白線位置は0.55→0.27mだった。画像の候補に対する差で、実測誤差を示さない。影や柵の取り違え、撮影後の変化は残る。候補と中間断面は [追加候補](data/shizuoka-ortho-road-edge-extensions.csv) と [中間断面](data/shizuoka-ortho-road-edge-holdout.csv) に記録した。
+
+```sh
+python3 scripts/extract-shizuoka-road-edge-extensions.py --cache /path/to/ortho-cache --check
+python3 scripts/extract-shizuoka-road-edge-extensions.py --cache /path/to/ortho-cache --holdout --check
+node scripts/derive-observed-road-width-extensions.mjs --check
+node scripts/derive-observed-road-centers.mjs --check
+node scripts/verify-observed-road-widths.mjs
+```

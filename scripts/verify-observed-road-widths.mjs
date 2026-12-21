@@ -54,6 +54,39 @@ for (const [station, negative, positive] of rows) {
   originalPositionError += error(original)
   correctedPositionError += error(d.ROAD_RENDER_POINTS)
 }
+
+// 生成に使用しなかった中間断面で、幅と両側の白線位置を照合する。
+const holdout = (await readFile(new URL('../docs/data/shizuoka-ortho-road-edge-holdout.csv', import.meta.url), 'utf8'))
+  .trim().split('\n').slice(1).map(line => line.split(',').map(Number))
+let holdoutBefore = 0, holdoutAfter = 0, widthBefore = 0, widthAfter = 0, accepted = 0
+for (const [station, negative, positive, score] of holdout) {
+  if (score < 40) continue
+  accepted++
+  const a = rawAt(station - 0.5), b = rawAt(station + 0.5), origin = rawAt(station)
+  const length = Math.hypot(b.x - a.x, b.z - a.z)
+  const nx = -(b.z - a.z) / length, nz = (b.x - a.x) / length
+  const positionError = (points, width) => {
+    const center = d.getRoadRenderPointAtDistance(station, points)
+    const normal = d.getRoadCorridorNormalAtDistance(points, station)
+    return [-1, 1].reduce((sum, side) => {
+      const x = center.x + side * (width / 2 - 0.18) * normal.x - origin.x
+      const z = center.z + side * (width / 2 - 0.18) * normal.z - origin.z
+      return sum + (x * nx + z * nz - (side < 0 ? -negative : positive)) ** 2
+    }, 0)
+  }
+  const before = d.getCensusRoadWidthAtDistance(station), after = d.getRoadWidthAtDistance(station)
+  widthBefore += (before - 0.36 - negative - positive) ** 2
+  widthAfter += (after - 0.36 - negative - positive) ** 2
+  holdoutBefore += positionError(original, before)
+  holdoutAfter += positionError(d.ROAD_RENDER_POINTS, after)
+}
+assert.ok(accepted >= 15 && accepted < holdout.length)
+assert.ok(widthAfter < widthBefore, '追加区間の未使用断面で幅が改善していません')
+assert.ok(holdoutAfter < holdoutBefore, '追加区間の未使用断面で白線位置が改善していません')
+console.log('追加区間の未使用断面 ' + accepted + '/' + holdout.length + ' / 幅RMSE '
+  + Math.sqrt(widthBefore / accepted).toFixed(2) + '→' + Math.sqrt(widthAfter / accepted).toFixed(2)
+  + 'm / 白線位置RMSE ' + Math.sqrt(holdoutBefore / (accepted * 2)).toFixed(2) + '→'
+  + Math.sqrt(holdoutAfter / (accepted * 2)).toFixed(2) + 'm')
 assert.ok(correctedPositionError < originalPositionError * 0.65, '白線位置の横方向誤差が十分に減っていません')
 const sourceHeights = new Map(d.ROAD_CENTERLINE_POINTS.map(p => [p.distanceMeters, p.y]))
 for (let i = 0; i < original.length; i++) {

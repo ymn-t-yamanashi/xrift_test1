@@ -1,5 +1,7 @@
 # 静岡県オープンデータによる標高照合
 
+道路の水平補正を変更した際は、過去の地形を同じワールド座標で比較する。旧歩道橋付近では折返し補正があるため、旧線形を前提とする起伏の逆算に差が出る。固定座標の参照値は `scripts/fixtures/terrain-alignment-reference.json` に記録した。コミット `c0a530f` の地形と追加区間を含む2,799地点で照合する。参照値は `node scripts/derive-terrain-alignment-reference.mjs c0a530f` で再生成できる。
+
 ## 公開資料の再確認
 
 静岡県の[VIRTUAL SHIZUOKA](https://virtualshizuokaproject.my.canva.site/)は点群、地表データ、オルソ画像などを公開している。利用する中・西部データの出典とCC BY 4.0の選択は下記に記す。国土地理院の[基盤地図情報](https://www.gsi.go.jp/kiban/index.html)にも1m・5m・10mの標高モデルがある。地域で整備方法と精度が異なり、詳細は[仕様](https://service.gsi.go.jp/kiban/app/help/)で確認できる。現行の地形には取得済みの静岡県標高を引き続き使用する。道路構造物の実測高さは未確認。
