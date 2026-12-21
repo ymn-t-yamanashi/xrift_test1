@@ -46,7 +46,7 @@ for (let i = 0; i < 100; i += 1) {
   assert.ok(Math.abs(rough - surface.getRoadSurfaceRoughness(u + 1, v)) < 1e-9)
   assert.ok(Math.abs(rough - surface.getRoadSurfaceRoughness(u, v + 1)) < 1e-9)
   const tint = surface.getRoadWeatheringTint(i * 17, u)
-  assert.ok(tint.every((value) => Number.isFinite(value) && value > 0.86 && value < 1.13))
+  assert.ok(tint.every((value) => Number.isFinite(value) && value > 0.81 && value < 1.15))
   const nearby = surface.getRoadWeatheringTint(i * 17 + 0.001, u)
   assert.ok(tint.every((value, channel) => Math.abs(value - nearby[channel]) < 0.0001))
 }

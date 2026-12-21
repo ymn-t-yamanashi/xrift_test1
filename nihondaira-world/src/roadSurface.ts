@@ -1,3 +1,5 @@
+import { ROAD_APPEARANCE } from './shizuokaRoadAppearance'
+
 export const ROAD_SURFACE_TEXTURE_SIZE = 512
 
 const hash = (x: number, y: number, seed: number) => {
@@ -58,13 +60,24 @@ const stationField = (distance: number, scale: number, seed: number) => {
   return mix(hash(cell, 0, seed), hash(cell + 1, 0, seed), smooth(position - cell))
 }
 
+// オルソの明度候補から推定した補正。左右の候補を路面内で連続させる。
+export const getRoadAppearanceCorrection = (distance: number, lateral: number) => {
+  if (distance <= ROAD_APPEARANCE[0][0] || distance >= ROAD_APPEARANCE[ROAD_APPEARANCE.length - 1][0]) return 0
+  const index = Math.min(ROAD_APPEARANCE.length - 2, Math.floor((distance - ROAD_APPEARANCE[0][0]) / 5))
+  const a = ROAD_APPEARANCE[index], b = ROAD_APPEARANCE[index + 1]
+  const t = smooth((distance - a[0]) / (b[0] - a[0]))
+  const left = mix(a[1], b[1], t) / 1000, right = mix(a[2], b[2], t) / 1000
+  // 負の横断方向はUVの大きい側に対応する。
+  return mix(right, left, smooth(Math.max(0, Math.min(1, (lateral - 0.25) * 2))))
+}
+
 export const getRoadWeatheringTint = (distance: number, lateral: number): [number, number, number] => {
   const side = Math.max(0, Math.min(1, lateral))
   const left = stationField(distance, 39, 1201) * 0.65 + stationField(distance, 11, 1301) * 0.35
   const right = stationField(distance, 53, 1401) * 0.65 + stationField(distance, 14, 1501) * 0.35
   const age = mix(left, right, smooth(side))
   const broad = stationField(distance, 145, 1601) - 0.5
-  const value = 0.90 + age * 0.16 + broad * 0.07
+  const value = (0.90 + age * 0.16 + broad * 0.07) * (1 + getRoadAppearanceCorrection(distance, side))
   return [value * (1 + broad * 0.018), value, value * (1 - broad * 0.018)]
 }
 

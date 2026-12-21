@@ -300,3 +300,20 @@ node scripts/verify-shizuoka-road-network-profiles.mjs
 静岡市の[都市再生整備計画](https://www.city.shizuoka.lg.jp/documents/7528/000081865.pdf#page=2)は、市道池田日本平線で休日に動物園の入庫待ちや山頂への交通が集中し、動物園入口交差点の右折待ちも課題と記載している。交差点を確認する際の参考にする。資料だけでは右折車線の実寸や信号の現況を確定できないため、道路形状と信号位置は変更しない。
 
 静岡市の[日本平公園基本計画改定資料](https://www.city.shizuoka.lg.jp/documents/59691/20261125001.pdf#page=3)は将来の整備方針を示す。体験茶畑や新しい施設は計画として扱い、現況の設備として追加しない。
+
+## 路面の位置別の色むら
+
+静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像をCC BY 4.0で加工した。描画中心線の左右1.0〜2.3mで各3点の平均RGBの中央値を取り、5m間隔の生成用断面と2.5mずらした照合用断面を[CSV](data/shizuoka-road-appearance.csv)に記録した。原画像は同梱しない。隧道と山頂交差部は対象外。
+
+周囲75mの明度中央値を基準に、ばらつきの小さい近傍候補から補正を生成する。両側に共通する暗部と左右差は樹影の可能性を考慮して弱め、線形色空間での補正を最大±7.5%に制限した。左右と距離方向は連続補間する。色むらは画像明度に基づく推定で、舗装材・補修履歴の実測値ではない。樹影や撮影時の照明は完全には除去できず、2021年以降の現況は未確認。
+
+生成に使わない中間断面の明度指標RMSは左689断面で0.1461→0.1325、右590断面で0.1446→0.1304。画像由来の指標との比較で、現地の反射率精度を示さない。道路形状と衝突面は変更せず、既存の頂点色を利用する。
+
+```sh
+uv run --no-project --with pillow --with mapbox-vector-tile --with pyproj --with shapely python scripts/extract-shizuoka-road-appearance.py --cache /path/to/ortho-cache --output docs/data/shizuoka-road-appearance.csv --check
+python3 scripts/derive-shizuoka-road-appearance.py --check
+python3 scripts/verify-shizuoka-road-appearance.py
+node scripts/verify-road-appearance.mjs
+```
+
+未取得の図郭が必要な場合は抽出に `--fetch` を付ける。道路中心線を変更した際は画像との対応を再照合する。
