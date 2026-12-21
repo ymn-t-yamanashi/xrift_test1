@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs/data/shizuoka-ground-profile.csv"
-LP_SOURCE = ROOT / "docs/data/shizuoka-lp-dense-profile.csv"
+LP_SOURCE = ROOT / "docs/data/shizuoka-render-profile.csv"
 PROFILE = ROOT / "nihondaira-world/src/shizuokaRoadProfile.ts"
 ROUTE = ROOT / "nihondaira-world/src/route.ts"
 # 隧道の地表面は路面と一致しないため、前後の地点を結ぶ。
@@ -24,11 +24,28 @@ def smoothstep(t):
 
 def fit_profile():
     with LP_SOURCE.open() as f:
-        lp = [(float(r["distance_m"]), float(r["lp_ground_m"])) for r in csv.DictReader(f) if r["lp_ground_m"]]
+        lp = [(float(r["station_m"]), float(r["lp_ground_m"]) if r["lp_ground_m"] else None)
+              for r in csv.DictReader(f)]
     if len(lp) < 6900 or any(a[0] >= b[0] for a, b in zip(lp, lp[1:])):
         raise ValueError("LP地表の距離または件数が不正です")
-    # 奇数メートルは独立した照合用に残し、2m間隔の原典を使用する。
-    rows = [(d, h) for d, h in lp if d % 2 == 0 or d == lp[-1][0]]
+    # 描画中心線の偶数メートルを生成に使用する。欠損は隣接する有効点で補間する。
+    valid = [(d, h) for d, h in lp if h is not None and (d % 2 == 0 or d == lp[-1][0])]
+    if len(valid) < 3400 or valid[0][0] != 0 or valid[-1][0] != lp[-1][0]:
+        raise ValueError("描画中心線のLP地表が不足しています")
+    valid_distances = [d for d, _ in valid]
+    rows = []
+    for d, _ in lp:
+        if d % 2 != 0 and d != lp[-1][0]:
+            continue
+        i = bisect.bisect_left(valid_distances, d)
+        if valid_distances[i] == d:
+            h = valid[i][1]
+        else:
+            a, b = valid[i - 1], valid[i]
+            if b[0] - a[0] > 30:
+                raise ValueError(f"{d}m付近のLP地表の欠損が長すぎます")
+            h = a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0])
+        rows.append((d, h))
     distances = [d for d, _ in rows]
     ground = [h for _, h in rows]
     start, end = distances.index(TUNNEL_BUFFER[0]), distances.index(TUNNEL_BUFFER[1])
@@ -36,12 +53,12 @@ def fit_profile():
         t = (distances[i] - distances[start]) / (distances[end] - distances[start])
         ground[i] = ground[start] * (1 - t) + ground[end] * t
 
-    # 山頂入口では地表の勾配変化を残すため、平滑化幅を徐々に狭める。
+    # 山頂入口では短い起伏を残すため平滑化幅を徐々に狭める。
     smoothed = []
     targets = list(range(0, math.ceil(distances[-1]), 5)) + [distances[-1]]
     for distance in targets:
         summit = smoothstep((distance - (distances[-1] - 125)) / 60)
-        sigma = 10 * (1 - summit) + 6 * summit
+        sigma = 6 * (1 - summit) + 5.8 * summit
         lo, hi = bisect.bisect_left(distances, distance - 3 * sigma), bisect.bisect_right(distances, distance + 3 * sigma)
         weights = [(math.exp(-0.5 * ((d - distance) / sigma) ** 2), h)
                    for d, h in zip(distances[lo:hi], ground[lo:hi])]
@@ -92,7 +109,7 @@ def main():
     # 10m格子とLP格子の起終点差を共有標高基準へ合わせる。
     correction = rise - (float(rows[-1]["ground_elevation_m"]) - origin)
     length = profile[-1][0]
-    output = ("// 静岡県 VIRTUAL SHIZUOKA のLP地表を平滑化した推定縦断。CC BY 4.0。\n"
+    output = ("// 描画中心線で照合した静岡県 VIRTUAL SHIZUOKA のLP地表による推定縦断。CC BY 4.0。\n"
               "// 隧道は補間する。起終点の高低差は公開LP格子に基づく。\n"
               "// scripts/fit-shizuoka-road-profile.py で再生成する。\n"
               "export const SHIZUOKA_ROAD_PROFILE = [\n"

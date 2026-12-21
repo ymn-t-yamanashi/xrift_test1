@@ -74,6 +74,21 @@ node scripts/verify-shizuoka-terrain.mjs
 
 ## 道路縦断の推定更新
 
+### 描画中心線に合わせた縦断
+
+県のLP地表を、平滑化と白線照合を反映した描画中心線で再抽出した。偶数mの標本から5m間隔の縦断節点を生成し、欠損は前後の有効点で補間する。隧道付近は従来どおり前後の地表を結ぶ。通常区間の平滑化幅は6m、山頂入口では徐々に5.8mへ狭める。起終点の高低差207.70mを維持する。
+
+生成位置から0.5mずらした6,825点の照合では、従来の縦断と公開地表のRMSEは0.0407m、更新後は0.0297m。最大差は0.2376mから0.2424mとなった。同じ県LP格子からの照合で、現地の舗装面の測量精度は未確認。
+
+出典は[静岡県 VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。原図郭は同梱せず、[生成用](data/shizuoka-render-profile.csv)と[監査用](data/shizuoka-render-profile-audit.csv)の加工値を保存する。
+
+```sh
+uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-render-profile.py --cache /path/to/grid-cache --output /path/to/profile.csv
+uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-render-profile.py --cache /path/to/grid-cache --phase 0.5 --output /path/to/audit.csv
+python3 scripts/fit-shizuoka-road-profile.py --update
+node scripts/verify-shizuoka-render-profile.mjs
+```
+
 ### 道路始終点の地形接続
 
 道路の切り抜きを最近傍距離の円形端で止めていたため、始点の後方に地形と衝突面の欠けがあった。切り抜きを道路端面で止め、始終点の外側に地形を戻した。道路の線形と縦断は維持する。
