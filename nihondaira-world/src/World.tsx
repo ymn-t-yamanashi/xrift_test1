@@ -89,6 +89,7 @@ import { getSignPostBottom } from './signGrounding'
 import { createSummitCrosswalkGeometry } from './summitCrosswalk'
 import { drawPavementNumber, drawSpeedLimitSign, getPavementNumberUvs, SPEED_SIGN_COLORS } from './roadSignAppearance'
 import { createRoadRepairGeometry } from './roadRepairs'
+import { createRoadRepairMaterial } from './roadRepairMaterial'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
@@ -1976,11 +1977,8 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { po
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, normalTexture, roadRoughnessTexture])
   const repairGeometry = useMemo(() => createRoadRepairGeometry(renderGeometry), [renderGeometry])
-  const repairMaterial = useMemo(() => new MeshStandardMaterial({
-    map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture,
-    vertexColors: true, roughness: 0.95, metalness: 0.05,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-  }), [roadTexture, normalTexture, roadRoughnessTexture])
+  const repairMaterial = useMemo(() => createRoadRepairMaterial(roadTexture, normalTexture, roadRoughnessTexture),
+    [roadTexture, normalTexture, roadRoughnessTexture])
   const orangePaint = useMemo(() => {
     const texture = createRoadPaintTexture(COLORS.roadCenterLine)
     // 道路UVの中央付近を塗装幅へ展開する。幅員差はクランプで吸収する。

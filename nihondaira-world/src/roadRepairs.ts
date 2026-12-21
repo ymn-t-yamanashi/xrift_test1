@@ -3,7 +3,7 @@ import { getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance } from './constan
 import { TUNNEL } from './route'
 
 type Point2 = readonly [number, number]
-type RepairFace = { outline: Point2[]; tone: number; bounds: readonly [number, number, number, number] }
+type RepairFace = { outline: Point2[]; tone: number; roughnessScale: number; bounds: readonly [number, number, number, number] }
 type Vertex = { p: number[]; n: number[]; uv: number[]; color: number[]; q: Point2 }
 
 const random = (seed: number) => {
@@ -19,9 +19,9 @@ const area = (p: readonly Point2[]) => p.reduce((sum, a, i) => {
   const b = p[(i + 1) % p.length]
   return sum + a[0] * b[1] - a[1] * b[0]
 }, 0) / 2
-const face = (points: Point2[], tone: number): RepairFace => {
+const face = (points: Point2[], tone: number, roughnessScale = 1.08): RepairFace => {
   const outline = area(points) < 0 ? points.slice().reverse() : points
-  return { outline, tone, bounds: [
+  return { outline, tone, roughnessScale, bounds: [
     Math.min(...outline.map(p => p[0])), Math.min(...outline.map(p => p[1])),
     Math.max(...outline.map(p => p[0])), Math.max(...outline.map(p => p[1])),
   ] }
@@ -57,10 +57,10 @@ export const createRoadRepairFaces = (): RepairFace[] => {
     ].map(([a, b]) => [a + skew * ((b - station) / l + 0.5), b] as Point2)
     const inner: Point2[] = shape.map(([a, b]) => [x + (a - x) * 0.90, station + (b - station) * 0.90])
     // 内側と周縁を重ねずに分割する。
-    faces.push(face(inner, 0.87 + next() * 0.07))
+    faces.push(face(inner, 0.87 + next() * 0.07, 0.88))
     for (let i = 0; i < shape.length; i++) {
       const j = (i + 1) % shape.length
-      faces.push(face([shape[i], shape[j], inner[j], inner[i]], 0.78 + next() * 0.06))
+      faces.push(face([shape[i], shape[j], inner[j], inner[i]], 0.78 + next() * 0.06, 0.76))
     }
     let [cx, cs] = shape[5]
     const laneCenter = x < 4 ? 2 : 6
@@ -170,7 +170,7 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
   const position = road.getAttribute('position'), normal = road.getAttribute('normal')
   const uv = road.getAttribute('uv'), color = road.getAttribute('color'), index = road.getIndex()
   if (!index || !position || !normal || !uv || !color) throw new Error('道路の頂点属性が不足しています')
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colors: number[] = []
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colors: number[] = [], roughness: number[] = []
   const vertex = (i: number): Vertex => ({
     p: [position.getX(i), position.getY(i), position.getZ(i)],
     n: [normal.getX(i), normal.getY(i), normal.getZ(i)],
@@ -201,7 +201,7 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
     const candidates = nearby.filter(({ bounds: b }) => maxX >= b[0] && minX <= b[2] && maxY >= b[1] && minY <= b[3])
     if (!candidates.length) continue
     const triangle = ids.map(vertex)
-    for (const { outline, tone } of candidates) {
+    for (const { outline, tone, roughnessScale } of candidates) {
       let polygon = triangle
       for (let e = 0; e < outline.length && polygon.length; e++) {
         const a = outline[e], b = outline[(e + 1) % outline.length]
@@ -220,6 +220,7 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
         for (const v of tri) {
           positions.push(...v.p); normals.push(...v.n); uvs.push(...v.uv)
           colors.push(...v.color.map(c => c * tone))
+          roughness.push(roughnessScale)
         }
       }
     }
@@ -229,5 +230,6 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('damageRoughness', new Float32BufferAttribute(roughness, 1))
   return geometry
 }
