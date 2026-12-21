@@ -33,3 +33,9 @@
 円板・縁・金具・ボルトは一つの金属メッシュにまとめ、部品ごとの描画を省く。
 
 `node scripts/verify-speed-sign-assembly.mjs` で板と表示面、金具と支柱の接合を検査する。ローカル表示は `/bench/?preview-speed-sign=0` または `1`、背面は `&back=1` で確認できる。
+
+## カーブ警戒標識の図柄
+
+国土交通省の[道路標識一覧](https://www.mlit.go.jp/road/sign/sign/douro/ichiran.pdf)を参考に、202の屈曲と204の背向屈曲の図柄を曲線で描いた。黄色の外縁と内側の黒枠を設け、表示面の透明部分を板の外形に合わせた。図柄はコードで生成する。
+
+現地での標識種別・左右・寸法の確定には追加確認が必要。既存の設置位置と支柱は維持する。`node scripts/verify-curve-warning-appearance.mjs` で曲線、縁、左右反転を検査する。

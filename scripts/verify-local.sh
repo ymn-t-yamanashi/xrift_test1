@@ -23,6 +23,7 @@ npm run build
 python3 "${repo_root}/scripts/verify-shizuoka-city-facilities.py"
 node "${repo_root}/scripts/verify-observed-intersection.mjs"
 node "${repo_root}/scripts/verify-road-sign-appearance.mjs"
+node "${repo_root}/scripts/verify-curve-warning-appearance.mjs"
 node "${repo_root}/scripts/verify-warning-sign-plates.mjs"
 node "${repo_root}/scripts/verify-speed-sign-assembly.mjs"
 node "${repo_root}/scripts/verify-pavement-number-surface.mjs"
@@ -266,8 +267,8 @@ const observedFixtureChecks = [
   ["caution sign component", worldSource.includes("const ObservedRoadsideCautionSign")],
   ["vertical sign texture", worldSource.includes("makeVerticalRoadsideSignTexture")],
   ["caution sign render", worldSource.includes("OBSERVED_ROADSIDE_CAUTION_SIGNS.map") && worldSource.includes("<ObservedRoadsideCautionSign key={sign.distanceMeters}")],
-  ["observed traffic sign group", worldSource.includes("const ObservedRoadsideTrafficSignGroup") && worldSource.includes("makeSpeedLimitSignTexture") && worldSource.includes("makeRightCurveWarningTexture") && worldSource.includes("<ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />")],
-  ["4.4km speed sign and 6.1km double-bend warning sign render", worldSource.includes("const ObservedRoadsideSpeedLimitSign") && worldSource.includes("<ObservedRoadsideSpeedLimitSign key={sign.distanceMeters}") && worldSource.includes("const makeDoubleBendWarningTexture") && worldSource.includes("<ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />")],
+  ["observed traffic sign group", worldSource.includes("const ObservedRoadsideTrafficSignGroup") && worldSource.includes("makeSpeedLimitSignTexture") && worldSource.includes("makeCurveWarningTexture(") && worldSource.includes("<ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />")],
+  ["4.4km speed sign and 6.1km double-bend warning sign render", worldSource.includes("const ObservedRoadsideSpeedLimitSign") && worldSource.includes("<ObservedRoadsideSpeedLimitSign key={sign.distanceMeters}") && worldSource.includes("makeCurveWarningTexture(") && worldSource.includes("<ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />")],
   ["pavement number component", worldSource.includes("const ObservedPavementNumber") && worldSource.includes("createPavementNumberGeometry")],
   ["chevron render", worldSource.includes("OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map")],
   ["retaining wall render", worldSource.includes("<RetainingWall points={points} />")],

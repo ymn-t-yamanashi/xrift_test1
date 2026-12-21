@@ -94,6 +94,7 @@ import { createRoadRepairMaterial } from './roadRepairMaterial'
 import { createPavementNumberGeometry } from './pavementNumberGeometry'
 import { applyPavementNumberWear } from './pavementNumberWear'
 import { createWarningSignPlateGeometry } from './warningSignPlate'
+import { drawCurveWarningSign, type CurveWarningKind } from './warningSignAppearance'
 import { createSpeedSignMountGeometry, SPEED_SIGN_ASSEMBLY } from './speedSignAssembly'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
@@ -874,41 +875,13 @@ const SpeedLimitSignAssembly = ({ x = 0, texture }: { x?: number; texture: Textu
   )
 }
 
-const makeRightCurveWarningTexture = () => {
+const makeCurveWarningTexture = (kind: CurveWarningKind) => {
   const canvas = document.createElement('canvas')
   canvas.width = 256
   canvas.height = 256
   const context = canvas.getContext('2d')
   if (!context) return null
-
-  context.clearRect(0, 0, canvas.width, canvas.height)
-  context.beginPath()
-  context.moveTo(128, 8)
-  context.lineTo(248, 128)
-  context.lineTo(128, 248)
-  context.lineTo(8, 128)
-  context.closePath()
-  context.fillStyle = '#f4c529'
-  context.fill()
-  context.lineWidth = 13
-  context.strokeStyle = '#282720'
-  context.stroke()
-  context.beginPath()
-  context.moveTo(112, 206)
-  context.lineTo(112, 105)
-  context.quadraticCurveTo(112, 82, 139, 82)
-  context.lineTo(166, 82)
-  context.strokeStyle = '#22221e'
-  context.lineWidth = 20
-  context.lineCap = 'round'
-  context.lineJoin = 'round'
-  context.stroke()
-  context.beginPath()
-  context.moveTo(149, 61)
-  context.lineTo(174, 82)
-  context.lineTo(149, 103)
-  context.stroke()
-
+  drawCurveWarningSign(context, kind)
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   return texture
@@ -918,7 +891,7 @@ const ObservedRoadsideTrafficSignGroup = ({ points }: { points: readonly RoadPoi
   const { distanceMeters, side, speedLimitKph } = OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP
   const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
   const speedTexture = useMemo(() => makeSpeedLimitSignTexture(speedLimitKph), [speedLimitKph])
-  const curveTexture = useMemo(() => makeRightCurveWarningTexture(), [])
+  const curveTexture = useMemo(() => makeCurveWarningTexture('curve'), [])
   useEffect(() => () => {
     speedTexture?.dispose()
     curveTexture?.dispose()
@@ -967,53 +940,10 @@ const ObservedRoadsideSpeedLimitSign = ({ points, sign }: { points: readonly Roa
   )
 }
 
-const makeDoubleBendWarningTexture = () => {
-  const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 256
-  const context = canvas.getContext('2d')
-  if (!context) return null
-
-  context.clearRect(0, 0, canvas.width, canvas.height)
-  context.beginPath()
-  context.moveTo(128, 8)
-  context.lineTo(248, 128)
-  context.lineTo(128, 248)
-  context.lineTo(8, 128)
-  context.closePath()
-  context.fillStyle = '#f4c529'
-  context.fill()
-  context.lineWidth = 13
-  context.strokeStyle = '#282720'
-  context.stroke()
-  context.beginPath()
-  context.moveTo(98, 222)
-  context.lineTo(98, 180)
-  context.quadraticCurveTo(98, 152, 126, 152)
-  context.lineTo(145, 152)
-  context.quadraticCurveTo(172, 152, 172, 124)
-  context.lineTo(172, 84)
-  context.quadraticCurveTo(172, 58, 146, 58)
-  context.strokeStyle = '#22221e'
-  context.lineWidth = 19
-  context.lineCap = 'round'
-  context.lineJoin = 'round'
-  context.stroke()
-  context.beginPath()
-  context.moveTo(126, 74)
-  context.lineTo(146, 54)
-  context.lineTo(166, 74)
-  context.stroke()
-
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  return texture
-}
-
 const ObservedRoadsideDoubleBendWarningSign = ({ points }: { points: readonly RoadPoint[] }) => {
   const { distanceMeters, side } = OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN
   const frame = useMemo(() => getRouteFrame(points, distanceMeters), [points, distanceMeters])
-  const texture = useMemo(() => makeDoubleBendWarningTexture(), [])
+  const texture = useMemo(() => makeCurveWarningTexture('reverse-curve'), [])
   useEffect(() => () => texture?.dispose(), [texture])
   const offset = getRoadSurfaceWidthAtDistance(distanceMeters) / 2 + 0.95
   const position: [number, number, number] = [
