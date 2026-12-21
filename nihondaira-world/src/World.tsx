@@ -3045,7 +3045,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   const distantConifer = useMemo(() => createDistantWoodlandGeometry('conifer'), [])
   const distantWoodlandTexture = useMemo(createDistantWoodlandTexture, [])
   const distantWoodlandMaterial = useMemo(() => new MeshStandardMaterial({
-    map: distantWoodlandTexture, vertexColors: true, roughness: 1,
+    map: distantWoodlandTexture, vertexColors: true, roughness: 1, side: DoubleSide,
   }), [distantWoodlandTexture])
   const distantInstances = useMemo(() => {
     const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = []

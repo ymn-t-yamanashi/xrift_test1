@@ -30,6 +30,47 @@ const shadeCanopy = (geometry: BufferGeometry) => {
   return geometry
 }
 
+interface BroadleafAnchor { position: number[]; scale: number[]; seed: number }
+
+// 葉群の外側へ小さな枝葉の面を重ね、輪郭に隙間と向きの違いを作る。
+export const createBroadleafFringe = (anchors: readonly BroadleafAnchor[]) => {
+  const positions: number[] = [], uvs: number[] = []
+  const put = (p: Vector3, u: number, v: number) => {
+    positions.push(p.x, p.y, p.z); uvs.push(u, v)
+  }
+  for (const anchor of anchors) {
+    const origin = new Vector3(...anchor.position)
+    const heading = Math.atan2(origin.z, origin.x)
+    for (const side of [-1, 1]) {
+      const seed = anchor.seed * 13 + side * 3
+      const angle = heading + side * (0.25 + variation(seed) * 0.38)
+      const direction = new Vector3(Math.cos(angle), 0.08 + variation(seed + 1) * 0.65, Math.sin(angle)).normalize()
+      const local = direction.clone().applyAxisAngle(new Vector3(0, 1, 0), -anchor.seed * 1.37)
+      const radius = 1 / Math.hypot(local.x / anchor.scale[0], local.y / anchor.scale[1], local.z / anchor.scale[2])
+      const base = origin.clone().addScaledVector(direction, radius * 0.52)
+      const tip = base.clone().addScaledVector(direction, radius * (0.68 + variation(seed + 2) * 0.24))
+      const across = new Vector3(0, 1, 0).cross(direction).normalize()
+        .applyAxisAngle(direction, side * (0.42 + variation(seed + 3) * 0.8))
+      const middle = base.clone().lerp(tip, 0.52)
+      const width = radius * (0.24 + variation(seed + 4) * 0.12)
+      const left = middle.clone().addScaledVector(across, width)
+      const right = middle.clone().addScaledVector(across, -width)
+      const ridge = middle.clone().add(new Vector3(0, radius * 0.06, 0))
+      for (const triangle of [
+        [[base, 0.5, 0.12], [left, 0.12, 0.5], [ridge, 0.5, 0.5]],
+        [[left, 0.12, 0.5], [tip, 0.5, 0.88], [ridge, 0.5, 0.5]],
+        [[tip, 0.5, 0.88], [right, 0.88, 0.5], [ridge, 0.5, 0.5]],
+        [[right, 0.88, 0.5], [base, 0.5, 0.12], [ridge, 0.5, 0.5]],
+      ] as const) for (const [point, u, v] of triangle) put(point, u, v)
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 export const createTreeWoodGeometry = (includeBranches = true) => {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = []
   const seams: Array<[number, number]> = []
@@ -192,7 +233,7 @@ export const createConiferCanopyGeometry = (woodland = false) => {
 
 export const createBroadleafCanopyGeometry = (woodland = false) => {
   const parts: BufferGeometry[] = []
-  const leafAnchors: Array<{ position: number[]; scale: number[]; seed: number }> = []
+  const leafAnchors: BroadleafAnchor[] = []
   const addLobe = (position: number[], scale: number[], seed: number, small: boolean) => {
     if (!small) leafAnchors.push({ position, scale, seed })
     const geometry = small ? new IcosahedronGeometry(1, 0) : new SphereGeometry(1, woodland ? 5 : 6, woodland ? 3 : 4)
@@ -220,13 +261,14 @@ export const createBroadleafCanopyGeometry = (woodland = false) => {
     addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
       [0.45 + variation(i + 9) * 0.17, 0.30 + variation(i + 11) * 0.16, 0.47], i + 3, false)
   }
-  for (let i = 0; i < (woodland ? 4 : 8); i += 1) {
+  for (let i = 0; i < (woodland ? 2 : 5); i += 1) {
     const angle = i * 2.39996
     const radius = 0.87 + variation(i + 25) * 0.25
     const y = 1.94 + variation(i + 41) * 1.05
     addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
       [0.20 + variation(i + 29) * 0.12, 0.18, 0.23], i + 20, true)
   }
+  parts.push(createBroadleafFringe(leafAnchors.slice(1)))
   const leafVertices: number[] = [], leafUvs: number[] = []
   const addLeafVertex = (v: Vector3) => {
     leafVertices.push(v.x, v.y, v.z); leafUvs.push(BROADLEAF_LEAF_UV, BROADLEAF_LEAF_UV)
@@ -313,7 +355,9 @@ export const createDistantConiferCanopyGeometry = () => {
 
 export const createDistantBroadleafCanopyGeometry = () => {
   const parts: BufferGeometry[] = []
+  const anchors: BroadleafAnchor[] = []
   const addLobe = (position: number[], scale: number[], seed: number) => {
+    anchors.push({ position, scale, seed })
     const geometry = new IcosahedronGeometry(1, 0)
     const positions = geometry.getAttribute('position')
     for (let i = 0; i < positions.count; i += 1) {
@@ -335,13 +379,14 @@ export const createDistantBroadleafCanopyGeometry = () => {
     parts.push(geometry)
   }
   addLobe([0, 2.65, 0], [0.78, 0.56, 0.77], 1)
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const angle = i * 2.39996
     const radius = 0.70 + variation(i + 6) * 0.30
     const y = 2.02 + i * 0.105
     addLobe([Math.cos(angle) * radius, y, Math.sin(angle) * radius],
       [0.45 + variation(i + 9) * 0.17, 0.30 + variation(i + 11) * 0.16, 0.47], i + 3)
   }
+  parts.push(createBroadleafFringe(anchors.slice(1)))
   const geometry = mergeGeometries(parts)
   parts.forEach((part) => part.dispose())
   if (!geometry) throw new Error('遠方の広葉樹冠を結合できません')
