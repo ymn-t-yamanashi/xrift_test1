@@ -1,6 +1,8 @@
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider, useAfterPhysicsStep, useRapier } from '@react-three/rapier'
 import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
+import { createAmbientAudio } from './ambientAudio'
+import { createAmbientHabitat } from './ambientHabitat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh, Material, PointLight } from 'three'
@@ -2513,61 +2515,63 @@ const MappedBuildings = ({ points }: { points: readonly RoadPoint[] }) => {
   </>
 }
 
-const AmbientSound = () => {
+const AmbientSound = ({ root }: { root: { current: Group | null } }) => {
   const { getContext, getDestination } = useWorldAudio()
+  const habitat = useMemo(() => createAmbientHabitat(ROAD_RENDER_POINTS), [])
+  const audio = useRef<ReturnType<typeof createAmbientAudio> | null>(null)
+  const startAudio = useRef<(() => void) | null>(null)
+  const scratch = useMemo(() => ({ position: new Vector3(), forward: new Vector3(), ahead: new Vector3() }), [])
+  const nextUpdate = useRef(0)
+  const nextVrStart = useRef(0)
 
   useEffect(() => {
-    let active = true
-    let windSource: AudioBufferSourceNode | null = null
-    let windFilter: BiquadFilterNode | null = null
-    let windGain: GainNode | null = null
-
+    let active = true, starting = false
     const start = () => {
-      if (windSource) return
-
-      const context = getContext()
-      const createWind = () => {
-        if (!active || windSource) return
-
-        const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate)
-        const samples = buffer.getChannelData(0)
-        for (let index = 0; index < samples.length; index += 1) {
-          samples[index] = (Math.random() * 2 - 1) * 0.28
+      if (starting) return
+      try {
+        const context = getContext()
+        const connect = () => {
+          if (active && !audio.current) audio.current = createAmbientAudio(context, getDestination(), habitat.sites)
         }
-
-        windSource = context.createBufferSource()
-        windSource.buffer = buffer
-        windSource.loop = true
-        windFilter = context.createBiquadFilter()
-        windFilter.type = 'lowpass'
-        windFilter.frequency.setValueAtTime(850, context.currentTime)
-        windGain = context.createGain()
-        windGain.gain.setValueAtTime(0.035, context.currentTime)
-        windSource.connect(windFilter).connect(windGain).connect(getDestination())
-        windSource.start()
-      }
-
-      if (context.state === 'suspended') {
-        void context.resume().then(createWind).catch(() => undefined)
-      } else {
-        createWind()
+        if (context.state === 'suspended') {
+          starting = true
+          void context.resume().then(connect).catch(() => undefined).finally(() => { starting = false })
+        } else connect()
+      } catch {
+        // 音声を利用できない端末では無音のまま移動できる。
       }
     }
-
+    startAudio.current = start
     window.addEventListener('pointerdown', start, { passive: true })
     window.addEventListener('keydown', start)
-
     return () => {
       active = false
+      startAudio.current = null
       window.removeEventListener('pointerdown', start)
       window.removeEventListener('keydown', start)
-      windSource?.stop()
-      windSource?.disconnect()
-      windFilter?.disconnect()
-      windGain?.disconnect()
+      audio.current?.dispose()
+      audio.current = null
     }
-  }, [getContext, getDestination])
+  }, [getContext, getDestination, habitat])
 
+  useFrame(({ camera, clock, gl }) => {
+    if (!root.current || clock.elapsedTime < nextUpdate.current) return
+    nextUpdate.current = clock.elapsedTime + 0.25
+    if (gl.xr.isPresenting && !audio.current && clock.elapsedTime >= nextVrStart.current) {
+      nextVrStart.current = clock.elapsedTime + 2
+      startAudio.current?.()
+    }
+    if (!audio.current) return
+    camera.getWorldPosition(scratch.position)
+    camera.getWorldDirection(scratch.forward)
+    scratch.ahead.copy(scratch.position).add(scratch.forward)
+    root.current.worldToLocal(scratch.position)
+    root.current.worldToLocal(scratch.ahead)
+    scratch.forward.copy(scratch.ahead).sub(scratch.position).normalize()
+    const { x, y, z } = scratch.position
+    audio.current.update({ x, y, z, forwardX: scratch.forward.x, forwardZ: scratch.forward.z,
+      tunnel: habitat.getTunnelAmount(x, y, z) })
+  })
   return null
 }
 
@@ -3277,7 +3281,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     <>
       <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
-        <AmbientSound />
+        <AmbientSound root={worldRootRef} />
         <ambientLight intensity={0.35} />
         <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
         <SunLight worldRootRef={worldRootRef} />
