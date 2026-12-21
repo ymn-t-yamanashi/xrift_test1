@@ -92,6 +92,7 @@ import { createRoadRepairGeometry } from './roadRepairs'
 import { createRoadRepairMaterial } from './roadRepairMaterial'
 import { createPavementNumberGeometry } from './pavementNumberGeometry'
 import { applyPavementNumberWear } from './pavementNumberWear'
+import { createWarningSignPlateGeometry } from './warningSignPlate'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
@@ -837,6 +838,16 @@ const makeSpeedLimitSignTexture = (speedKph: number) => {
   return texture
 }
 
+const WarningSignPlate = ({ position, radius = 0.36 }: { position: [number, number, number]; radius?: number }) => {
+  const geometry = useMemo(() => createWarningSignPlateGeometry(radius), [radius])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <mesh geometry={geometry} position={position} castShadow receiveShadow>
+      <meshStandardMaterial color="#858b88" roughness={0.78} metalness={0.3} />
+    </mesh>
+  )
+}
+
 const makeRightCurveWarningTexture = () => {
   const canvas = document.createElement('canvas')
   canvas.width = 256
@@ -896,7 +907,7 @@ const ObservedRoadsideTrafficSignGroup = ({ points }: { points: readonly RoadPoi
   return (
     <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
       {[-0.43, 0.43].map((x) => (
-        <mesh key={`observed-traffic-sign-post-${x}`} position={[x, 1.05, 0]} castShadow>
+        <mesh key={`observed-traffic-sign-post-${x}`} position={[x, 1.05, -0.045]} castShadow>
           <cylinderGeometry args={[0.028, 0.036, 2.1, 7]} />
           <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
         </mesh>
@@ -911,10 +922,11 @@ const ObservedRoadsideTrafficSignGroup = ({ points }: { points: readonly RoadPoi
           <meshBasicMaterial map={speedTexture} transparent toneMapped={false} />
         </mesh>
       )}
+      <WarningSignPlate position={[0.43, 2.02, 0]} />
       {curveTexture && (
-        <mesh position={[0.43, 2.02, 0.045]}>
+        <mesh position={[0.43, 2.02, 0.021]} receiveShadow>
           <planeGeometry args={[0.74, 0.74]} />
-          <meshBasicMaterial map={curveTexture} transparent toneMapped={false} />
+          <meshStandardMaterial map={curveTexture} transparent alphaTest={0.08} roughness={0.78} />
         </mesh>
       )}
     </group>
@@ -1010,14 +1022,15 @@ const ObservedRoadsideDoubleBendWarningSign = ({ points }: { points: readonly Ro
 
   return (
     <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
-      <mesh position={[0, 1.05, 0]} castShadow>
+      <mesh position={[0, 1.05, -0.045]} castShadow>
         <cylinderGeometry args={[0.032, 0.04, 2.1, 7]} />
         <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
       </mesh>
+      <WarningSignPlate position={[0, 2.02, 0]} />
       {texture && (
-        <mesh position={[0, 2.02, 0.04]}>
+        <mesh position={[0, 2.02, 0.021]} receiveShadow>
           <planeGeometry args={[0.74, 0.74]} />
-          <meshBasicMaterial map={texture} transparent toneMapped={false} />
+          <meshStandardMaterial map={texture} transparent alphaTest={0.08} roughness={0.78} />
         </mesh>
       )}
     </group>
@@ -1132,7 +1145,7 @@ const ObservedSharpCurveSigns = ({ points }: { points: readonly RoadPoint[] }) =
   return (
     <group position={position} rotation={[0, frame.heading + Math.PI, 0]}>
       {[-0.2, 0.2].map((x) => (
-        <mesh key={`sharp-curve-post-${x}`} position={[x, 1.42, 0]} castShadow>
+        <mesh key={`sharp-curve-post-${x}`} position={[x, 1.42, -0.045]} castShadow>
           <cylinderGeometry args={[0.026, 0.034, 2.84, 6]} />
           <meshStandardMaterial color="#777c7d" roughness={0.86} metalness={0.1} />
         </mesh>
@@ -1151,10 +1164,12 @@ const ObservedSharpCurveSigns = ({ points }: { points: readonly RoadPoint[] }) =
           )}
         </group>
       ))}
+      <WarningSignPlate position={[-0.267, 2.506, -0.003]} radius={0.28} />
+      <WarningSignPlate position={[0.267, 2.506, 0.003]} radius={0.28} />
       {symbolTexture && (
-        <mesh position={[0, 2.48, 0.015]} castShadow>
+        <mesh position={[0, 2.48, 0.025]} receiveShadow>
           <planeGeometry args={[1.18, 0.68]} />
-          <meshBasicMaterial map={symbolTexture} transparent toneMapped={false} />
+          <meshStandardMaterial map={symbolTexture} transparent alphaTest={0.08} roughness={0.78} />
         </mesh>
       )}
     </group>
