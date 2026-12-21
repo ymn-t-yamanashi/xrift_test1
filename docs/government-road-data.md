@@ -1,5 +1,11 @@
 # 道路の公的データ調査
 
+## 県立自然公園計画での路線確認
+
+静岡県の[日本平・三保松原県立自然公園計画](https://www.pref.shizuoka.jp/_res/projects/default_project/_page_/001/017/650/nihondaira-kouenkeikaku.pdf#page=16)の表13では、日本平パークウェイを池田の県立自然公園境界から清水区清水馬走の日本平山頂に至る主要車道として整理している。清水側の旧清水日本平パークウェイと日本平線は別路線として掲載されている。
+
+この区分を静岡側の対象路線の確認に用いる。計画上の公園境界と本ワールドの動物園駐車場入口は同一地点と確認できないため、起点や距離標は変更しない。表には道路中心線の座標や縦断高がなく、実寸線形の根拠には採用しない。資料の図版は収録しない。
+
 ## 官公庁の公開資料の追加照合
 
 静岡県の[VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)は、地表標高とオルソ画像を地形・道路表示・沿道植生の照合に使用済み。CC BY 4.0を選択し、加工内容と出典を各資料に記録している。環境省の[現存植生図2024](https://www.biodic.go.jp/category/sizen/34.html)も植生区分に使用済み。詳細は[標高](shizuoka-open-elevation.md)と[植生](vegetation-open-data.md)を参照。
