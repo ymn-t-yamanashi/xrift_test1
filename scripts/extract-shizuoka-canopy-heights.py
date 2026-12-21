@@ -153,6 +153,7 @@ def main():
     args.grid_cache.mkdir(parents=True, exist_ok=True)
     coords, split = candidates()
     heights = np.zeros(len(coords), dtype=int)
+    confidence = np.zeros(len(coords), dtype=int)
     for source in json.loads(MANIFEST.read_text()):
         mesh = source["mesh"]
         las, grid = args.las_cache / (mesh + ".npy"), args.grid_cache / (mesh + ".zip")
@@ -182,6 +183,7 @@ def main():
         if len(error) < 100 or np.median(error) > 0.3 or np.percentile(error, 95) > 1.5:
             raise ValueError(f"{mesh}の地表格子と点群の照合差が大きすぎます")
         xyz = np.column_stack([points["x"], points["y"], points["z"]]) * 0.01
+        # この原典の分類6は樹木専用ではなく、建物や架空線も含む地表以外の点。
         above = (points["cls"] & 31) == 6
         non = xyz[above]
         blocks = (np.arange(len(points)) // POINTS_PER_BLOCK)[above]
@@ -199,13 +201,28 @@ def main():
             height = np.percentile(non[neighbors, 2], 90) - ground[i]
             if 3 <= height <= 28:
                 heights[i] = round(height * 10)
+                # 架空線のように細長い点分布では、高さの補正を従来の範囲に抑える。
+                top = non[neighbors][non[neighbors, 2] >= np.percentile(non[neighbors, 2], 60)]
+                if len(top) >= 4:
+                    eigen = np.linalg.eigvalsh(np.cov((top[:, :2] - coords[i]).T))
+                    ratio = max(0, eigen[0] / eigen[1]) if eigen[1] > 0 else 0
+                    spread = math.sqrt(max(0, eigen[0]))
+                    spatial = np.clip((ratio - 0.08) / 0.12, 0, 1) * np.clip((spread - 0.20) / 0.15, 0, 1)
+                    if min(len(first), len(second)) >= 4:
+                        spatial *= np.clip((4 - abs(np.percentile(first, 90) - np.percentile(second, 90))) / 2, 0, 1)
+                    else:
+                        spatial *= 0.75
+                    confidence[i] = round(float(spatial) * 100)
     def array(name, values):
         return f"export const {name}: readonly number[] = [\n" + "".join(
             "  " + ", ".join(map(str, values[i:i + 24])) + ",\n" for i in range(0, len(values), 24)) + "]\n"
     output = ("// 静岡県 VIRTUAL SHIZUOKA 2021年点群・地表格子を加工。CC BY 4.0。\n"
               "// 単位は0.1m。0は候補の高さを推定できなかった箇所。\n"
               + array("AERIAL_CANOPY_HEIGHTS_DM", heights[:split])
-              + array("OUTER_CANOPY_HEIGHTS_DM", heights[split:]))
+              + array("OUTER_CANOPY_HEIGHTS_DM", heights[split:])
+              + "// 点群の平面分布に基づく補正係数。0〜100。\n"
+              + array("AERIAL_CANOPY_CONFIDENCE_PERCENT", confidence[:split])
+              + array("OUTER_CANOPY_CONFIDENCE_PERCENT", confidence[split:]))
     if args.check:
         if OUTPUT.read_text() != output:
             raise ValueError("樹冠高の生成結果が一致しません")

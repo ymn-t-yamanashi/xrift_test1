@@ -5,7 +5,8 @@ import { ROAD_CENTERLINE_POINTS } from './route'
 import { getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getForestLandUseCoverage } from './landUseTint'
 import { OUTER_CANOPY_CANDIDATES, OUTER_CANOPY_COVERAGE } from './outerCanopyData'
-import { AERIAL_CANOPY_HEIGHTS_DM, OUTER_CANOPY_HEIGHTS_DM } from './shizuokaCanopyHeights'
+import { AERIAL_CANOPY_HEIGHTS_DM, OUTER_CANOPY_HEIGHTS_DM,
+  AERIAL_CANOPY_CONFIDENCE_PERCENT, OUTER_CANOPY_CONFIDENCE_PERCENT } from './shizuokaCanopyHeights'
 
 export const isAerialCanopyCovered = (station: number) =>
   AERIAL_CANOPY_COVERAGE.some(([from, to]) => station >= from && station < to)
@@ -39,12 +40,15 @@ export const getCanopyTreeScale = (
 ]
 
 // 点群から得た樹冠高は個体の実測樹高ではない。横幅を保ち、高さの補正量を制限する。
-export const getCanopyTreeHeightScale = (scale: number, species: 'conifer' | 'broadleaf', heightDm: number) => {
+export const getCanopyTreeHeightScale = (
+  scale: number, species: 'conifer' | 'broadleaf', heightDm: number, confidencePercent = 0,
+) => {
   if (!heightDm) return scale
   const modelHeight = species === 'conifer' ? 4.08 : 3.30
   const ratio = heightDm / 10 / (modelHeight * scale)
-  const limited = Math.max(0.8, Math.min(1.8, ratio))
-  return scale * (1 + (limited - 1) * 0.85)
+  const confidence = Math.max(0, Math.min(1, confidencePercent / 100))
+  const limited = Math.max(0.8, Math.min(1.8 + 0.7 * confidence, ratio))
+  return scale * (1 + (limited - 1) * (0.85 + 0.10 * confidence))
 }
 
 // 画像抽出と同じ暫定中心線・前後0.5mの方向で世界座標へ戻す。
@@ -72,6 +76,7 @@ export const createAerialCanopyTrees = (
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
   return [{ x, z, scale, crownWidthFactor, species, station, offset, heightDm: AERIAL_CANOPY_HEIGHTS_DM[index] ?? 0,
+    heightConfidence: AERIAL_CANOPY_CONFIDENCE_PERCENT[index] ?? 0,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })
 
@@ -88,5 +93,6 @@ export const createOuterCanopyTrees = (
   const species: 'conifer' | 'broadleaf' = mapped === 'C' ? 'conifer' : mapped === 'F' ? 'broadleaf'
     : variation(station, offset, 2) > 0.48 ? 'conifer' : 'broadleaf'
   return [{ x, z, scale, crownWidthFactor, species, station, offset, heightDm: OUTER_CANOPY_HEIGHTS_DM[index] ?? 0,
+    heightConfidence: OUTER_CANOPY_CONFIDENCE_PERCENT[index] ?? 0,
     foliageHue: variation(station, offset, 3), foliageLightness: variation(station, offset, 4) }]
 })

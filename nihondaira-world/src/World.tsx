@@ -2847,7 +2847,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     const museumZ = museumFrame.point.z + museumFrame.normal.z * museumSign.lateralOffsetMeters * museumSign.side
     const isClearOfMuseumSign = (x: number, z: number, radius: number) =>
       Math.hypot(x - museumX, z - museumZ) > museumSign.widthMeters / 2 + radius
-    const trees: Array<{ position: [number, number, number]; scale: number; crownWidthFactor?: number; heightDm?: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; woodland?: boolean }> = []
+    const trees: Array<{ position: [number, number, number]; scale: number; crownWidthFactor?: number; heightDm?: number; heightConfidence?: number; species: 'conifer' | 'broadleaf'; foliageHue: number; foliageLightness: number; woodland?: boolean }> = []
     const shrubs: Array<{ position: [number, number, number]; scale: [number, number, number] }> = []
     const forestPoints = points.filter((point) => point.distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0)
 
@@ -2927,10 +2927,10 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
       if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout,
-        tree.scale * Math.max(1, tree.crownWidthFactor), getCanopyTreeHeightScale(tree.scale * 1.23, tree.species, tree.heightDm),
-        getCanopyTreeHeightScale(tree.scale * 0.82, tree.species, tree.heightDm))) continue
+        tree.scale * Math.max(1, tree.crownWidthFactor), getCanopyTreeHeightScale(tree.scale * 1.23, tree.species, tree.heightDm, tree.heightConfidence),
+        getCanopyTreeHeightScale(tree.scale * 0.82, tree.species, tree.heightDm, tree.heightConfidence))) continue
       trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, crownWidthFactor: tree.crownWidthFactor, species: tree.species,
-        heightDm: tree.heightDm, foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
+        heightDm: tree.heightDm, heightConfidence: tree.heightConfidence, foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
 
     const outerTrees = createOuterCanopyTrees((x, z, scale) =>
@@ -2940,7 +2940,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     for (const tree of outerTrees) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
-      const verticalScale = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm)
+      const verticalScale = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm, tree.heightConfidence)
       if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout,
         tree.scale * Math.max(1, tree.crownWidthFactor), verticalScale)) continue
       outerInfill.push({ x: tree.x, y: height, z: tree.z, species: tree.species,
@@ -3092,7 +3092,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }),
     [],
   )
-  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, crownWidthFactor = 1, heightDm = 0, species, foliageHue, foliageLightness, woodland }) => {
+  const treeMatrices = useMemo(() => forestPlacements.trees.map(({ position, scale, crownWidthFactor = 1, heightDm = 0, heightConfidence = 0, species, foliageHue, foliageLightness, woodland }) => {
     const worldPosition = new Vector3(...position)
     const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), foliageHue * Math.PI * 2)
     // 幹と樹冠に同じ成長比率を使い、樹形の高さと横幅に個体差を付ける。
@@ -3100,7 +3100,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       const value = Math.sin(position[0] * 0.073 + position[2] * 0.091 + seed * 19.17) * 43758.5453
       return value - Math.floor(value)
     }
-    const verticalScale = getCanopyTreeHeightScale(scale * (0.82 + shapeSample(2) * 0.41), species, heightDm)
+    const verticalScale = getCanopyTreeHeightScale(scale * (0.82 + shapeSample(2) * 0.41), species, heightDm, heightConfidence)
     const treeScale = new Vector3(...getCanopyTreeScale(scale, crownWidthFactor,
       0.90 + shapeSample(1) * 0.10, 0.80 + shapeSample(3) * 0.20, verticalScale / scale))
     const treeMatrix = new Matrix4().compose(worldPosition, rotation, treeScale)
