@@ -66,7 +66,7 @@ import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
-import { partitionIndexedGeometry, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
+import { partitionIndexedGeometry, RENDER_CELL_SIZE_METERS, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createGeometryVisibility } from './geometryVisibility'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances, createRoadsideShrubGeometry, createDistantRoadsideShrubGeometry, createDistantThicketGeometry } from './roadsideThicket'
@@ -2404,6 +2404,8 @@ const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
 const MappedBuildings = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createMappedBuildingGeometry(points, createRouteSegmentIndex(points)), [points])
+  const bodyCells = useMemo(() => partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS), [geometry])
+  const glassCells = useMemo(() => partitionIndexedGeometry(geometry.glass, RENDER_CELL_SIZE_METERS), [geometry])
   const surface = useMemo(createBuildingSurfaceTexture, [])
   const facade = useMemo(createBuildingFacadeSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: surface, vertexColors: true, roughness: 0.93, side: DoubleSide }), [surface])
@@ -2411,12 +2413,17 @@ const MappedBuildings = ({ points }: { points: readonly RoadPoint[] }) => {
   const glassMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.08, side: DoubleSide }), [])
   const collider = useMemo(() => [Float32Array.from(geometry.body.getAttribute('position').array),
     Uint32Array.from(geometry.body.getIndex()!.array)] as [Float32Array, Uint32Array], [geometry])
-  useEffect(() => () => { geometry.body.dispose(); geometry.glass.dispose(); material.dispose(); facadeMaterial.dispose(); glassMaterial.dispose(); surface.dispose(); facade.dispose() },
-    [geometry, material, facadeMaterial, glassMaterial, surface, facade])
+  useEffect(() => () => {
+    bodyCells.forEach(({ geometry }) => geometry.dispose())
+    glassCells.forEach(({ geometry }) => geometry.dispose())
+    geometry.body.dispose(); geometry.glass.dispose(); material.dispose(); facadeMaterial.dispose(); glassMaterial.dispose(); surface.dispose(); facade.dispose()
+  }, [geometry, bodyCells, glassCells, material, facadeMaterial, glassMaterial, surface, facade])
   return <>
     <RigidBody type="fixed" colliders={false} friction={1} restitution={0}><TrimeshCollider args={collider} /></RigidBody>
-    <mesh geometry={geometry.body} material={[material, facadeMaterial]} castShadow receiveShadow />
-    <mesh geometry={geometry.glass} material={glassMaterial} receiveShadow />
+    {bodyCells.map(({ key, geometry }) => <mesh key={key} name="building-body" geometry={geometry}
+      material={[material, facadeMaterial]} castShadow receiveShadow dispose={null} />)}
+    {glassCells.map(({ key, geometry }) => <mesh key={key} name="building-glass" geometry={geometry}
+      material={glassMaterial} receiveShadow dispose={null} />)}
   </>
 }
 

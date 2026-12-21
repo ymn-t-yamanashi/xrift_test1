@@ -4,6 +4,7 @@ import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({
   stdin: {
     contents: `
+      export { partitionIndexedGeometry, RENDER_CELL_SIZE_METERS } from './spatialGeometry'
       export * from './mappedBuildings'
       export * from './buildingRoof'
       export { SHIZUOKA_BUILDING_ROOFS } from './shizuokaBuildingRoofs'
@@ -245,4 +246,33 @@ for (let i = 0; i < pos.count; i += 37) {
 }
 assert.ok(buried > 10 && above > 10, '建物の接地を確認できません')
 console.log(`建物検証成功: PLATEAU ${sites.filter(s => s.source === 'plateau').length}件・OSM補完 ${sites.filter(s => s.source === 'osm').length}件 / 壁屋上${body.getIndex().count / 3}三角形 / 接地・道路・施設余裕`)
+// 描画区画は元の三角形・材質・頂点属性を保ち、衝突用の元形状には触れない。
+for (const source of [body, glass]) {
+  const parts = d.partitionIndexedGeometry(source, d.RENDER_CELL_SIZE_METERS)
+  assert.ok(parts.length > 1)
+  const original = source.getIndex()
+  const expected = new Map()
+  const groups = source.groups.length ? source.groups : [{ start: 0, count: original.count, materialIndex: 0 }]
+  for (const group of groups) for (let i = group.start; i < group.start + group.count; i += 3) {
+    const key = [group.materialIndex, original.getX(i), original.getX(i + 1), original.getX(i + 2)].join(':')
+    expected.set(key, (expected.get(key) ?? 0) + 1)
+  }
+  for (const { geometry } of parts) {
+    for (const name of Object.keys(source.attributes)) assert.equal(geometry.getAttribute(name), source.getAttribute(name))
+    const index = geometry.getIndex(), positions = geometry.getAttribute('position')
+    const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count: index.count, materialIndex: 0 }]
+    for (const group of groups) for (let i = group.start; i < group.start + group.count; i += 3) {
+      const vertices = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
+      const key = [group.materialIndex, ...vertices].join(':')
+      const count = expected.get(key) ?? 0
+      assert.ok(count > 0, '区画に余分な面があります')
+      if (count === 1) expected.delete(key); else expected.set(key, count - 1)
+      for (const v of vertices) assert.ok(geometry.boundingBox.containsPoint({
+        x: positions.getX(v), y: positions.getY(v), z: positions.getZ(v),
+      }))
+    }
+    geometry.dispose()
+  }
+  assert.equal(expected.size, 0, '区画から面が欠けています')
+}
 body.dispose(); glass.dispose()
