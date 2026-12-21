@@ -1,14 +1,14 @@
 import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef, useState } from 'react'
-import { useTeleport } from '@xrift/world-components'
+import { useTeleport, useUsers } from '@xrift/world-components'
 import type { RefObject } from 'react'
 import { Vector3 } from 'three'
 import type { Group } from 'three'
 import { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, HISTORIC_TOLL_SITES, ROAD_CENTERLINE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from '../route'
 import { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from '../routeMap'
-import { getHorizontalMovementSpeedMetersPerSecond, getRouteProgress, MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND } from '../routeProgress'
-import { getRoadRenderPointAtDistance, getRoadRenderSlice } from '../roadGeometry'
+import { createSpatialMovementTracker, getEstimatedRoadElevationMeters, getRouteProgress, getViewHeightFromRouteStart } from '../routeProgress'
+import { getRoadRenderPointAtDistance, getRoadRenderSlice, ROAD_RENDER_POINTS } from '../roadGeometry'
 import { dismissCourseArrival, getCourseArrivalState, INITIAL_COURSE_ARRIVAL } from '../courseArrival'
 import { COURSE_BUS_STOPS } from '../busStopData'
 
@@ -25,16 +25,19 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
   const kilometerPostRef = useRef<HTMLSpanElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
   const roadHeightRef = useRef<HTMLElement>(null)
+  const roadElevationRef = useRef<HTMLElement>(null)
+  const viewHeightRef = useRef<HTMLElement>(null)
   const movementSpeedRef = useRef<HTMLSpanElement>(null)
   const cameraWorldPosition = useRef<Vector3 | null>(null)
   const cameraWorldDirection = useRef<Vector3 | null>(null)
   const cameraLocalPosition = useRef<Vector3 | null>(null)
-  const previousMovementPosition = useRef<{ x: number; z: number } | null>(null)
-  const smoothedMovementSpeed = useRef(0)
+  const movementLocalPosition = useRef<Vector3 | null>(null)
+  const movementTracker = useMemo(createSpatialMovementTracker, [])
   const [confirmReturnToStart, setConfirmReturnToStart] = useState(false)
   const arrivalRef = useRef(INITIAL_COURSE_ARRIVAL)
   const [showArrival, setShowArrival] = useState(false)
   const { teleport } = useTeleport()
+  const { getLocalMovement } = useUsers()
   const spawnPoint = useMemo(() => getRoadRenderPointAtDistance(SPAWN_DISTANCE_METERS), [])
   const routePolyline = useMemo(
     () => ROAD_CENTERLINE_POINTS.map((point) => {
@@ -82,6 +85,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
       yaw: spawnPoint.heading * 180 / Math.PI + 180,
     })
     arrivalRef.current = dismissCourseArrival(arrivalRef.current)
+    movementTracker.reset()
     setShowArrival(false)
     setConfirmReturnToStart(false)
   }
@@ -110,24 +114,13 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
       arrivalRef.current = arrival
       setShowArrival(arrival.visible)
     }
-    const previousPosition = previousMovementPosition.current
-    if (previousPosition) {
-      const movementDistance = Math.hypot(playerPosition.x - previousPosition.x, playerPosition.z - previousPosition.z)
-      const movementSpeed = getHorizontalMovementSpeedMetersPerSecond(
-        previousPosition.x,
-        previousPosition.z,
-        playerPosition.x,
-        playerPosition.z,
-        delta,
-      )
-      const wasTeleport = delta > 0 && movementDistance / delta > MAX_HORIZONTAL_MOVEMENT_SPEED_METERS_PER_SECOND
-      const smoothing = 1 - Math.exp(-Math.max(0, delta) / 0.3)
-      smoothedMovementSpeed.current = wasTeleport
-        ? 0
-        : smoothedMovementSpeed.current + (movementSpeed - smoothedMovementSpeed.current) * smoothing
-    }
-    previousMovementPosition.current = { x: playerPosition.x, z: playerPosition.z }
-    const movementSpeedLabel = `${smoothedMovementSpeed.current.toFixed(1)} m/s`
+    // 速度はSDKの足元位置から求め、頭の動きによる変動を抑える。
+    const movement = getLocalMovement()
+    const feet = movement.position
+    movementLocalPosition.current ??= new Vector3()
+    const movementPosition = worldRoot.worldToLocal(movementLocalPosition.current.set(feet.x, feet.y, feet.z))
+    const movementSpeed = movementTracker.update(movementPosition, delta, movement.isGrounded)
+    const movementSpeedLabel = `${movementSpeed.toFixed(1)} m/s`
     if (movementSpeedRef.current && movementSpeedRef.current.textContent !== movementSpeedLabel) {
       movementSpeedRef.current.textContent = movementSpeedLabel
     }
@@ -146,6 +139,11 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
     const height = routeProgress.roadHeightFromStartMeters
     const heightText = `${height > 0 ? '+' : ''}${height.toFixed(1)}m`
     if (roadHeightRef.current && roadHeightRef.current.textContent !== heightText) roadHeightRef.current.textContent = heightText
+    const elevationText = `${getEstimatedRoadElevationMeters(height).toFixed(1)}m`
+    if (roadElevationRef.current && roadElevationRef.current.textContent !== elevationText) roadElevationRef.current.textContent = elevationText
+    const viewHeight = getViewHeightFromRouteStart(playerPosition.y, ROAD_RENDER_POINTS[0].y)
+    const viewHeightText = `${viewHeight > 0 ? '+' : ''}${viewHeight.toFixed(1)}m`
+    if (viewHeightRef.current && viewHeightRef.current.textContent !== viewHeightText) viewHeightRef.current.textContent = viewHeightText
   })
 
   return (
@@ -271,9 +269,18 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             <strong ref={roadHeightRef}>0.0m</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-            <span>速度</span>
-            <strong><span ref={movementSpeedRef}>0.0 m/s</span></strong>
+            <span>道路標高（推定）</span>
+            <strong ref={roadElevationRef}>73.1m</strong>
           </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+            <span>視点高（起点比）</span>
+            <strong ref={viewHeightRef}>0.0m</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+            <span>移動速度（3D）</span>
+            <strong><span ref={movementSpeedRef} data-movement-speed>0.0 m/s</span></strong>
+          </div>
+          <small style={{ color: '#526577', fontSize: '9px' }}>起点比はモデル道路の起点基準です。道路標高は静岡県公開地表を基準にした推定値です。</small>
           <small style={{ color: '#526577', fontSize: '9px' }}>実際のKポスト番号・設置位置は未確認です。Kポストはモデル起点基準の100m単位の暫定表示です。橙線は指定開始地点〜山頂駐車場入口の暫定位置です。</small>
           {COURSE_BUS_STOPS.map((stop) => (
             <small key={stop.id} style={{ color: '#08717c', fontSize: '10px' }}>◆ {stop.name}（バス停参考位置）</small>

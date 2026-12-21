@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
-import { useTeleport, useUsers } from '@xrift/world-components'
+import { useSpawnPoint, useTeleport, useUsers } from '@xrift/world-components'
 import { getRoadRenderPointAtDistance } from '../src/roadGeometry'
 import { COURSE_END_DISTANCE_METERS, SPAWN_DISTANCE_METERS } from '../src/route'
 
@@ -9,6 +9,10 @@ const stations = [SPAWN_DISTANCE_METERS, 3400, 4560, 5719.113, 6641, COURSE_END_
 const key = (down: boolean) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
   code: 'KeyW', key: 'w', bubbles: true,
 }))
+const readHudSpeed = () => {
+  const speed = Number.parseFloat(document.querySelector('[data-movement-speed]')?.textContent ?? '')
+  return Number.isFinite(speed) ? speed : null
+}
 
 type Check = {
   station: number
@@ -22,18 +26,23 @@ type Check = {
   stopGroundError: number | null
   stopVerticalSpeed: number
   jumpHeight?: number
+  hudPeakSpeed: number
+  hudStoppedSpeed: number | null
   settleDetails: { horizontalError: number; grounded: boolean; verticalSpeed: number; diagnostics?: unknown }
 }
 
 // 実際の物理プレイヤーの足元と接地状態を読む。カメラ位置は変更しない。
 export function WalkingProbe() {
   const { teleport } = useTeleport()
+  const spawnPoint = useSpawnPoint()
   const { getLocalMovement } = useUsers()
   const { world, rapier } = useRapier()
   const state = useRef({
     station: 0, phase: 'warmup' as 'warmup' | 'settle' | 'walk' | 'stop' | 'jump' | 'done',
     frames: 0, stableFrames: 0, start: { x: 0, y: 0, z: 0 }, stop: { x: 0, y: 0, z: 0 },
     jumpStartY: 0,
+    hudPeakSpeed: 0,
+    stopTime: 0,
     settled: false, groundError: null as number | null, forwardMeters: 0, walkedMeters: 0,
     settleDetails: { horizontalError: 0, grounded: false, verticalSpeed: 0 } as Check['settleDetails'],
     checks: [] as Check[],
@@ -53,8 +62,14 @@ export function WalkingProbe() {
     }
     s.frames += 1
     if (s.phase === 'warmup') {
-      if (s.frames < 20) return
-      // 最初の地点はワールド本来の SpawnPoint を検証する。
+      const nearSpawn = spawnPoint && Math.hypot(pos.x - point.x, pos.z - point.z) < 1.25
+        && movement.isGrounded && groundError() !== null && Math.abs(movement.verticalSpeed) < 0.3
+      s.stableFrames = nearSpawn ? s.stableFrames + 1 : 0
+      if (s.frames < 20 || s.stableFrames < 4) {
+        if (s.frames < 120) return
+      }
+      // 実際のスポーン登録と接地を待ってから最初の地点を検証する。
+      s.stableFrames = 0
       transition('settle')
       return
     }
@@ -68,6 +83,7 @@ export function WalkingProbe() {
         && Math.abs(movement.verticalSpeed) < 0.3
       s.stableFrames = stable ? s.stableFrames + 1 : 0
       if (s.frames < 8 || s.stableFrames < 4) {
+        // 初回の大規模ワールド生成とスポーン登録を待つ。
         if (s.frames < 180) return
         const dynamicBodies: unknown[] = []
         world.forEachRigidBody((body) => {
@@ -87,18 +103,21 @@ export function WalkingProbe() {
         s.settled = true
       }
       s.start = { ...pos }
+      s.hudPeakSpeed = 0
       key(true)
       transition('walk')
       return
     }
     if (s.phase === 'walk') {
+      const hudSpeed = readHudSpeed()
+      if (hudSpeed !== null) s.hudPeakSpeed = Math.max(s.hudPeakSpeed, hudSpeed)
       const moved = Math.hypot(pos.x - s.start.x, pos.z - s.start.z)
       if (moved < 4 && s.frames < 150) return
       if (moved < 4) {
         const hit = world.castRay(new rapier.Ray({ x: pos.x, y: pos.y + 0.5, z: pos.z },
           { x: Math.sin(point.heading), y: 0, z: Math.cos(point.heading) }), 2, true,
         undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
-        s.settleDetails.diagnostics = { position: { ...pos }, heading: point.heading,
+        s.settleDetails.diagnostics = { previous: s.settleDetails.diagnostics, position: { ...pos }, heading: point.heading,
           obstacle: hit ? { position: hit.collider.translation(), shape: hit.collider.shapeType(),
             halfExtents: hit.collider.shapeType() === 1 ? hit.collider.halfExtents() : null, distance: hit.timeOfImpact } : null }
       }
@@ -106,16 +125,19 @@ export function WalkingProbe() {
       s.walkedMeters = moved
       s.forwardMeters = (pos.x - s.start.x) * Math.sin(point.heading) + (pos.z - s.start.z) * Math.cos(point.heading)
       s.stop = { ...pos }
+      s.stopTime = performance.now()
       transition('stop')
       return
     }
-    if (s.phase === 'stop' && s.frames >= 12) {
+    if (s.phase === 'stop' && s.frames >= 12 && performance.now() - s.stopTime >= 1000) {
       const stopGroundError = groundError()
       s.checks.push({ station: distance, settled: s.settled, groundError: s.groundError,
         forwardMeters: s.forwardMeters, walkedMeters: s.walkedMeters,
         stopDrift: Math.hypot(pos.x - s.stop.x, pos.z - s.stop.z),
         stableWhileStopped: stopGroundError !== null && stopGroundError <= 0.3 && Math.abs(movement.verticalSpeed) < 0.3,
         sdkGroundedWhileStopped: movement.isGrounded, stopGroundError, stopVerticalSpeed: movement.verticalSpeed,
+        hudPeakSpeed: s.hudPeakSpeed,
+        hudStoppedSpeed: readHudSpeed(),
         settleDetails: { ...s.settleDetails } })
       if (new URLSearchParams(location.search).get('jump') === '1' && (s.station === 1 || s.station === stations.length - 1)) {
         s.jumpStartY = pos.y
@@ -130,7 +152,7 @@ export function WalkingProbe() {
       last.jumpHeight = Math.max(last.jumpHeight ?? 0, pos.y - s.jumpStartY)
       if (s.frames < 30) return
     }
-    if ((s.phase === 'stop' && s.frames >= 12) || s.phase === 'jump') {
+    if ((s.phase === 'stop' && s.frames >= 12 && performance.now() - s.stopTime >= 1000) || s.phase === 'jump') {
       s.station += 1
       if (s.station < stations.length) {
         const next = getRoadRenderPointAtDistance(stations[s.station])

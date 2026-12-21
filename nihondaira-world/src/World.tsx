@@ -3232,6 +3232,7 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   const anchor = useRef<Group>(null)
   const readyRef = useRef(false)
   const stableSteps = useRef(0)
+  const surfaceSteps = useRef(0)
   const [ready, setReady] = useState(false)
   const scratch = useMemo(() => ({ position: new Vector3(), scale: new Vector3() }), [])
   const { world, rapier } = useRapier()
@@ -3244,9 +3245,11 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
     const hit = world.castRay(new rapier.Ray({ x: p.x, y: originY, z: p.z }, { x: 0, y: -1, z: 0 }),
       4 * scaleY, true, undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
     const expectedY = p.y + (ROAD_SURFACE_Y_OFFSET_METERS - SPAWN_CLEARANCE_METERS) * scaleY
-    stableSteps.current = hit && Math.abs(originY - hit.timeOfImpact - expectedY) < 0.15 * scaleY
-      ? stableSteps.current + 1 : 0
-    if (stableSteps.current >= 3) {
+    const surfaceReady = hit && Math.abs(originY - hit.timeOfImpact - expectedY) < 0.15 * scaleY
+    surfaceSteps.current = surfaceReady ? surfaceSteps.current + 1 : 0
+    // 大きな初期ロードの物理刻みを避ける。低フレームレートでも待機を続けない。
+    stableSteps.current = surfaceReady && world.timestep <= 1 / 30 ? stableSteps.current + 1 : 0
+    if (stableSteps.current >= 12 || surfaceSteps.current >= 60) {
       readyRef.current = true
       setReady(true)
     }

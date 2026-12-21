@@ -12,7 +12,7 @@ const worldSource = ['World.tsx', 'guardrailGeometry.ts', 'terrainGeometry.ts']
 const roadGeometrySource = fs.readFileSync(path.join(sourceDirectory, 'roadGeometry.ts'), 'utf8')
 const entry = `
   export { HISTORIC_TOLL_SITES } from './route.ts'
-  export { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteProgress } from './routeProgress.ts'
+  export { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteProgress, getSpatialMovementSample, getViewHeightFromRouteStart, getEstimatedRoadElevationMeters, createSpatialMovementTracker } from './routeProgress.ts'
   export { getRouteMapPosition, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH } from './routeMap.ts'
   export { getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures.ts'
   export { COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL } from './route.ts'
@@ -33,6 +33,7 @@ const output = bundle.outputFiles[0]
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`
 const { HISTORIC_TOLL_SITES } = await import(moduleUrl)
 const { createRoadRenderPoints, smoothRoadHorizontalAlignment } = await import(moduleUrl)
+const { getSpatialMovementSample, getViewHeightFromRouteStart, getEstimatedRoadElevationMeters, createSpatialMovementTracker } = await import(moduleUrl)
 const { getHorizontalMovementSpeedMetersPerSecond, getRouteDistance, getRouteMapPosition, getRouteProgress, getGuardrailPostDistances, getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_POST_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAP, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES, COURSE_END_DISTANCE_METERS, COURSE_START_COORDINATES, COURSE_START_DISTANCE_METERS, HISTORIC_PEDESTRIAN_BRIDGE, PREVIOUS_ROUTE_START_OFFSET_METERS, ROAD_CENTERLINE_POINTS, ROAD_RENDER_POINTS, ROAD_RENDER_SAMPLE_SPACING_METERS, ROUTE_LENGTH_METERS, ROUTE_MAP_VIEW_HEIGHT, ROUTE_MAP_VIEW_WIDTH, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, WORLD_CONFIG, createRouteSegmentIndex, getNearestRouteProjection, getRoadRenderPointAtDistance, getRoadRenderSlice, getRoadSurfaceWidthAtDistance, getRouteMiterNormal, getRoadCorridorNormal, getRouteNormal, getSummitParkingLayout, isInsideSummitParkingFootprint, ROAD_SHOULDER_WIDTH_PER_SIDE_METERS } = await import(moduleUrl)
 
 const assertNear = (actual, expected, tolerance, message) => {
@@ -44,6 +45,29 @@ assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, 1, 0, 0), 0, 'ゼ�
 assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, 0.02, 0, 0.1), 0, '静止時の位置揺れ')
 assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, 100, 0, 0.1), 0, 'テレポート速度の抑制')
 assert.equal(getHorizontalMovementSpeedMetersPerSecond(0, 0, Number.NaN, 0, 0.1), 0, '不正な位置値の速度')
+const origin = { x: 0, y: 0, z: 0 }
+assert.deepEqual(getSpatialMovementSample(origin, { x: 0, y: 1, z: 0 }, 0.2), { speed: 5, discontinuity: false })
+assert.deepEqual(getSpatialMovementSample(origin, { x: 3, y: 4, z: 0 }, 0.5), { speed: 10, discontinuity: false })
+assert.deepEqual(getSpatialMovementSample(origin, { x: 0, y: 0.01, z: 0 }, 0.1), { speed: 0, discontinuity: false })
+for (const [point, delta] of [[{ x: 0, y: 100, z: 0 }, 0.1], [{ x: NaN, y: 0, z: 0 }, 0.1], [origin, 0], [origin, 4]])
+  assert.deepEqual(getSpatialMovementSample(origin, point, delta), { speed: 0, discontinuity: true })
+assert.equal(getViewHeightFromRouteStart(135.5, 120), 15.5)
+assert.equal(getViewHeightFromRouteStart(110, 120), -10)
+assert.equal(getEstimatedRoadElevationMeters(0), 73.09)
+assert.ok(Math.abs(getEstimatedRoadElevationMeters(207.70) - 280.79) < 1e-9)
+assert.ok(minimapSource.includes('道路標高（推定）') && minimapSource.includes('getEstimatedRoadElevationMeters'))
+assert.ok(minimapSource.includes('viewHeightRef') && minimapSource.includes('getViewHeightFromRouteStart'))
+const tracker = createSpatialMovementTracker()
+for (let i = 0; i < 60; i++) assert.equal(tracker.update({ x: 0, y: i % 2 ? 0.12 : 0, z: 0 }, 1 / 60, true), 0)
+tracker.reset()
+let speed = 0
+for (let i = 0; i < 120; i++) speed = tracker.update({ x: 0, y: i * 5 / 60, z: 0 }, 1 / 60, false)
+assert.ok(speed > 4.5 && speed < 5.5, '鉛直移動速度')
+for (let i = 0; i < 120; i++) speed = tracker.update({ x: 0, y: 119 * 5 / 60, z: 0 }, 1 / 60, true)
+assert.ok(speed < 0.05, '停止後の速度')
+tracker.reset()
+assert.equal(tracker.update(origin, 0.1, true), 0)
+assert.equal(tracker.update({ x: 1000, y: 0, z: 0 }, 0.4, true), 0)
 
 const forestCandidateStations = ROAD_RENDER_POINTS.filter(({ distanceMeters }) => distanceMeters % WORLD_CONFIG.forestSpacingMeters === 0).length
 assert.equal(WORLD_CONFIG.forestSpacingMeters, 8, '樹木配置候補間隔')
@@ -464,6 +488,6 @@ assert.ok(minimapSource.includes('calculatePosition={(_element, _camera, size) =
 assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミニマップの前面表示が十分な優先度ではありません')
 assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
 assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
-assert.ok(minimapSource.includes('getHorizontalMovementSpeedMetersPerSecond') && minimapSource.includes('movementSpeedRef') && minimapSource.includes('m/s'), 'ミニマップ下の移動速度表示がありません')
+assert.ok(minimapSource.includes('createSpatialMovementTracker') && minimapSource.includes('getLocalMovement') && minimapSource.includes('movementSpeedRef') && minimapSource.includes('m/s'), 'ミニマップ下の移動速度表示がありません')
 
 console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / 樹木候補${forestCandidateStations}地点・8m間隔 / 低い擁壁${OBSERVED_LOW_RETAINING_WALLS.length}区間・${lowRetainingWallBlockCount}ブロック・最小道路余裕${minimumLowRetainingWallRoadClearanceMeters.toFixed(2)}m / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 未確認通称プローブ${nicknameProbeDistances.length}点 / 画面固定 / 前面表示`)
