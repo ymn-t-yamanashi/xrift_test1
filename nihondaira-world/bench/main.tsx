@@ -17,6 +17,7 @@ import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import { createDistancePostPlacements } from '../src/distancePosts'
 import { getRoadsidePulloutPoint } from '../src/roadsidePullout'
+import { getRoadVergePoint, getRoadVergeWidth } from '../src/roadsidePavedVerge'
 import { getRoadsidePulloutWidth, ROADSIDE_PULLOUT } from '../src/roadsidePulloutData'
 import { getRoadsideParkingHeight } from '../src/roadsideParking'
 import { ROUTE_POINTS } from '../src/route'
@@ -99,7 +100,14 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (pulloutPreview) {
+    if (pulloutPreview === 'verge') {
+      const station = 6435
+      const offset = getRoadSurfaceWidthAtDistance(station) / 2 + getRoadVergeWidth(station) / 2
+      const center = getRoadVergePoint(station, offset, ROAD_RENDER_POINTS)
+      const y = getRoadsideParkingHeight(center.x, center.z, ROAD_RENDER_POINTS, routeIndex)
+      position.set(center.x + 0.1, y + 32, center.z + 0.1)
+      target.set(center.x, y, center.z)
+    } else if (pulloutPreview) {
       const station = 2279
       const offset = getRoadSurfaceWidthAtDistance(station) / 2 + getRoadsidePulloutWidth(station) / 2
       const center = getRoadsidePulloutPoint(station, offset, ROAD_RENDER_POINTS)

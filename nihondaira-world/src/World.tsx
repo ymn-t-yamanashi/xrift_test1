@@ -47,6 +47,7 @@ import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGras
 import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGroundCover'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { createRoadsidePulloutBarrier, createRoadsidePulloutGeometry, isNearRoadsidePullout } from './roadsidePullout'
+import { createRoadVergeGeometry, isNearRoadVerge } from './roadsidePavedVerge'
 import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
 import { createRoadsideParkingMarkings } from './roadsideParkingMarkings'
 import { isNearMappedRoadArea } from './mappedRoadArea'
@@ -2176,14 +2177,16 @@ const RoadsideParking = ({ points, normalTexture }: { points: readonly RoadPoint
 
 const RoadsidePullout = ({ points, normalTexture }: { points: readonly RoadPoint[]; normalTexture: CanvasTexture }) => {
   const geometry = useMemo(() => createRoadsidePulloutGeometry(points, createRouteSegmentIndex(points)), [points])
+  const verge = useMemo(() => createRoadVergeGeometry(points, createRouteSegmentIndex(points)), [points])
   const texture = useMemo(createRoadTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({
     map: texture, normalMap: normalTexture, color: '#f3f3ef', roughness: 1,
   }), [texture, normalTexture])
-  useEffect(() => () => { geometry.dispose(); texture.dispose(); material.dispose() }, [geometry, texture, material])
+  useEffect(() => () => { geometry.dispose(); verge.dispose(); texture.dispose(); material.dispose() }, [geometry, verge, texture, material])
   return (
     <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
       <mesh geometry={geometry} material={material} receiveShadow />
+      <mesh geometry={verge} material={material} receiveShadow />
     </RigidBody>
   )
 }
@@ -2881,7 +2884,7 @@ const Forest = ({ points, terrainWoodlandMaterial }: { points: readonly RoadPoin
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
           if (!isNearNonForestVegetation(x, z, scaleX)
             && !isNearMappedRoadArea(x, z, 0.3) && !isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
-            && !isNearRoadsidePullout(x, z, scaleX)
+            && !isNearRoadsidePullout(x, z, scaleX) && !isNearRoadVerge(x, z, scaleX)
             && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
@@ -2953,7 +2956,7 @@ const Forest = ({ points, terrainWoodlandMaterial }: { points: readonly RoadPoin
       if (ground.distanceToRoad <= getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + scale * 0.75 + 0.2
         || isNearMappedRoadArea(x, z, scale * 0.3)
         || isNearMappedBuilding(x, z, scale)
-        || isNearRoadsideParking(x, z, scale) || isNearRoadsidePullout(x, z, scale)
+        || isNearRoadsideParking(x, z, scale) || isNearRoadsidePullout(x, z, scale) || isNearRoadVerge(x, z, scale)
         || isInsideSummitParkingFootprint(x, z, parkingLayout, scale)
         || isInsideDigitalTowerSite(x, z, scale)
         || !isClearOfMuseumSign(x, z, scale)) return null
@@ -2961,6 +2964,7 @@ const Forest = ({ points, terrainWoodlandMaterial }: { points: readonly RoadPoin
     }
     const roadsideGrass = createRoadsideGrass(points, routeSegmentIndex, (x, z, radius) =>
       !isNearMappedBuilding(x, z, radius) && !isNearRoadsideParking(x, z, radius) && !isNearRoadsidePullout(x, z, radius)
+      && !isNearRoadVerge(x, z, radius)
       && !isInsideSummitParkingFootprint(x, z, parkingLayout, radius)
       && !isInsideDigitalTowerSite(x, z, radius) && isClearOfMuseumSign(x, z, radius))
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)

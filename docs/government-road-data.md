@@ -1,5 +1,19 @@
 # 道路の公的データ調査
 
+## 6.4km付近の路端舗装帯
+
+静岡市の[PLATEAU 2023年度道路区域](plateau-road-areas.md)の `tran_0396c999` と、静岡県 [VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年オルソ画像を照合した。画像では6,410〜6,460m付近の片側に灰色の舗装帯が見える。道路区域の外周から植生分の余裕を取り、6,405〜6,463mの範囲に地形に沿う舗装面を追加した。位置と幅は暫定中心線からの推定で、最大拡幅は約6.8m。
+
+道路区域は舗装材や用途を示さない。舗装の材質、高さ、区間端は推定とし、駐車・待避の可否と柵の現況は未確認。既存の路端線、柵、本線の標高と横断勾配は維持する。画像は同梱しない。出典はワールド内の既存の表示に従う。
+
+```sh
+# Shapely 2 とプロジェクトの依存パッケージが必要
+python3 scripts/derive-plateau-road-verge.py --check
+node scripts/verify-road-verge.mjs
+```
+
+ローカルの俯瞰は `/bench/?preview-pullout=verge` で確認できる。
+
 ## 県立自然公園計画での路線確認
 
 静岡県の[日本平・三保松原県立自然公園計画](https://www.pref.shizuoka.jp/_res/projects/default_project/_page_/001/017/650/nihondaira-kouenkeikaku.pdf#page=16)の表13では、日本平パークウェイを池田の県立自然公園境界から清水区清水馬走の日本平山頂に至る主要車道として整理している。清水側の旧清水日本平パークウェイと日本平線は別路線として掲載されている。
