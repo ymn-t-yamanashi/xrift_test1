@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
 import { BackSide, CircleGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, Quaternion, RepeatWrapping, RGBAFormat, SphereGeometry, SRGBColorSpace, Vector3 } from 'three'
 import type { Mesh } from 'three'
 import { createSkyPixels, SKY_SUN_DIRECTION } from '../../skyAtmosphere'
+import { placeSkyboxForCamera } from '../../skyboxPlacement'
 
 export interface SkyboxProps {
   /** 空の半径（ワールド単位） */
@@ -23,7 +23,6 @@ const createSkyTexture = () => {
 /** カメラに追従し、地平線から天頂へ色が移る軽量な空ドームです。 */
 export const Skybox: React.FC<SkyboxProps> = ({ radius = 3000 }) => {
   const meshRef = useRef<Mesh>(null)
-  const { camera } = useThree()
   const cameraPosition = useMemo(() => new Vector3(), [])
   const geometry = useMemo(() => new SphereGeometry(radius, 64, 48), [radius])
   const texture = useMemo(createSkyTexture, [])
@@ -47,12 +46,6 @@ export const Skybox: React.FC<SkyboxProps> = ({ radius = 3000 }) => {
     color: '#fff7e4', side: DoubleSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
   }), [])
 
-  useFrame(() => {
-    if (!meshRef.current) return
-    camera.getWorldPosition(cameraPosition)
-    meshRef.current.position.copy(cameraPosition)
-  })
-
   useEffect(() => () => {
     geometry.dispose()
     material.dispose()
@@ -69,6 +62,9 @@ export const Skybox: React.FC<SkyboxProps> = ({ radius = 3000 }) => {
       renderOrder={-1000}
       frustumCulled={false}
       raycast={() => undefined}
+      onBeforeRender={(_, __, camera) => {
+        if (meshRef.current) placeSkyboxForCamera(meshRef.current, camera, radius, cameraPosition)
+      }}
     >
       <mesh geometry={sunGeometry} material={sunMaterial} position={sunTransform.position}
         quaternion={sunTransform.rotation} renderOrder={-999} frustumCulled={false} raycast={() => undefined} />

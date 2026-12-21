@@ -171,9 +171,10 @@ if (Math.abs(courseStartDistance - 2283.018) > 0.001 || Math.abs(spawnDistance -
 const skySource = fs.readFileSync("src/components/Skybox/index.tsx", "utf8");
 const skyRadius = Number(worldSource.match(/<Skybox radius=\{([\d.]+)\} \/>/)?.[1]);
 if (!Number.isFinite(skyRadius)
-  || skyRadius >= worldConfig.world.camera.far
+  || skyRadius <= 0 || !(worldConfig.world.camera.far > 0)
   || worldSource.indexOf("<Skybox") > worldSource.indexOf("<group ref={worldRootRef}")
-  || !skySource.includes("camera.getWorldPosition(cameraPosition)")
+  || !skySource.includes("onBeforeRender=")
+  || !skySource.includes("placeSkyboxForCamera(meshRef.current, camera, radius, cameraPosition)")
   || !skySource.includes("map: texture")
   || !skySource.includes("renderOrder={-1000}")
   || !skySource.includes("depthTest: false")) {
