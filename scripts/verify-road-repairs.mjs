@@ -12,6 +12,45 @@ assert.deepEqual(faces, d.createRoadRepairFaces())
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 const area = p => p.slice(1, -1).reduce((sum, a, i) => sum + cross(p[0], a, p[i + 2]) / 2, 0)
 assert.ok(faces.length > 100 && faces.length < 500)
+const fills = faces.filter(f => f.outline.length === 8)
+const seams = faces.filter(f => f.roughnessScale === 0.76)
+assert.ok(fills.length >= 10 && seams.length === fills.length * 8)
+let widestSeam = 0
+for (const f of seams) {
+  assert.equal(f.outline.length, 4)
+  const [a, b, c, d] = f.outline
+  const edgeLength = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const widths = [cross(a, b, c) / edgeLength, cross(a, b, d) / edgeLength]
+  assert.ok(widths.every(w => w >= 0.0179 && w <= 0.0301), '補修目地の幅が範囲外です')
+  widestSeam = Math.max(widestSeam, ...widths)
+}
+const proportions = fills.map(f => (f.bounds[2] - f.bounds[0]) / (f.bounds[3] - f.bounds[1]))
+assert.ok(proportions.some(v => v > 1.2) && proportions.some(v => v < 0.75), '補修形状の向きに変化がありません')
+const patchSurfaces = faces.filter(f => f.roughnessScale !== 1.08)
+const intersectionArea = (a, b) => {
+  if (a.bounds[0] > b.bounds[2] || a.bounds[2] < b.bounds[0]
+    || a.bounds[1] > b.bounds[3] || a.bounds[3] < b.bounds[1]) return 0
+  let polygon = a.outline
+  for (let i = 0; i < b.outline.length && polygon.length; i++) {
+    const start = b.outline[i], end = b.outline[(i + 1) % b.outline.length], clipped = []
+    for (let j = 0; j < polygon.length; j++) {
+      const cur = polygon[j], prev = polygon[(j + polygon.length - 1) % polygon.length]
+      const dc = cross(start, end, cur), dp = cross(start, end, prev)
+      if ((dc >= 0) !== (dp >= 0)) {
+        const t = dp / (dp - dc)
+        clipped.push([prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t])
+      }
+      if (dc >= 0) clipped.push(cur)
+    }
+    polygon = clipped
+  }
+  return polygon.length < 3 ? 0 : Math.abs(area(polygon))
+}
+for (let i = 0; i < patchSurfaces.length; i++) {
+  for (const other of patchSurfaces.slice(i + 1)) {
+    assert.ok(intersectionArea(patchSurfaces[i], other) < 1e-7, '補修材と目地が重なっています')
+  }
+}
 for (const f of faces) {
   assert.ok(f.tone > 0.65 && f.tone < 0.95 && area(f.outline) > 0)
   assert.ok(f.bounds[0] > 0 && f.bounds[2] < 8 && f.bounds[1] >= 2315 && f.bounds[3] < 6260)
@@ -63,4 +102,4 @@ assert.ok(maxError < 0.003, `道路面との誤差 ${maxError}m`)
 const expectedArea = faces.reduce((sum, f) => sum + area(f.outline), 0)
 assert.ok(Math.abs(repairArea / expectedArea - 1) < 0.015, `補修面積 ${repairArea} / ${expectedArea}`)
 road.dispose(); repair.dispose()
-console.log(`路面補修検証成功: ${faces.filter(f => f.outline.length === 8).length}箇所 / ${p.count / 3}三角形 / 面誤差 ${maxError.toFixed(5)}m`)
+console.log(`路面補修検証成功: ${fills.length}箇所 / 目地幅最大 ${widestSeam.toFixed(3)}m / ${p.count / 3}三角形 / 面誤差 ${maxError.toFixed(5)}m`)

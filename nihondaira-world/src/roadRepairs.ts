@@ -27,6 +27,20 @@ const face = (points: Point2[], tone: number, roughnessScale = 1.08): RepairFace
   ] }
 }
 
+// 各辺を内側へ平行移動し、補修目地の幅をメートル単位で保つ。
+const insetOutline = (outline: readonly Point2[], offsets: readonly number[]): Point2[] =>
+  outline.map((p, i) => {
+    const normal = (a: Point2, b: Point2): Point2 => {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+      return [-(b[1] - a[1]) / length, (b[0] - a[0]) / length]
+    }
+    const previous = (i + outline.length - 1) % outline.length
+    const a = normal(outline[previous], p), b = normal(p, outline[(i + 1) % outline.length])
+    const determinant = a[0] * b[1] - a[1] * b[0]
+    return [p[0] + (offsets[previous] * b[1] - a[1] * offsets[i]) / determinant,
+      p[1] + (a[0] * offsets[i] - offsets[previous] * b[0]) / determinant]
+  })
+
 // UV横方向を8m幅の概算、縦方向を中心線の駅程に換算して配置する。
 // 補修位置・形状は演出用の推定で、実際の補修記録ではない。
 export const createRoadRepairFaces = (): RepairFace[] => {
@@ -41,30 +55,39 @@ export const createRoadRepairFaces = (): RepairFace[] => {
   }
   for (let station = 2320; station < 6250; station += 170 + next() * 150) {
     if (station > 4200 && station < 4450 || station > 5560 && station < 5840) continue
-    const x = (next() < 0.5 ? 1.6 : 5.1) + next() * 1.3
-    const w = 0.28 + next() * 0.48, l = 0.65 + next() * 1.45
+    const lane = next() < 0.5 ? 2 : 6
+    const transverse = next() < 0.30
+    const x = lane + (next() - 0.5) * (transverse ? 0.35 : 1.2)
+    const w = transverse ? 1.05 + next() * 0.45 : 0.55 + next() * 0.40
+    const l = transverse ? 0.65 + next() * 0.65 : 0.95 + next() * 1.8
     const skew = (next() - 0.5) * 0.2
-    const corners = Array.from({ length: 4 }, () => 0.05 + next() * 0.12)
+    const cutX = Array.from({ length: 4 }, () => 0.08 + next() * Math.min(0.16, w * 0.18))
+    const cutS = Array.from({ length: 4 }, () => 0.08 + next() * Math.min(0.22, l * 0.17))
     const shape: Point2[] = [
-      [x - w / 2 + w * corners[0], station - l / 2],
-      [x + w / 2 - w * corners[1], station - l / 2],
-      [x + w / 2, station - l / 2 + l * corners[1]],
-      [x + w / 2, station + l / 2 - l * corners[2]],
-      [x + w / 2 - w * corners[2], station + l / 2],
-      [x - w / 2 + w * corners[3], station + l / 2],
-      [x - w / 2, station + l / 2 - l * corners[3]],
-      [x - w / 2, station - l / 2 + l * corners[0]],
+      [x - w / 2 + cutX[0], station - l / 2],
+      [x + w / 2 - cutX[1], station - l / 2],
+      [x + w / 2, station - l / 2 + cutS[1]],
+      [x + w / 2, station + l / 2 - cutS[2]],
+      [x + w / 2 - cutX[2], station + l / 2],
+      [x - w / 2 + cutX[3], station + l / 2],
+      [x - w / 2, station + l / 2 - cutS[3]],
+      [x - w / 2, station - l / 2 + cutS[0]],
     ].map(([a, b]) => [a + skew * ((b - station) / l + 0.5), b] as Point2)
-    const inner: Point2[] = shape.map(([a, b]) => [x + (a - x) * 0.90, station + (b - station) * 0.90])
-    // 内側と周縁を重ねずに分割する。
+    const seamWidth = 0.018 + next() * 0.012
+    const seamWidths = shape.map(() => seamWidth)
+    const seam = insetOutline(shape, seamWidths)
+    const innerWidth = seamWidth + 0.018 + next() * 0.012
+    const inner = insetOutline(shape, shape.map(() => innerWidth))
+    // 封止目地と補修材の縁を別々の面にし、重なりを避ける。
     faces.push(face(inner, 0.87 + next() * 0.07, 0.88))
     for (let i = 0; i < shape.length; i++) {
       const j = (i + 1) % shape.length
-      faces.push(face([shape[i], shape[j], inner[j], inner[i]], 0.78 + next() * 0.06, 0.76))
+      faces.push(face([shape[i], shape[j], seam[j], seam[i]], 0.77 + next() * 0.06, 0.76))
+      faces.push(face([seam[i], seam[j], inner[j], inner[i]], 0.80 + next() * 0.06, 0.88))
     }
-    let [cx, cs] = shape[5]
+    let [cx, cs] = shape[4]
     const laneCenter = x < 4 ? 2 : 6
-    const direction = Math.abs(x - laneCenter) > 0.65 ? Math.sign(laneCenter - x) : next() < 0.5 ? -1 : 1
+    const direction = Math.abs(x - laneCenter) > 0.35 ? Math.sign(laneCenter - x) : next() < 0.5 ? -1 : 1
     for (let k = 0; k < 5; k++) {
       const dx = direction * (0.025 + next() * 0.095), ds = 0.10 + next() * 0.22
       crack(cx, cs, dx, ds, 0.012 + next() * 0.012, 0.72 + next() * 0.08)

@@ -331,3 +331,15 @@ node scripts/verify-road-appearance.mjs
 ```
 
 未取得の図郭が必要な場合は抽出に `--fetch` を付ける。道路中心線を変更した際は画像との対応を再照合する。
+
+## 舗装補修の表現
+
+補修面を縦長と横長に分け、角の切り欠きと向きを変えた。外周にはUV換算で幅18〜30mmの封止目地と補修材の縁を設けた。各面は道路の三角形で切り出し、既存の舗装テクスチャを共有する。道路の縦断と衝突面は維持する。
+
+補修位置・形状・目地幅は景観用の推定値で、県の0.2mオルソ画像では個々の目地を判読できない。現地の補修履歴と寸法は未確認。ローカルでは補修面の重なり、目地幅、道路面との位置差、共有材質を検証する。
+
+```sh
+node scripts/verify-road-repairs.mjs
+node scripts/verify-road-cracks.mjs
+node scripts/verify-road-repair-material.mjs
+```
