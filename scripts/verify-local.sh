@@ -41,6 +41,7 @@ node "${repo_root}/scripts/verify-performing-arts-sign.mjs"
 node "${repo_root}/scripts/verify-spatial-rendering.mjs"
 node "${repo_root}/scripts/verify-hillside-ground.mjs"
 node "${repo_root}/scripts/verify-road-mesh-sampling.mjs"
+node "${repo_root}/scripts/verify-white-centerline.mjs"
 node "${repo_root}/scripts/verify-road-alignment-smoothness.mjs"
 node "${repo_root}/scripts/verify-wall-vines.mjs"
 npx --yes @xrift/cli@0.27.0 check
@@ -54,6 +55,7 @@ const roadGeometrySource = fs.readFileSync("src/roadGeometry.ts", "utf8");
 const roadFixturesSource = fs.readFileSync("src/roadFixtures.ts", "utf8");
 const retainingWallSource = fs.readFileSync("src/retainingWallGeometry.ts", "utf8");
 const roadSamplingSource = fs.readFileSync("src/roadMeshSampling.ts", "utf8");
+const whiteCenterLineSource = fs.readFileSync("src/whiteCenterLineGeometry.ts", "utf8");
 const foliageTextureSource = fs.readFileSync("src/textures.ts", "utf8");
 const terrainHeightSource = fs.readFileSync("src/terrainHeight.ts", "utf8");
 const anchorBlock = routeSource.match(/export const ROUTE_POINTS[\s\S]*?= \[(.*?)\] as const/s)?.[1] ?? "";
@@ -235,7 +237,7 @@ const observedFixtureChecks = [
   ["5.9km red pavement chevrons", roadFixturesSource.includes("export const OBSERVED_PAVEMENT_CHEVRONS") && roadFixturesSource.includes("centerDistanceMeters: 5900") && roadFixturesSource.includes("centerDistanceMeters: 6200") && worldSource.includes("const createPavementChevronGeometry") && worldSource.includes("<ObservedPavementChevrons points={points} />")],
   ["6.64km crosswalk, arrows, channelizing, island and pedestrian details", roadFixturesSource.includes("export const OBSERVED_PARKWAY_CROSSWALK") && roadFixturesSource.includes("distanceMeters: 6637") && roadFixturesSource.includes("stripeCount: 5") && roadFixturesSource.includes("stripeCenterSpacingMeters: 0.9") && roadFixturesSource.includes("stripeWidthMeters: 0.45") && roadFixturesSource.includes("export const OBSERVED_PAVEMENT_DIRECTION_ARROWS") && roadFixturesSource.includes("export const OBSERVED_JUNCTION_CHANNELIZING_STRIPES") && roadFixturesSource.includes("export const OBSERVED_JUNCTION_LANDSCAPED_ISLAND") && roadFixturesSource.includes("export const OBSERVED_JUNCTION_PEDESTRIAN_FENCE") && roadFixturesSource.includes("export const OBSERVED_JUNCTION_PEDESTRIAN_SIGN") && worldSource.includes("const createObservedCrosswalkGeometry") && worldSource.includes("<ObservedParkwayCrosswalk points={points} />") && worldSource.includes("const createObservedPavementDirectionArrowGeometry") && worldSource.includes("<ObservedPavementDirectionArrows points={points} />") && worldSource.includes("const createObservedJunctionChannelizingGeometry") && worldSource.includes("<ObservedJunctionChannelizing points={points} />") && worldSource.includes("const createObservedJunctionIslandGeometry") && worldSource.includes("<ObservedJunctionLandscapedIsland points={points} />") && worldSource.includes("const ObservedJunctionPedestrianDetails") && worldSource.includes("<ObservedJunctionPedestrianDetails points={points} />")],
   ["3.2km localized moss overlay", roadFixturesSource.includes("fromDistanceMeters: 3160") && roadFixturesSource.includes("toDistanceMeters: 3250") && roadFixturesSource.includes("side: -1") && worldSource.includes("const createMossPatchGeometry") && worldSource.includes("const mossPatchCount = 128") && worldSource.includes("const faceOffset = lateralOffset - 0.22 - 0.008") && worldSource.includes("<instancedMesh ref={mossRef} args={[mossGeometry, mossMaterial, wallData.mossInstances.length]} />")],
-  ["1.8-2.2km and 5.8-5.9km white dashed centerline", roadFixturesSource.includes("export const OBSERVED_WHITE_DASHED_CENTERLINE") && roadFixturesSource.includes("fromDistanceMeters: 1750") && roadFixturesSource.includes("toDistanceMeters: 2300") && roadFixturesSource.includes("export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES") && roadFixturesSource.includes("fromDistanceMeters: 5760") && roadFixturesSource.includes("toDistanceMeters: 5970") && worldSource.includes("const CenterLineMarkings") && worldSource.includes("<CenterLineMarkings points={points} samples={samples} paint={whitePaint} />") && roadSamplingSource.includes("WHITE_CENTERLINE_SECTIONS") && roadSamplingSource.includes("getRoadSegmentStyle") && worldSource.includes("progressInPattern")],
+  ["1.8-2.2km and 5.8-5.9km white dashed centerline", roadFixturesSource.includes("export const OBSERVED_WHITE_DASHED_CENTERLINE") && roadFixturesSource.includes("fromDistanceMeters: 1750") && roadFixturesSource.includes("toDistanceMeters: 2300") && roadFixturesSource.includes("export const OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES") && roadFixturesSource.includes("fromDistanceMeters: 5760") && roadFixturesSource.includes("toDistanceMeters: 5970") && worldSource.includes("const CenterLineMarkings") && worldSource.includes("<CenterLineMarkings points={points} samples={samples} paint={whitePaint} />") && roadSamplingSource.includes("WHITE_CENTERLINE_SECTIONS") && roadSamplingSource.includes("getRoadSegmentStyle") && roadSamplingSource.includes("getWhiteCenterLineProgress") && worldSource.includes("createWhiteCenterLineGeometry")],
   ["4.3-4.9km right-side guardrail gap", roadFixturesSource.includes("fromDistanceMeters: 4240") && roadFixturesSource.includes("toDistanceMeters: 4990") && roadFixturesSource.includes("sides: [1]")],
   ["6.0-6.4km observed guardrail gaps", roadFixturesSource.includes("fromDistanceMeters: 5960") && roadFixturesSource.includes("toDistanceMeters: 6040") && roadFixturesSource.includes("fromDistanceMeters: 6040") && roadFixturesSource.includes("toDistanceMeters: 6380")],
   ["observed guardrail gaps and widened virtual collider", roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAP") && roadFixturesSource.includes("export const OBSERVED_GUARDRAIL_GAPS") && roadFixturesSource.includes("export const hasVirtualGuardrailAt") && roadFixturesSource.includes("export const hasGuardrailCollisionAt") && roadFixturesSource.includes("VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS = 2") && worldSource.includes("barrierAt = hasGuardrailAt") && worldSource.includes("barrierAt(point.distanceMeters - 0.5, side)") && worldSource.includes("barrierAt(point.distanceMeters + 0.5, side)") && worldSource.includes("GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt") && worldSource.includes("transitionSegments") && worldSource.includes("OBSERVED_GUARDRAIL_GAPS")],
@@ -268,7 +270,7 @@ if (!textureSource.includes("export const createTerrainTexture")
   || !worldSource.includes("new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 })")) {
   throw new Error("地形のタイルテクスチャ接続がありません");
 }
-if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("edgeCells.map(({ key, geometry }) => <mesh") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
+if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("edgeCells.map(({ key, geometry }) => <mesh") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("createWhiteCenterLineGeometry") || !roadSamplingSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {
   throw new Error("観察区間に応じた道路標示の色・破線表示がありません");
 }
 if (!fs.readFileSync("src/constants.ts", "utf8").includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
@@ -282,9 +284,10 @@ if (!fs.readFileSync("src/constants.ts", "utf8").includes("const ORANGE_CENTER_L
   throw new Error("オレンジ中央線が道路面と同一ジオメトリに統合されていません");
 }
 const roadSurfaceYOffset = Number(constantsSource.match(/const ROAD_SURFACE_Y_OFFSET_METERS = ([\d.]+)/)?.[1]);
-const paintThickness = Number(worldSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
+const paintThickness = Number(whiteCenterLineSource.match(/const PAVEMENT_MARKING_THICKNESS_METERS = ([\d.]+)/)?.[1]);
 if (!worldSource.includes("point.y + ROAD_SURFACE_Y_OFFSET_METERS + getRoadCrossfallHeight(lateralOffset, point.distanceMeters)")
-  || !worldSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
+  || !whiteCenterLineSource.includes("ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS")
+  || !whiteCenterLineSource.includes("getRoadCrossfallHeight(lateral, point.distanceMeters)")
   || !Number.isFinite(roadSurfaceYOffset)
   || !Number.isFinite(paintThickness)
   || paintThickness > 0.001) {

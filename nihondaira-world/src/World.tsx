@@ -26,7 +26,8 @@ import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBounda
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
 import { getSummitVirtualFencePath, isSummitVirtualFenceStation } from './summitVirtualFence'
-import { getRoadMeshSampleIndices, getWhiteCenterLineProgress, WHITE_CENTERLINE_SECTIONS } from './roadMeshSampling'
+import { getRoadMeshSampleIndices } from './roadMeshSampling'
+import { createWhiteCenterLineGeometry } from './whiteCenterLineGeometry'
 import { getLandUseTint } from './landUseTint'
 import { createTerrainGeometry } from './terrainGeometry'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
@@ -68,7 +69,7 @@ import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPa
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, SUMMIT_PARKING_PROTOTYPE, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PARKWAY_CROSSWALK, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, ROUTE_POINTS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RoutePoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
@@ -248,7 +249,6 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
     }
   })
 
-const PAVEMENT_MARKING_THICKNESS_METERS = 0.001
 
 
 const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly number[]) => {
@@ -324,49 +324,6 @@ const RoadMarkings = ({ points, samples, paint }: { points: readonly RoadPoint[]
       {edgeCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={edgeMaterial} receiveShadow dispose={null} />)}
     </group>
   )
-}
-
-const createWhiteCenterLineGeometry = (points: readonly RoadPoint[], samples: readonly number[]) => {
-  const geometry = new BufferGeometry()
-  const vertices: number[] = []
-  const indices: number[] = []
-  const uvs: number[] = []
-  const whiteCenterline = OBSERVED_WHITE_DASHED_CENTERLINE
-  const lineWidth = whiteCenterline.widthMeters
-  const verticalOffset = ROAD_SURFACE_Y_OFFSET_METERS + PAVEMENT_MARKING_THICKNESS_METERS
-
-  for (let index = 0; index < samples.length - 1; index += 1) {
-    const start = points[samples[index]]
-    const end = points[samples[index + 1]]
-    const midpointDistance = (start.distanceMeters + end.distanceMeters) / 2
-    const whiteSection = WHITE_CENTERLINE_SECTIONS.find((section) => midpointDistance >= section.fromDistanceMeters
-      && midpointDistance < section.toDistanceMeters)
-    if (!whiteSection) continue
-    const progressInPattern = getWhiteCenterLineProgress(midpointDistance, whiteSection)
-    if (progressInPattern >= whiteSection.dashLengthMeters) continue
-
-    const startNormal = getRoadCorridorNormal(points, samples[index])
-    const endNormal = getRoadCorridorNormal(points, samples[index + 1])
-    const startHalfWidth = lineWidth / 2
-    const endHalfWidth = lineWidth / 2
-    const firstVertex = vertices.length / 3
-    vertices.push(
-      start.x + startNormal.x * startHalfWidth, start.y + verticalOffset, start.z + startNormal.z * startHalfWidth,
-      start.x - startNormal.x * startHalfWidth, start.y + verticalOffset, start.z - startNormal.z * startHalfWidth,
-      end.x + endNormal.x * endHalfWidth, end.y + verticalOffset, end.z + endNormal.z * endHalfWidth,
-      end.x - endNormal.x * endHalfWidth, end.y + verticalOffset, end.z - endNormal.z * endHalfWidth,
-    )
-    const startV = start.distanceMeters / ROAD_PAINT_PERIOD_METERS + 0.23
-    const endV = end.distanceMeters / ROAD_PAINT_PERIOD_METERS + 0.23
-    uvs.push(0, startV, 1, startV, 0, endV, 1, endV)
-    indices.push(firstVertex, firstVertex + 2, firstVertex + 1, firstVertex + 1, firstVertex + 2, firstVertex + 3)
-  }
-
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
 }
 
 const CenterLineMarkings = ({ points, samples, paint }: { points: readonly RoadPoint[]; samples: readonly number[]; paint: CanvasTexture }) => {

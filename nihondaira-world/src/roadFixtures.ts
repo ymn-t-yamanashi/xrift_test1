@@ -288,6 +288,11 @@ export const OBSERVED_UNMARKED_CENTERLINE = {
   toDistanceMeters: 2418,
 } as const
 
+// 2021年県オルソで白い連続線が見える範囲。樹冠下の接続と横位置は概算。
+export const OBSERVED_WHITE_SOLID_CENTERLINES = [
+  { fromDistanceMeters: 5112, toDistanceMeters: 5195, widthMeters: 0.14, lateralOffsetMeters: 0.5 },
+] as const
+
 // 2026年5月のStreet Viewで読めた3.3km付近の道路注意看板。駅程は表示地点からの概算。
 export const OBSERVED_ROADSIDE_CAUTION_SIGNS = [
   {

@@ -3,7 +3,7 @@ import { isAerialMedianAt } from './aerialRoadMedian'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
-import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_UNMARKED_CENTERLINE, OBSERVED_WHITE_DASHED_CENTERLINE } from './roadFixtures'
+import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_UNMARKED_CENTERLINE, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_WHITE_SOLID_CENTERLINES } from './roadFixtures'
 import type { RoadPoint } from './route'
 
 type WhiteCenterLineSection = {
@@ -13,8 +13,17 @@ type WhiteCenterLineSection = {
   gapLengthMeters: number
   widthMeters: number
   patternOffsetMeters?: number
+  lateralOffsetMeters?: number
 }
-export const WHITE_CENTERLINE_SECTIONS: readonly WhiteCenterLineSection[] = [OBSERVED_WHITE_DASHED_CENTERLINE, ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES]
+export const WHITE_CENTERLINE_SECTIONS: readonly WhiteCenterLineSection[] = [
+  OBSERVED_WHITE_DASHED_CENTERLINE,
+  ...OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES,
+  ...OBSERVED_WHITE_SOLID_CENTERLINES.map(section => ({
+    ...section,
+    dashLengthMeters: section.toDistanceMeters - section.fromDistanceMeters,
+    gapLengthMeters: 0,
+  })),
+]
 export const ROAD_MESH_MAX_SPAN_METERS = 1
 export const ROAD_MESH_MAX_ERROR_METERS = 0.0008
 const isUnmarkedCenterLineAt = (distance: number) =>
