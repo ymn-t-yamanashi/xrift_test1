@@ -2612,11 +2612,10 @@ const AmbientSound = () => {
   return null
 }
 
-const HorizonWoodland = () => {
+const HorizonWoodland = ({ material }: { material: Material }) => {
   const instances = useMemo(() => createHorizonWoodland(ROAD_RENDER_POINTS), [])
   const geometry = useMemo(createHorizonWoodlandGeometry, [])
-  const material = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), [])
-  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+  useEffect(() => () => { geometry.dispose() }, [geometry])
   return <SpatialInstances instances={instances} geometry={geometry} material={material}
     castShadow={false} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} />
 }
@@ -2657,15 +2656,14 @@ const Terrain = () => {
   )
 }
 
-const RoadsideThicket = ({ points }: { points: readonly RoadPoint[] }) => {
+const RoadsideThicket = ({ points, surface }: { points: readonly RoadPoint[]; surface: DataTexture }) => {
   const plants = useMemo(() => createRoadsideThicket(points), [points])
   const instances = useMemo(() => createThicketInstances(plants), [plants])
   const geometry = useMemo(createThicketGeometry, [])
-  const surface = useMemo(createThicketSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({
     map: surface, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.36,
   }), [surface])
-  useEffect(() => () => { geometry.dispose(); material.dispose(); surface.dispose() }, [geometry, material, surface])
+  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
   return <SpatialInstances instances={instances} geometry={geometry} material={material} />
 }
 
@@ -2812,7 +2810,7 @@ const ForestContactShadows = ({ trees, points }: { trees: readonly ForestContact
     <mesh key={key} geometry={geometry} material={material} dispose={null} />)}</group>
 }
 
-const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
+const Forest = ({ points, terrainWoodlandMaterial }: { points: readonly RoadPoint[]; terrainWoodlandMaterial: Material }) => {
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
     const utilityLayout = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, routeSegmentIndex).height)
@@ -2998,8 +2996,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const terrainWoodlandGeometry = useMemo(createHorizonWoodlandGeometry, [])
-  const terrainWoodlandMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), [])
-  useEffect(() => () => { terrainWoodlandGeometry.dispose(); terrainWoodlandMaterial.dispose() }, [terrainWoodlandGeometry, terrainWoodlandMaterial])
+  useEffect(() => () => { terrainWoodlandGeometry.dispose() }, [terrainWoodlandGeometry])
   const foliageTexture = useMemo(createFoliageTexture, [])
   const broadleafSurface = useMemo(createBroadleafSurfaceTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
@@ -3048,10 +3045,12 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
     map: barkTexture, bumpMap: barkTexture, bumpScale: 0.018, roughness: 1,
   }), [barkTexture])
   const broadleafMaterial = useMemo(() => new MeshStandardMaterial({
-    map: broadleafSurface, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.42,
+    map: broadleafSurface,
+    vertexColors: true, roughness: 0.92, side: DoubleSide, alphaTest: 0.42,
   }), [broadleafSurface])
   const detailedBroadleafMaterial = useMemo(() => new MeshStandardMaterial({
-    map: broadleafSprayTexture, vertexColors: true, roughness: 1, side: DoubleSide, alphaTest: 0.42,
+    map: broadleafSprayTexture, bumpMap: broadleafSprayTexture, bumpScale: 0.008,
+    vertexColors: true, roughness: 0.92, side: DoubleSide, alphaTest: 0.42,
   }), [broadleafSprayTexture])
   const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, vertexColors: true, roughness: 1 }), [needleTexture])
   const coniferSprayMaterial = useMemo(() => new MeshStandardMaterial({
@@ -3296,6 +3295,12 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
   const worldRootRef = useRef<Group | null>(null)
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
+  const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
+  const woodlandMaterial = useMemo(() => new MeshStandardMaterial({
+    map: woodlandSurface,
+    vertexColors: true, roughness: 1, alphaTest: 0.32,
+  }), [woodlandSurface])
+  useEffect(() => () => { woodlandMaterial.dispose(); woodlandSurface.dispose() }, [woodlandMaterial, woodlandSurface])
   useEffect(() => () => { roadNormalTexture.dispose() }, [roadNormalTexture])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
@@ -3318,7 +3323,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <SunLight worldRootRef={worldRootRef} />
 
         <Terrain />
-        <HorizonWoodland />
+        <HorizonWoodland material={woodlandMaterial} />
         <DistantLandscape />
         <FujiLandscape worldRootRef={worldRootRef} />
         <Road points={ROAD_RENDER_POINTS} parking={parking} normalTexture={roadNormalTexture} />
@@ -3336,9 +3341,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
         <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
         <UtilityPoles points={ROAD_RENDER_POINTS} />
-        <Forest points={ROAD_RENDER_POINTS} />
+        <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} />
         <RoadLeafLitter points={ROAD_RENDER_POINTS} />
-        <RoadsideThicket points={ROAD_RENDER_POINTS} />
+        <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />
         <KilometerPosts points={ROAD_RENDER_POINTS} anchors={ROUTE_POINTS} />
         <Tunnel points={ROAD_RENDER_POINTS} />
         <HistoricTollMarkers points={ROAD_RENDER_POINTS} />

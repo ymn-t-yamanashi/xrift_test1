@@ -5,7 +5,8 @@ import { Raycaster, Vector3, Mesh, MeshBasicMaterial, DoubleSide } from '../niho
 const bundle = await build({ stdin: {
   contents: `export * from './horizonWoodland'; export * from './shizuokaHorizon';
     export * from './landUseTint'; export * from './roadGeometry'; export * from './routeSpatialIndex';
-    export * from './terrainHeight'; export * from './terrainPlacement'; export * from './vegetationMap'`,
+    export * from './terrainHeight'; export * from './terrainPlacement'; export * from './vegetationMap';
+    export * from './broadleafSurface'`,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
@@ -53,5 +54,19 @@ for (const { matrix } of local) {
 const crown = d.createHorizonWoodlandGeometry()
 assert.ok(crown.getAttribute('position').count / 3 <= 80)
 assert.ok([...crown.getAttribute('normal').array].every(Number.isFinite))
+const uv = crown.getAttribute('uv')
+assert.equal(uv.count, crown.getAttribute('position').count)
+assert.ok([...uv.array].every(Number.isFinite))
+const surface = d.createThicketSurfaceTexture(), pixels = surface.image.data, size = d.BROADLEAF_SURFACE_SIZE
+const center = (size / 2 * size + size / 2) * 4
+assert.deepEqual([...pixels.slice(center, center + 4)], [255, 255, 255, 255], '幹の不透明な参照点')
+let holes = 0, tones = new Set()
+for (let i = 0; i < pixels.length; i += 4) {
+  assert.equal(pixels[i], pixels[i + 1]); assert.equal(pixels[i], pixels[i + 2])
+  if (pixels[i + 3] < 82) holes++
+  tones.add(pixels[i])
+}
+assert.ok(holes > 0 && holes < size * size / 3 && tones.size > 8, '葉面の透けと濃淡')
+surface.dispose()
 crown.dispose(); terrain.dispose(); material.dispose()
 console.log(`遠景森林検証成功 北側${trees.length}本・斜面${local.length}本 / 接地最大差${maxError.toFixed(4)}m`)

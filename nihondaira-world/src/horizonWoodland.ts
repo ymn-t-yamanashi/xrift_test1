@@ -97,13 +97,20 @@ export const createTerrainWoodland = (points: readonly RoadPoint[], index: Route
 }
 
 export const createHorizonWoodlandGeometry = () => {
-  const positions: number[] = [], colors: number[] = []
+  const positions: number[] = [], colors: number[] = [], uvs: number[] = []
   const smoothNormals: (Vector3 | null)[] = []
+  let lobeIndex = 0
   const add = (source: BufferGeometry, color: string, lobe?: { center: [number, number, number]; radii: [number, number, number] }) => {
     const geometry = source.index ? source.toNonIndexed() : source
-    const p = geometry.getAttribute('position'), base = new Color(color)
+    const p = geometry.getAttribute('position'), uv = geometry.getAttribute('uv'), base = new Color(color)
+    // 周期境界を保つため、葉面の回転は90度単位にする。
+    const angle = lobeIndex * Math.PI / 2, cos = Math.cos(angle), sin = Math.sin(angle)
     for (let i = 0; i < p.count; i++) {
       positions.push(p.getX(i), p.getY(i), p.getZ(i))
+      if (lobe) {
+        const u = uv.getX(i) - 0.5, v = uv.getY(i) - 0.5
+        uvs.push(0.5 + u * cos - v * sin + lobeIndex * 0.173, 0.5 + u * sin + v * cos + lobeIndex * 0.237)
+      } else uvs.push(0.5, 0.5)
       smoothNormals.push(lobe ? new Vector3(
         (p.getX(i) - lobe.center[0]) / lobe.radii[0] ** 2,
         (p.getY(i) - lobe.center[1]) / lobe.radii[1] ** 2,
@@ -112,6 +119,7 @@ export const createHorizonWoodlandGeometry = () => {
       const light = 0.86 + 0.14 * smooth((p.getY(i) - 4) / 9)
       colors.push(base.r * light, base.g * light, base.b * light)
     }
+    if (lobe) lobeIndex++
     if (geometry !== source) geometry.dispose()
     source.dispose()
   }
@@ -125,6 +133,7 @@ export const createHorizonWoodlandGeometry = () => {
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.computeVertexNormals()
   const normals = geometry.getAttribute('normal'), normal = new Vector3()
   smoothNormals.forEach((smoothNormal, i) => {
