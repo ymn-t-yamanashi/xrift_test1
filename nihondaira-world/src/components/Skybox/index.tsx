@@ -1,36 +1,23 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { BackSide, Color, Float32BufferAttribute, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three'
+import { BackSide, CircleGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, Quaternion, RepeatWrapping, RGBAFormat, SphereGeometry, SRGBColorSpace, Vector3 } from 'three'
 import type { Mesh } from 'three'
+import { createSkyPixels, SKY_SUN_DIRECTION } from '../../skyAtmosphere'
 
 export interface SkyboxProps {
   /** 空の半径（ワールド単位） */
   radius?: number
 }
 
-const smoothstep = (edge0: number, edge1: number, value: number) => {
-  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)))
-  return t * t * (3 - 2 * t)
-}
-
-const createSkyGeometry = (radius: number) => {
-  const geometry = new SphereGeometry(radius, 64, 48)
-  const positions = geometry.getAttribute('position')
-  const colors = new Float32Array(positions.count * 3)
-  const zenith = new Color('#76a9d7')
-  const horizon = new Color('#d8e4e9')
-  const lowerSky = new Color('#71838a')
-
-  for (let index = 0; index < positions.count; index += 1) {
-    const elevation = positions.getY(index) / radius
-    const color = elevation >= 0
-      ? horizon.clone().lerp(zenith, smoothstep(0, 0.92, elevation))
-      : lowerSky.clone().lerp(horizon, smoothstep(-0.32, 0, elevation))
-    color.toArray(colors, index * 3)
-  }
-
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return geometry
+const createSkyTexture = () => {
+  const texture = new DataTexture(createSkyPixels(), 1024, 512, RGBAFormat)
+  texture.colorSpace = SRGBColorSpace
+  texture.wrapS = RepeatWrapping
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.needsUpdate = true
+  return texture
 }
 
 /** カメラに追従し、地平線から天頂へ色が移る軽量な空ドームです。 */
@@ -38,14 +25,26 @@ export const Skybox: React.FC<SkyboxProps> = ({ radius = 3000 }) => {
   const meshRef = useRef<Mesh>(null)
   const { camera } = useThree()
   const cameraPosition = useMemo(() => new Vector3(), [])
-  const geometry = useMemo(() => createSkyGeometry(radius), [radius])
+  const geometry = useMemo(() => new SphereGeometry(radius, 64, 48), [radius])
+  const texture = useMemo(createSkyTexture, [])
+  const sunGeometry = useMemo(() => new CircleGeometry(radius * 0.00465, 32), [radius])
+  const sunTransform = useMemo(() => {
+    const direction = new Vector3(...SKY_SUN_DIRECTION).normalize()
+    return {
+      position: direction.clone().multiplyScalar(radius * 0.99),
+      rotation: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), direction.clone().negate()),
+    }
+  }, [radius])
   const material = useMemo(() => new MeshBasicMaterial({
-    vertexColors: true,
+    map: texture,
     side: BackSide,
     depthTest: false,
     depthWrite: false,
     fog: false,
     toneMapped: false,
+  }), [texture])
+  const sunMaterial = useMemo(() => new MeshBasicMaterial({
+    color: '#fff7e4', side: DoubleSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
   }), [])
 
   useFrame(() => {
@@ -57,7 +56,10 @@ export const Skybox: React.FC<SkyboxProps> = ({ radius = 3000 }) => {
   useEffect(() => () => {
     geometry.dispose()
     material.dispose()
-  }, [geometry, material])
+    texture.dispose()
+    sunGeometry.dispose()
+    sunMaterial.dispose()
+  }, [geometry, material, texture, sunGeometry, sunMaterial])
 
   return (
     <mesh
@@ -67,6 +69,9 @@ export const Skybox: React.FC<SkyboxProps> = ({ radius = 3000 }) => {
       renderOrder={-1000}
       frustumCulled={false}
       raycast={() => undefined}
-    />
+    >
+      <mesh geometry={sunGeometry} material={sunMaterial} position={sunTransform.position}
+        quaternion={sunTransform.rotation} renderOrder={-999} frustumCulled={false} raycast={() => undefined} />
+    </mesh>
   )
 }

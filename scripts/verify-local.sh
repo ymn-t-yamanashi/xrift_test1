@@ -172,7 +172,7 @@ if (!Number.isFinite(skyRadius)
   || skyRadius >= worldConfig.world.camera.far
   || worldSource.indexOf("<Skybox") > worldSource.indexOf("<group ref={worldRootRef}")
   || !skySource.includes("camera.getWorldPosition(cameraPosition)")
-  || !skySource.includes("vertexColors: true")
+  || !skySource.includes("map: texture")
   || !skySource.includes("renderOrder={-1000}")
   || !skySource.includes("depthTest: false")) {
   throw new Error("カメラ追従の空グラデーションまたは描画範囲が不正です");
@@ -342,6 +342,7 @@ node "${repo_root}/scripts/verify-terrain-surface.mjs"
 node "${repo_root}/scripts/verify-land-use-tint.mjs"
 node "${repo_root}/scripts/verify-terrain-reference.mjs"
 node "${repo_root}/scripts/verify-terrain-reference-spacing.mjs"
+node "${repo_root}/scripts/verify-sky-atmosphere.mjs"
 node "${repo_root}/scripts/verify-distant-terrain.mjs"
 node "${repo_root}/scripts/verify-folded-terrain.mjs"
 node "${repo_root}/scripts/verify-terrain-relief.mjs"
