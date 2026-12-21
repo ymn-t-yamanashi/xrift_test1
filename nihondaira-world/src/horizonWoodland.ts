@@ -1,10 +1,13 @@
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, Object3D } from 'three'
+import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, Object3D, Vector3 } from 'three'
 import { getForestLandUseCoverage } from './landUseTint'
 import { getHorizonPlacementHeight, getHorizonSeamBounds } from './shizuokaHorizon'
 import { HORIZON_GRID as grid } from './shizuokaHorizonData'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import type { SpatialInstance } from './spatialInstances'
+import { getTerrainHeight } from './terrainHeight'
+import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
+import { isNearNonForestVegetation } from './vegetationMap'
 
 // 100m森林区分に沿う遠景の林冠。樹木の位置と形は推定値。
 export const HORIZON_WOODLAND_SPACING = 16
@@ -49,13 +52,63 @@ export const createHorizonWoodland = (points: readonly RoadPoint[]) => {
   return instances
 }
 
+// 道路から離れた既存地形にも公開森林区分を反映し、既存樹木との間隔を確保する。
+export const createTerrainWoodland = (points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  existing: readonly { x: number; z: number }[],
+  canPlace: (x: number, y: number, z: number, radius: number) => boolean) => {
+  const grid = getTerrainPlacementGrid(points), spacing = HORIZON_WOODLAND_SPACING, clearance = 9
+  const maxX = grid.minX + grid.cellsX * grid.stepX, maxZ = grid.minZ + grid.cellsZ * grid.stepZ
+  const occupied = new Map<string, { x: number; z: number }[]>()
+  const insert = (x: number, z: number) => {
+    const key = `${Math.floor(x / clearance)}:${Math.floor(z / clearance)}`
+    const cell = occupied.get(key) ?? []
+    cell.push({ x, z }); occupied.set(key, cell)
+  }
+  existing.forEach(({ x, z }) => insert(x, z))
+  const clear = (x: number, z: number) => {
+    const cx = Math.floor(x / clearance), cz = Math.floor(z / clearance)
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+      if ((occupied.get(`${i}:${j}`) ?? []).some(t => Math.hypot(t.x - x, t.z - z) < clearance)) return false
+    }
+    return true
+  }
+  const instances: SpatialInstance[] = [], transform = new Object3D()
+  for (let iz = 0; grid.minZ + iz * spacing < maxZ; iz++) for (let ix = 0; grid.minX + ix * spacing < maxX; ix++) {
+    const x = grid.minX + (ix + 0.5 + (random(ix, iz, 21) - 0.5) * 0.8) * spacing
+    const z = grid.minZ + (iz + 0.5 + (random(ix, iz, 22) - 0.5) * 0.8) * spacing
+    const edge = Math.min(x - grid.minX, maxX - x, z - grid.minZ, maxZ - z)
+    const coverage = getForestLandUseCoverage(x, z)
+    if (edge < 0 || coverage < 0.72 || !clear(x, z) || isNearNonForestVegetation(x, z, 5)) continue
+    const ground = getTerrainHeight(x, z, points, index)
+    const weight = smooth((ground.distanceToRoad - 300) / 70) * smooth(edge / 60) * smooth((coverage - 0.65) / 0.3)
+    if (random(ix, iz, 23) > weight) continue
+    const size = 0.8 + random(ix, iz, 24) * 0.45
+    const y = getTerrainPlacementHeight(x, z, points, index, ground)
+    if (!canPlace(x, y, z, 6 * size)) continue
+    transform.position.set(x, y - 0.35, z)
+    transform.rotation.set(0, random(ix, iz, 25) * Math.PI * 2, 0)
+    transform.scale.set(size * 1.18, size * (0.83 + random(ix, iz, 26) * 0.3), size * 1.18)
+    transform.updateMatrix()
+    const shade = 0.82 + random(ix, iz, 27) * 0.24
+    instances.push({ matrix: transform.matrix.clone(), color: new Color().setRGB(shade, shade, shade) })
+    insert(x, z)
+  }
+  return instances
+}
+
 export const createHorizonWoodlandGeometry = () => {
   const positions: number[] = [], colors: number[] = []
-  const add = (source: BufferGeometry, color: string) => {
+  const smoothNormals: (Vector3 | null)[] = []
+  const add = (source: BufferGeometry, color: string, lobe?: { center: [number, number, number]; radii: [number, number, number] }) => {
     const geometry = source.index ? source.toNonIndexed() : source
     const p = geometry.getAttribute('position'), base = new Color(color)
     for (let i = 0; i < p.count; i++) {
       positions.push(p.getX(i), p.getY(i), p.getZ(i))
+      smoothNormals.push(lobe ? new Vector3(
+        (p.getX(i) - lobe.center[0]) / lobe.radii[0] ** 2,
+        (p.getY(i) - lobe.center[1]) / lobe.radii[1] ** 2,
+        (p.getZ(i) - lobe.center[2]) / lobe.radii[2] ** 2,
+      ).normalize() : null)
       const light = 0.86 + 0.14 * smooth((p.getY(i) - 4) / 9)
       colors.push(base.r * light, base.g * light, base.b * light)
     }
@@ -63,12 +116,21 @@ export const createHorizonWoodlandGeometry = () => {
     source.dispose()
   }
   add(new CylinderGeometry(0.16, 0.36, 6, 4).translate(0, 3, 0), '#67563c')
-  add(new IcosahedronGeometry(1, 0).scale(5.1, 4.4, 4.6).translate(0, 8.1, 0), '#47703b')
-  add(new IcosahedronGeometry(1, 0).scale(3.4, 3.3, 3.6).translate(2.8, 7.4, 1.4), '#527943')
-  add(new IcosahedronGeometry(1, 0).scale(3.4, 3.1, 3.4).translate(-2.7, 7.1, -1.2), '#3e6737')
+  add(new IcosahedronGeometry(1, 0).scale(5.1, 4.4, 4.6).translate(0, 8.1, 0), '#416337',
+    { center: [0, 8.1, 0], radii: [5.1, 4.4, 4.6] })
+  add(new IcosahedronGeometry(1, 0).scale(3.4, 3.3, 3.6).translate(2.8, 7.4, 1.4), '#496a3c',
+    { center: [2.8, 7.4, 1.4], radii: [3.4, 3.3, 3.6] })
+  add(new IcosahedronGeometry(1, 0).scale(3.4, 3.1, 3.4).translate(-2.7, 7.1, -1.2), '#385831',
+    { center: [-2.7, 7.1, -1.2], radii: [3.4, 3.1, 3.4] })
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal'), normal = new Vector3()
+  smoothNormals.forEach((smoothNormal, i) => {
+    if (!smoothNormal) return
+    normal.fromBufferAttribute(normals, i).lerp(smoothNormal, 0.8).normalize()
+    normals.setXYZ(i, normal.x, normal.y, normal.z)
+  })
   return geometry
 }

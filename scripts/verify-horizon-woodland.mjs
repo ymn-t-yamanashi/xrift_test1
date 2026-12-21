@@ -4,7 +4,8 @@ import { Raycaster, Vector3, Mesh, MeshBasicMaterial, DoubleSide } from '../niho
 
 const bundle = await build({ stdin: {
   contents: `export * from './horizonWoodland'; export * from './shizuokaHorizon';
-    export * from './landUseTint'; export * from './roadGeometry'; export * from './routeSpatialIndex'`,
+    export * from './landUseTint'; export * from './roadGeometry'; export * from './routeSpatialIndex';
+    export * from './terrainHeight'; export * from './terrainPlacement'; export * from './vegetationMap'`,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, format: 'esm', platform: 'node', write: false })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
@@ -27,8 +28,30 @@ trees.forEach(({ matrix }, i) => {
   maxError = Math.max(maxError, Math.abs(height - hit.point.y))
 })
 assert.ok(maxError < 0.02, `地形との差 ${maxError}`)
+const local = d.createTerrainWoodland(points, index, [], () => true)
+assert.ok(local.length > 100 && local.length < 15000, `斜面林冠数 ${local.length}`)
+assert.equal(d.createTerrainWoodland(points, index, [], () => false).length, 0)
+const reserved = local.slice(0, 20).map(({ matrix }) => ({ x: matrix.elements[12], z: matrix.elements[14] }))
+for (const { matrix } of d.createTerrainWoodland(points, index, reserved, () => true)) {
+  for (const tree of reserved) assert.ok(Math.hypot(tree.x - matrix.elements[12], tree.z - matrix.elements[14]) >= 9)
+}
+const occupied = new Map()
+for (const { matrix } of local) {
+  const x = matrix.elements[12], z = matrix.elements[14], y = matrix.elements[13]
+  assert.ok(d.getForestLandUseCoverage(x, z) >= 0.72 && !d.isNearNonForestVegetation(x, z, 5))
+  const ground = d.getTerrainHeight(x, z, points, index)
+  assert.ok(ground.distanceToRoad > 300)
+  const height = d.getTerrainPlacementHeight(x, z, points, index, ground)
+  assert.ok(Math.abs(y + 0.35 - height) < 0.001)
+  const cx = Math.floor(x / 9), cz = Math.floor(z / 9)
+  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+    for (const t of occupied.get(`${i}:${j}`) ?? []) assert.ok(Math.hypot(t.x - x, t.z - z) >= 9)
+  }
+  const key = `${cx}:${cz}`, cell = occupied.get(key) ?? []
+  cell.push({ x, z }); occupied.set(key, cell)
+}
 const crown = d.createHorizonWoodlandGeometry()
 assert.ok(crown.getAttribute('position').count / 3 <= 80)
 assert.ok([...crown.getAttribute('normal').array].every(Number.isFinite))
 crown.dispose(); terrain.dispose(); material.dispose()
-console.log(`遠景森林検証成功 ${trees.length}本 / 接地最大差${maxError.toFixed(4)}m`)
+console.log(`遠景森林検証成功 北側${trees.length}本・斜面${local.length}本 / 接地最大差${maxError.toFixed(4)}m`)
