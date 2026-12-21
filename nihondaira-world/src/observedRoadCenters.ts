@@ -1,4 +1,5 @@
 import { NETWORK_ROAD_CENTERS } from './observedRoadNetworkProfiles'
+import { LOCAL_ROAD_CENTERS } from './observedRoadLocalProfiles'
 
 // 静岡県オルソ画像の白線候補の中点から推定した横方向の補正量。
 // 生成方法は scripts/derive-observed-road-centers.mjs と docs/government-road-data.md。
@@ -188,7 +189,7 @@ export const OBSERVED_ROAD_CENTER_OFFSETS: readonly (readonly (readonly [number,
   ],
 ]
 
-const ALL_ROAD_CENTER_OFFSETS = [...OBSERVED_ROAD_CENTER_OFFSETS, ...NETWORK_ROAD_CENTERS]
+const ALL_ROAD_CENTER_OFFSETS = [...OBSERVED_ROAD_CENTER_OFFSETS, ...NETWORK_ROAD_CENTERS, ...LOCAL_ROAD_CENTERS]
 
 // 区間外は従来の中心線を使う。単調な三次補間で接続点の傾きを揃える。
 export const getObservedRoadCenterOffset = (station: number) => {

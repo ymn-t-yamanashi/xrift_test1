@@ -31,6 +31,9 @@ const legacyBundle = await build({ ...bundleOptions, plugins: [{
     builder.onLoad({ filter: /observedRoadNetworkProfiles\.ts$/ }, () => ({
       contents: 'export const NETWORK_ROAD_SPANS = []; export const NETWORK_ROAD_CENTERS = []', loader: 'ts',
     }))
+    builder.onLoad({ filter: /observedRoadLocalProfiles\.ts$/ }, () => ({
+      contents: 'export const LOCAL_ROAD_SPANS = []; export const LOCAL_ROAD_CENTERS = []', loader: 'ts',
+    }))
   },
 }] })
 const loadBundle = bundle => import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)

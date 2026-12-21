@@ -259,6 +259,18 @@ node scripts/verify-observed-road-widths.mjs
 ```
 ## 全線の白線候補と道路線形の追加照合
 
+### 1.3km・2.27km・2.99km付近の白線
+
+県の2021年オルソ画像で両側白線を確認し、1,306〜1,324m、2,272〜2,282m、2,980〜3,006mの線形と白線間隔を補正した。目視した概略位置の周囲で白線の明暗差を抽出し、偶数mの候補を平滑化した。区間端の前後10mで従来の形状へ接続する。
+
+半mずらした照合断面の白線位置RMSEは順に0.567→0.091m、0.885→0.160m、0.876→0.218mだった。遮蔽や探索範囲の選択による偏りを含む画像候補との比較で、現地測量値ではない。道路縦断は変更後の描画中心線で県LP地表を再抽出した。
+
+```sh
+uv run --no-project --with pillow --with mapbox-vector-tile --with pyproj --with shapely python scripts/extract-shizuoka-local-road-edges.py --cache /path/to/ortho-cache --output docs/data/shizuoka-local-road-edges.csv --check
+node scripts/derive-shizuoka-local-road-profiles.mjs --check
+node scripts/verify-shizuoka-local-road-profiles.mjs
+```
+
 静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像を5m間隔で照合した。隧道周辺と山頂交差部は除外した。左右の明部を探す際に道路交通センサスの代表幅と暫定中心線を参考にした。樹冠や柵の影響で候補がない断面もある。
 
 生成用995断面から、周辺断面との整合があり、別の中間・監査断面でも白線位置の誤差が減る4区間を追加した。25〜85mは幅のみ、2,170〜2,225m・4,420〜4,495m・5,020〜5,070mは幅と中心位置を補正する。区間端は15mで既存形状へつなぐ。その他の区間、縦断高、距離標は維持する。
