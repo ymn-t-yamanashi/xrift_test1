@@ -216,7 +216,7 @@ const vegetationChecks = [
   ["roadside tree rows", worldSource.includes("const lateral = (row === 0 ? 8 : 16) + variation(point.distanceMeters, side, row, 2) * (row === 0 ? 4 : 8)")],
   ["near tree scale", worldSource.includes("1.6 + variation(point.distanceMeters, side, row, 3) * 0.9")],
   ["far tree scale", worldSource.includes("2.1 + variation(point.distanceMeters, side, row, 3) * 1.2")],
-  ["procedural forest geometry", worldSource.includes("createConiferCanopyGeometry") && worldSource.includes("createBroadleafCanopyGeometry") && worldSource.includes("createTreeWoodGeometry")],
+  ["procedural forest geometry", worldSource.includes("createConiferCanopyGeometry") && worldSource.includes("createMediumBroadleafCanopyGeometry") && worldSource.includes("createTreeWoodGeometry")],
   ["separate conifer needle texture", foliageTextureSource.includes("export const createNeedleTexture") && worldSource.includes("map: needleTexture") && worldSource.includes("needleMaterial")],
   ["leaf-shaped broadleaf texture", foliageTextureSource.includes("export const createFoliageTexture") && foliageTextureSource.includes("0.9 + sample(index + 203) * 1.8") && foliageTextureSource.includes("fillWrappedEllipse")],
   ["colored canopy instances", worldSource.includes("mesh.setColorAt(index, color)") && worldSource.includes("matrix: coniferCanopy, color: canopyColor") && worldSource.includes("matrix: broadleafCanopy, color: canopyColor")],

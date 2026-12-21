@@ -41,7 +41,7 @@ import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
-import { createDetailedBroadleafCanopyGeometry } from './broadleafDetail'
+import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
 import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
@@ -77,7 +77,7 @@ import { createShizuokaSurroundings } from './shizuokaSurroundings'
 import { createSeaMaterial } from './seaAtmosphere'
 import { createDistantForestCanopy } from './distantForestCanopy'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
-import { createBroadleafCanopyGeometry, createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
+import { createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
@@ -3005,10 +3005,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     mediumPineGeometry.dispose()
     distantPineGeometry.dispose()
   }, [mediumConiferGeometry, pineGeometry, mediumPineGeometry, distantPineGeometry])
-  const broadleafGeometry = useMemo(createBroadleafCanopyGeometry, [])
+  const mediumBroadleafGeometry = useMemo(createMediumBroadleafCanopyGeometry, [])
   const detailedBroadleafGeometry = useMemo(createDetailedBroadleafCanopyGeometry, [])
   const woodlandCanopyGeometry = useMemo(() => createConiferCanopyGeometry(true), [])
-  const woodlandBroadleafGeometry = useMemo(() => createBroadleafCanopyGeometry(true), [])
   const distantCanopyGeometry = useMemo(createDistantConiferCanopyGeometry, [])
   const distantBroadleafGeometry = useMemo(createDistantBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(createRoadsideShrubGeometry, [])
@@ -3031,6 +3030,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const detailedBroadleafMaterial = useMemo(() => new MeshStandardMaterial({
     map: broadleafSprayTexture, bumpMap: broadleafSprayTexture, bumpScale: 0.008,
     vertexColors: true, roughness: 0.92, side: DoubleSide, alphaTest: 0.42,
+  }), [broadleafSprayTexture])
+  const mediumBroadleafMaterial = useMemo(() => new MeshStandardMaterial({
+    map: broadleafSprayTexture, vertexColors: true, roughness: 0.95, side: DoubleSide, alphaTest: 0.28,
   }), [broadleafSprayTexture])
   const needleMaterial = useMemo(() => new MeshStandardMaterial({ map: needleTexture, vertexColors: true, roughness: 1 }), [needleTexture])
   const coniferSprayMaterial = useMemo(() => new MeshStandardMaterial({
@@ -3181,10 +3183,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     distantTrunkGeometry.dispose()
     distantBroadleafWoodGeometry.dispose()
     canopyGeometry.dispose()
-    broadleafGeometry.dispose()
+    mediumBroadleafGeometry.dispose()
     detailedBroadleafGeometry.dispose()
     woodlandCanopyGeometry.dispose()
-    woodlandBroadleafGeometry.dispose()
     distantCanopyGeometry.dispose()
     distantBroadleafGeometry.dispose()
     shrubGeometry.dispose()
@@ -3211,11 +3212,12 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     barkMaterial.dispose()
     broadleafMaterial.dispose()
     detailedBroadleafMaterial.dispose()
+    mediumBroadleafMaterial.dispose()
     needleMaterial.dispose()
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, teaSprigGeometry, teaSprigMaterial, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, detailedTrunkGeometry, detailedBroadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, woodlandCanopyGeometry, woodlandBroadleafGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, teaSprigGeometry, teaSprigMaterial, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, detailedTrunkGeometry, detailedBroadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, mediumBroadleafGeometry, woodlandCanopyGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, mediumBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -3234,8 +3236,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         maxDistance={180} cellSize={64} castShadow={false} />
       <SpatialInstances instances={cultivatedInstances.bamboo} geometry={bambooGeometry} material={groundCoverMaterial}
         maxDistance={300} cellSize={64} castShadow={false} />
-      <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={woodlandBroadleafGeometry}
-        farGeometry={distantBroadleafGeometry} material={broadleafMaterial} castShadow={false} receiveShadow={false}
+      <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={mediumBroadleafGeometry}
+        farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} castShadow={false} receiveShadow={false}
         nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
       <CanopyInstances instances={nearInfillInstances.pine} nearGeometry={mediumPineGeometry}
         detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
@@ -3271,9 +3273,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <CanopyInstances instances={treeInstances.pineCanopies} nearGeometry={mediumPineGeometry}
         detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
         farMaterial={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={broadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
+      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={woodlandBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
+      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
       <CanopyInstances instances={shrubInstances} nearGeometry={shrubGeometry} farGeometry={distantShrubGeometry}
         material={shrubMaterial} nearDistance={18} cellSize={64} individualDistance />
       <UnderstoryInstances instances={roadsideGrassInstances} near={roadsideGrassGeometry} far={distantRoadsideGrassGeometry}

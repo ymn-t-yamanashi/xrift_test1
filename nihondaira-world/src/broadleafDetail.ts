@@ -7,7 +7,7 @@ const variation = (seed: number) => {
 }
 
 // 幹の枝先から細枝を伸ばし、葉柄の位置に折れた葉身を配置する。
-export const createDetailedBroadleafCanopyGeometry = () => {
+const createSprayCanopyGeometry = (medium: boolean) => {
   const vertices: number[] = [], uvs: number[] = [], colors: number[] = []
   const vertex = (point: Vector3, u: number, v: number, color: number[]) => {
     vertices.push(point.x, point.y, point.z)
@@ -51,9 +51,9 @@ export const createDetailedBroadleafCanopyGeometry = () => {
     const side = new Vector3(0, 1, 0).cross(axis).normalize().applyAxisAngle(axis, rotation)
     const normal = axis.clone().cross(side).normalize()
     const rows: Vector3[][] = []
-    for (const t of [0, 0.5, 1]) {
+    for (const t of medium ? [0, 1] : [0, 0.5, 1]) {
       const center = start.clone().lerp(end, t).addScaledVector(normal, Math.sin(t * Math.PI) * 0.025)
-      const width = 0.20 + variation(seed) * 0.045
+      const width = (medium ? 0.28 : 0.20) + variation(seed) * 0.045
       rows.push([
         center.clone().addScaledVector(side, -width).addScaledVector(normal, -0.025),
         center,
@@ -62,10 +62,11 @@ export const createDetailedBroadleafCanopyGeometry = () => {
     }
     const shade = 0.85 + variation(seed + 1) * 0.20
     const color = [shade, shade, shade]
-    for (let row = 0; row < 2; row += 1) for (let col = 0; col < 2; col += 1) {
+    const rowCount = rows.length - 1
+    for (let row = 0; row < rowCount; row += 1) for (let col = 0; col < 2; col += 1) {
       const put = (r: number, c: number) => {
         const u = Math.floor(seed / 4) % 2 ? c / 2 : 1 - c / 2
-        const [tu, tv] = getBroadleafSprayUv(0.12 + u * 0.84, 0.03 + r / 2 * 0.94, seed)
+        const [tu, tv] = getBroadleafSprayUv(0.12 + u * 0.84, 0.03 + r / rowCount * 0.94, seed)
         vertex(rows[r][c], tu, tv, color)
       }
       put(row, col); put(row + 1, col); put(row, col + 1)
@@ -93,13 +94,15 @@ export const createDetailedBroadleafCanopyGeometry = () => {
         .multiplyScalar(0.14 + variation(seed + 10) * 0.10))
       twig(point, end, 0.009)
       // 葉群面は枝に固定し、異なる角度で重ねて輪郭に隙間を作る。
-      for (let layer = 0; layer < 4; layer += 1) {
-        const direction = heading + (layer - 1.5) * 0.42
+      const layers = medium ? 3 : 4
+      for (let layer = 0; layer < layers; layer += 1) {
+        const direction = heading + (layer - (layers - 1) / 2) * (medium ? 0.9 : 0.42)
         const start = point.clone().lerp(end, layer * 0.12)
         const tip = start.clone().add(new Vector3(Math.cos(direction), 0.25 + layer * 0.10, Math.sin(direction))
           .multiplyScalar(0.40 + variation(seed + layer + 51) * 0.10))
         spray(start, tip, (layer - 1.5) * 0.8 + variation(seed + layer + 54) * 0.3, seed + layer)
       }
+      if (medium) continue
       for (let shoot = 0; shoot < 3; shoot += 1) {
         const direction = heading + (shoot - 1) * 0.94
         const start = point.clone().lerp(end, 0.5 + shoot * 0.25)
@@ -120,3 +123,8 @@ export const createDetailedBroadleafCanopyGeometry = () => {
   sprigs.computeVertexNormals()
   return sprigs
 }
+
+export const createDetailedBroadleafCanopyGeometry = () => createSprayCanopyGeometry(false)
+
+// 中距離では立体葉と小枝を省き、折れた枝葉の面を共有する。
+export const createMediumBroadleafCanopyGeometry = () => createSprayCanopyGeometry(true)
