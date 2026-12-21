@@ -1,5 +1,21 @@
 # 道路の公的データ調査
 
+## 官公庁の公開資料の追加照合
+
+静岡県の[VIRTUAL SHIZUOKA](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)は、地表標高とオルソ画像を地形・道路表示・沿道植生の照合に使用済み。CC BY 4.0を選択し、加工内容と出典を各資料に記録している。環境省の[現存植生図2024](https://www.biodic.go.jp/category/sizen/34.html)も植生区分に使用済み。詳細は[標高](shizuoka-open-elevation.md)と[植生](vegetation-open-data.md)を参照。
+
+国土交通省の[国土数値情報 道路](https://nlftp.mlit.go.jp/ksj/manual/QGIS_manual_05.htm)は2024年度版で更新された中心線と幅員区分を提供する。現行ルートとの照合結果と利用条件は[道路照合記録](mlit-road-reference.md)にまとめている。
+
+静岡市の[地域景観資源の眺望地点改定資料](https://www.city.shizuoka.lg.jp/documents/8364/shiryou4.pdf#page=55)の日本平関連6地点を、暫定ルートと照合した。資料の修正案は計画案であり、整備済み施設の測量成果とは扱わない。座標から求めた平面距離は、夢テラス3階が約96m、展望回廊案が約42m、吟望台の碑案が約113m。芝生広場案は約284m、茶畑案は約406m、さくら通り駐車場北端案は約357mだった。距離は10m間隔にした暫定中心線への平面投影による概算で、道路からの歩行距離や眺望の可視性を示さない。
+
+同資料の[夢テラスの記述](https://www.city.shizuoka.lg.jp/documents/8364/shiryou4.pdf#page=50)では、富士山は北東方向で、東側の樹林が眺望を遮る箇所もある。現行の富士山の方位と樹林を維持する。
+
+眺望方向の確認には利用できるが、これらの座標から地形高や道路線形は確定できないため、ワールドの地形と縦断は維持する。資料の図版・写真は収録しない。
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/compare-city-viewpoints.py
+```
+
 ## 日本平公園の地形資料
 
 静岡市の[日本平公園基本計画](https://www.city.shizuoka.lg.jp/s5392/s001444.html)と[改定専門委員会資料](https://www.city.shizuoka.lg.jp/documents/51642/siryou_3.pdf#page=23)を参照した。資料は公園内の台地が山頂から北・北東へ緩やかに下り、公園内の高低差を最大53m、平均斜度を約4度と説明している。道路全線の縦断勾配や高低差を示す数値ではない。
