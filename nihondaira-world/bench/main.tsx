@@ -16,6 +16,9 @@ import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
 import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import { createDistancePostPlacements } from '../src/distancePosts'
+import { getRoadsidePulloutPoint } from '../src/roadsidePullout'
+import { getRoadsidePulloutWidth, ROADSIDE_PULLOUT } from '../src/roadsidePulloutData'
+import { getRoadsideParkingHeight } from '../src/roadsideParking'
 import { ROUTE_POINTS } from '../src/route'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
@@ -41,6 +44,7 @@ const junctionPreview = new URLSearchParams(location.search).get('preview-juncti
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
 const distancePostPreview = new URLSearchParams(location.search).get('preview-distance-post')
 const aerialMarkPreview = new URLSearchParams(location.search).get('preview-aerial-marks')
+const pulloutPreview = new URLSearchParams(location.search).get('preview-pullout')
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
 const routeIndex = createRouteSegmentIndex(ROAD_RENDER_POINTS)
 const previewPost = distancePostPreview ? createDistancePostPlacements(ROAD_RENDER_POINTS, ROUTE_POINTS, (x, z) =>
@@ -91,7 +95,18 @@ function VegetationPreview() {
     const point = getRoadRenderPointAtDistance(distance)
     const position = new Vector3(point.x, point.y + 1.65, point.z)
     const target = plantTarget(distance, position)
-    if (aerialMarkPreview) {
+    if (pulloutPreview) {
+      const station = 2279
+      const offset = getRoadSurfaceWidthAtDistance(station) / 2 + getRoadsidePulloutWidth(station) / 2
+      const center = getRoadsidePulloutPoint(station, offset, ROAD_RENDER_POINTS)
+      const y = getRoadsideParkingHeight(center.x, center.z, ROAD_RENDER_POINTS, routeIndex)
+      target.set(center.x, y + 0.2, center.z)
+      if (pulloutPreview === 'top') position.set(center.x + 0.1, y + 35, center.z + 0.1)
+      else {
+        const approach = getRoadRenderPointAtDistance(ROADSIDE_PULLOUT.from - 8)
+        position.set(approach.x, approach.y + 1.65, approach.z)
+      }
+    } else if (aerialMarkPreview) {
       const station = Math.max(0, Math.min(6950, Number(aerialMarkPreview) || 4400))
       const frame = getRoadRenderPointAtDistance(station), ahead = getRoadRenderPointAtDistance(station + 18)
       position.set(frame.x, frame.y + 1.65, frame.z)
@@ -343,7 +358,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || fujiPreview || tunnelPreview || roadsidePreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || buildingPreview || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

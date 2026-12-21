@@ -45,6 +45,7 @@ import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
+import { createRoadsidePulloutBarrier, createRoadsidePulloutGeometry, isNearRoadsidePullout } from './roadsidePullout'
 import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
 import { createRoadsideParkingMarkings } from './roadsideParkingMarkings'
 import { isNearMappedRoadArea } from './mappedRoadArea'
@@ -382,6 +383,7 @@ const createGuardrailBoltGeometry = () => new CylinderGeometry(
 
 const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const junctionBarrier = useMemo(() => createJunctionBarrierSegments(points, createRouteSegmentIndex(points)), [points])
+  const pulloutBarrier = useMemo(() => createRoadsidePulloutBarrier(points, createRouteSegmentIndex(points)), [points])
   const intersectionBarrier = useMemo(() => {
     const index = createRouteSegmentIndex(points)
     const segments = createJunctionBarrierSegments(points, index, PLATEAU_INTERSECTION_BARRIERS)
@@ -485,7 +487,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         castShadow receiveShadow dispose={null} />)}
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false}>
-        {[...junctionBarrier, ...intersectionBarrier].map(({ position, angle, length }, index) => (
+        {[...junctionBarrier, ...intersectionBarrier, ...pulloutBarrier].map(({ position, angle, length }, index) => (
           <CuboidCollider key={`junction-barrier-${index}`}
             args={[0.08, GUARDRAIL_GEOMETRY.beamHeightMeters / 2 + 0.02, (length + 0.15) / 2]}
             position={position} rotation={[0, angle, 0]} />
@@ -2157,6 +2159,20 @@ const RoadsideParking = ({ points, normalTexture }: { points: readonly RoadPoint
   )
 }
 
+const RoadsidePullout = ({ points, normalTexture }: { points: readonly RoadPoint[]; normalTexture: CanvasTexture }) => {
+  const geometry = useMemo(() => createRoadsidePulloutGeometry(points, createRouteSegmentIndex(points)), [points])
+  const texture = useMemo(createRoadTexture, [])
+  const material = useMemo(() => new MeshStandardMaterial({
+    map: texture, normalMap: normalTexture, color: '#f3f3ef', roughness: 1,
+  }), [texture, normalTexture])
+  useEffect(() => () => { geometry.dispose(); texture.dispose(); material.dispose() }, [geometry, texture, material])
+  return (
+    <RigidBody type="fixed" colliders="trimesh" friction={1} restitution={0}>
+      <mesh geometry={geometry} material={material} receiveShadow />
+    </RigidBody>
+  )
+}
+
 const makeSignTexture = (lines: readonly string[]) => {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -2843,6 +2859,7 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
           const scaleX = 0.8 + variation(point.distanceMeters, side, shrubIndex, 7) * 0.6
           if (!isNearNonForestVegetation(x, z, scaleX)
             && !isNearMappedRoadArea(x, z, 0.3) && !isNearMappedBuilding(x, z, scaleX) && !isNearRoadsideParking(x, z, scaleX)
+            && !isNearRoadsidePullout(x, z, scaleX)
             && !isInsideSummitParkingFootprint(x, z, parkingLayout, scaleX)
             && !isInsideDigitalTowerSite(x, z, scaleX)
             && isClearOfMuseumSign(x, z, scaleX)) {
@@ -2910,14 +2927,14 @@ const Forest = ({ points }: { points: readonly RoadPoint[] }) => {
       if (ground.distanceToRoad <= getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2 + scale * 0.75 + 0.2
         || isNearMappedRoadArea(x, z, scale * 0.3)
         || isNearMappedBuilding(x, z, scale)
-        || isNearRoadsideParking(x, z, scale)
+        || isNearRoadsideParking(x, z, scale) || isNearRoadsidePullout(x, z, scale)
         || isInsideSummitParkingFootprint(x, z, parkingLayout, scale)
         || isInsideDigitalTowerSite(x, z, scale)
         || !isClearOfMuseumSign(x, z, scale)) return null
       return getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground)
     }
     const roadsideGrass = createRoadsideGrass(points, routeSegmentIndex, (x, z, radius) =>
-      !isNearMappedBuilding(x, z, radius) && !isNearRoadsideParking(x, z, radius)
+      !isNearMappedBuilding(x, z, radius) && !isNearRoadsideParking(x, z, radius) && !isNearRoadsidePullout(x, z, radius)
       && !isInsideSummitParkingFootprint(x, z, parkingLayout, radius)
       && !isInsideDigitalTowerSite(x, z, radius) && isClearOfMuseumSign(x, z, radius))
     const understory = createForestUnderstory(treePositions, getUnderstoryGround)
@@ -3247,6 +3264,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <Road points={ROAD_RENDER_POINTS} parking={parking} normalTexture={roadNormalTexture} />
         <SummitParking parking={parking} normalTexture={roadNormalTexture} />
         <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
+        <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
         <DigitalTower points={ROAD_RENDER_POINTS} />
         <MappedBuildings points={ROAD_RENDER_POINTS} />
         <CurveWarningSigns points={ROAD_RENDER_POINTS} />

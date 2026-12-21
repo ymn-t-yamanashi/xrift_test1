@@ -2,6 +2,7 @@ import { TUNNEL } from './route'
 import { JUNCTION_GAP } from './plateauJunctionData'
 import { PLATEAU_INTERSECTION_GAP } from './plateauIntersectionData'
 import { ROAD_CENSUS_SECTIONS } from './roadCensusData'
+import { ROADSIDE_PULLOUT } from './roadsidePulloutData'
 
 // 一般道路向けC種・B種の土中用に見られる4mピッチを仮置き。現地の防護柵形式・支柱間隔は未照合。
 export const GUARDRAIL_POST_SPACING_METERS = 4
@@ -241,6 +242,13 @@ export const OBSERVED_GUARDRAIL_GAPS = [
     fromDistanceMeters: ROADSIDE_PARKING_ENTRANCE.from,
     toDistanceMeters: ROADSIDE_PARKING_ENTRANCE.to,
     sides: [ROADSIDE_PARKING_ENTRANCE.side],
+    virtualCollider: false,
+  },
+  {
+    // オルソ画像から推定した路端の張り出し。衝突柵は外周へ移す。
+    fromDistanceMeters: ROADSIDE_PULLOUT.from,
+    toDistanceMeters: ROADSIDE_PULLOUT.to,
+    sides: [ROADSIDE_PULLOUT.side],
     virtualCollider: false,
   },
 ] as const
