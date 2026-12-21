@@ -57,27 +57,36 @@ const entries = [0, 8, 16].map((x) => ({
 const material = new d.MeshStandardMaterial()
 const lod = d.createUnderstoryLodCell(entries, near, far, material)
 lod.updateMatrixWorld(true)
-for (const { object } of lod.levels.slice(0, 2)) {
-  assert.equal(object.count, entries.length)
-  assert.equal(object.castShadow, false)
-  for (let i = 0; i < entries.length; i += 1) {
-    const actual = new d.Matrix4()
-    object.getMatrixAt(i, actual)
-    actual.premultiply(lod.matrixWorld)
-    assert.ok(actual.elements.every((value, j) => Math.abs(value - entries[i].matrix.elements[j]) < 1e-5))
-  }
-}
+const [nearMesh, farMesh] = lod.levels[0].object.children
+for (const object of [nearMesh, farMesh]) assert.equal(object.castShadow, false)
 const camera = new d.PerspectiveCamera()
-const select = (distance) => {
-  camera.position.copy(lod.position).add(new d.Vector3(distance, 0, 0))
+const select = (x) => {
+  camera.position.set(x, 10, 20)
   camera.updateMatrixWorld(true)
   lod.update(camera)
-  return lod.getCurrentLevel()
+  return lod.getCurrentLevel() === 0 ? [nearMesh.count, farMesh.count] : [0, 0]
 }
-assert.equal(select(0), 0)
-assert.equal(select(lod.levels[1].distance + 1), 1)
-assert.equal(select(lod.levels[2].distance + 1), 2)
-assert.equal(select(0), 0)
+assert.deepEqual(select(0), [3, 0])
+assert.deepEqual(select(-21), [0, 3])
+assert.deepEqual(select(-19), [0, 3], '切替境界でちらつきます')
+assert.deepEqual(select(-17), [1, 2])
+const seen = new Set()
+for (const mesh of [nearMesh, farMesh]) for (let i = 0; i < mesh.count; i++) {
+  const matrix = new d.Matrix4(), color = new d.Color()
+  mesh.getMatrixAt(i, matrix); matrix.premultiply(lod.matrixWorld); mesh.getColorAt(i, color)
+  const index = entries.findIndex(e => e.matrix.elements.every((v, j) => Math.abs(v - matrix.elements[j]) < 1e-5)
+    && Math.abs(e.color.r - color.r) < 1e-6)
+  assert.ok(index >= 0 && !seen.has(index)); seen.add(index)
+}
+assert.equal(seen.size, 3)
+assert.deepEqual(select(-60), [0, 1])
+assert.deepEqual(select(-65), [0, 1])
+assert.deepEqual(select(-68), [0, 0])
+assert.deepEqual(select(-60), [0, 0], '表示距離の境界でちらつきます')
+assert.deepEqual(select(-59), [0, 1])
+assert.deepEqual(select(-100), [0, 0])
+assert.equal(lod.getCurrentLevel(), 1)
+assert.deepEqual(select(0), [3, 0])
 assert.throws(() => d.createUnderstoryLodCell([], near, far, material), RangeError)
 d.disposeUnderstoryLodCell(lod)
 for (const resource of [near, far, grass, distantGrass, material]) resource.dispose()

@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, LOD, Matrix4, Object3D, Vector3, type Material } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, LOD, Matrix4, Object3D, Vector3, type Material } from 'three'
 import type { SpatialInstance } from './spatialInstances'
 
 export const UNDERSTORY_CELL_METERS = 32
@@ -165,11 +165,13 @@ export const createUnderstoryLodCell = (
   center.divideScalar(entries.length)
   let radius = 0
   const meshes = [near, far].map((geometry) => new InstancedMesh(geometry, material, entries.length))
+  const localMatrices = new Float32Array(entries.length * 16), local = new Matrix4()
   entries.forEach(({ matrix, color }, i) => {
     const position = new Vector3().setFromMatrixPosition(matrix)
     radius = Math.max(radius, position.distanceTo(center))
-    const local = new Matrix4().copy(matrix)
+    local.copy(matrix)
     local.elements[12] -= center.x; local.elements[13] -= center.y; local.elements[14] -= center.z
+    local.toArray(localMatrices, i * 16)
     for (const mesh of meshes) {
       mesh.setMatrixAt(i, local)
       if (color) mesh.setColorAt(i, color)
@@ -183,12 +185,62 @@ export const createUnderstoryLodCell = (
   }
   const lod = new LOD()
   lod.position.copy(center)
-  lod.addLevel(meshes[0], 0)
-  lod.addLevel(meshes[1], nearDistance + radius, 0.12)
-  lod.addLevel(new Object3D(), endDistance + radius, 0.12)
+  const group = new Group()
+  group.add(...meshes)
+  lod.addLevel(group, 0)
+  // 区画全体が表示距離を離れたときだけ更新を省く。
+  lod.addLevel(new Object3D(), endDistance + radius)
+  const states = new Uint8Array(entries.length).fill(255)
+  const inverse = new Matrix4(), cameraPosition = new Vector3(), lastPosition = new Vector3(Infinity, Infinity, Infinity)
+  const white = new Color(0xffffff)
+  let outside = false
+  const updateLevels = lod.update.bind(lod)
+  lod.update = (camera) => {
+    updateLevels(camera)
+    if (lod.getCurrentLevel() !== 0) {
+      if (!outside) {
+        states.fill(2)
+        lastPosition.set(Infinity, Infinity, Infinity)
+        outside = true
+      }
+      return
+    }
+    const returnedFromOutside = outside
+    outside = false
+    inverse.copy(lod.matrixWorld).invert()
+    cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
+    if (cameraPosition.equals(lastPosition)) return
+    lastPosition.copy(cameraPosition)
+    let changed = returnedFromOutside
+    for (let i = 0; i < entries.length; i++) {
+      const previous = states[i]
+      const nearLimit = nearDistance * (previous === 1 || previous === 2 ? 0.88 : 1)
+      const endLimit = endDistance * (previous === 2 ? 0.88 : 1)
+      const at = i * 16
+      const dx = cameraPosition.x - localMatrices[at + 12], dy = cameraPosition.y - localMatrices[at + 13]
+      const dz = cameraPosition.z - localMatrices[at + 14]
+      const distance = dx * dx + dy * dy + dz * dz
+      const state = distance < nearLimit * nearLimit ? 0 : distance < endLimit * endLimit ? 1 : 2
+      if (state !== previous) { states[i] = state; changed = true }
+    }
+    if (!changed) return
+    let nearCount = 0, farCount = 0
+    for (let i = 0; i < entries.length; i++) {
+      if (states[i] === 2) continue
+      const mesh = meshes[states[i]], index = states[i] === 0 ? nearCount++ : farCount++
+      mesh.setMatrixAt(index, local.fromArray(localMatrices, i * 16))
+      if (mesh.instanceColor) mesh.setColorAt(index, entries[i].color ?? white)
+    }
+    meshes[0].count = nearCount; meshes[1].count = farCount
+    for (const mesh of meshes) {
+      mesh.visible = mesh.count > 0
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
+  }
   return lod
 }
 
 export const disposeUnderstoryLodCell = (lod: LOD) => {
-  for (const { object } of lod.levels) if (object instanceof InstancedMesh) object.dispose()
+  for (const { object } of lod.levels) object.traverse(child => { if (child instanceof InstancedMesh) child.dispose() })
 }
