@@ -12,4 +12,21 @@
 
 - 静岡県の [VIRTUAL SHIZUOKA](https://virtualshizuokaproject.my.canva.site/) は、航空レーザと移動車両計測による点群、地表、オルソ画像などを CC BY 4.0 で公開している。静岡市周辺の点群公開例は [産総研の公開ページ](https://tiles.gsj.jp/tiles/pcpng/shizuokaCity/index.html) で確認できる。現行の標高・道路照合には県の公開データを使用済み。出典、加工方法、推定範囲は [標高照合](shizuoka-open-elevation.md) と [道路照合](government-road-data.md) を参照する。
 - 国土地理院の [基盤地図情報](https://service.gsi.go.jp/kiban/app/help/) は 1m・5m・10m の標高モデルを提供する。測量成果の複製・使用に申請が必要となる場合があるため、今回は地形への追加利用を見送る。
-- 国土交通省の [PLATEAU 静岡市 2023年度版](https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023) は道路・地形などのモデルを含む。日本平の対象区間の収録範囲と個別データの条件は未確認のため、現行モデルへの置換には使用していない。
+- 国土交通省の [PLATEAU 静岡市 2023年度版](https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023) は道路・地形などのモデルを含む。日本平の道路区域と建物は既に[道路区域](plateau-road-areas.md)と[建物](plateau-buildings.md)に記した範囲で使用している。
+
+## 山頂駐車場の照合
+
+静岡県 [VIRTUAL SHIZUOKA 中・西部点群データ](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)の2021年オルソ画像を参照した。出典は静岡県、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。0.2m画素の画像を座標格子に重ね、区画線の位置を概算した。画像原本は同梱しない。2021年以降の変更と線幅の実測値は未確認。
+
+舗装の外形には [OpenStreetMap の駐車場外形](https://www.openstreetmap.org/way/128836653)を使用した。© OpenStreetMap contributors、[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)。県画像と外形を照合し、約5,203m²の外形をワールド座標へ変換した。面積は公開外形からの計算値。舗装高と進入口の接続は既存の地形・道路高に合わせた推定で、現地測量値ではない。区画線と舗装上の歩行衝突面をローカルで確認する。
+
+```sh
+python3 scripts/extract-summit-parking.py
+node scripts/verify-summit-parking.mjs
+```
+
+取得済みのOSM XMLを使う場合は `--input /path/to/way-full.xml` を指定する。通常のワールド実行時と検証時に外部データを取得しない。
+
+## PLATEAU の収録範囲
+
+[静岡市の整備資料](https://www.mlit.go.jp/toshi/daisei/content/001767383.pdf#page=143)では、道路LOD1の対象は静岡都市計画区域、整備面積は234.9km²とされる。対象区間の収録は既存の[道路区域抽出](plateau-road-areas.md)で照合済み。道路LOD1には車道・歩道の区別や高さがないため、区画線や路面高の根拠には用いない。

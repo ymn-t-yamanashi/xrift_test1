@@ -554,18 +554,6 @@ export const OBSERVED_JUNCTION_PEDESTRIAN_SIGN = {
   text: '歩行者注意',
 } as const
 
-// Issue #33向けの山頂駐車場プロトタイプ。既存OSM終点に接続する寸法・区画数の近似で、現地測量値ではない。
-export const SUMMIT_PARKING_PROTOTYPE = {
-  widthMeters: 26,
-  depthMeters: 44,
-  centerOffsetFromRouteEndMeters: 21.5,
-  aisleWidthMeters: 8,
-  stallCountPerSide: 12,
-  stallWidthMeters: 2.5,
-  stallDepthMeters: 5.2,
-  stallStartOffsetMeters: 5,
-} as const
-
 // 2026年5月、34.96446, 138.45078のStreet Viewで確認した黄色い斜線表示。枚数・間隔・幅・駅程は画像からの概算。
 export const OBSERVED_YELLOW_PAVEMENT_STRIPES = {
   centerDistanceMeters: 3010,

@@ -1,7 +1,7 @@
 import { isNearMappedRoadArea } from './mappedRoadArea'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { isInsideDigitalTowerSite } from './digitalTower'
-import { SUMMIT_PARKING_PROTOTYPE } from './roadFixtures'
+import { SUMMIT_PARKING_OUTLINE } from './summitParkingData'
 import { isNearRoadsideParking } from './roadsideParking'
 import { isNearRoadsidePullout } from './roadsidePullout'
 import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
@@ -12,23 +12,28 @@ export interface SummitParkingLayout {
   centerY: number
   centerZ: number
   heading: number
-  widthMeters: number
-  depthMeters: number
+}
+
+// 衝突面を道路終点と同じ座標系へ配置するための基準点。
+const SUMMIT_FRAME_OFFSET_METERS = 21.5
+const parkingBounds = {
+  minX: Math.min(...SUMMIT_PARKING_OUTLINE.map(p => p[0])),
+  maxX: Math.max(...SUMMIT_PARKING_OUTLINE.map(p => p[0])),
+  minZ: Math.min(...SUMMIT_PARKING_OUTLINE.map(p => p[1])),
+  maxZ: Math.max(...SUMMIT_PARKING_OUTLINE.map(p => p[1])),
 }
 
 export const getSummitParkingLayout = (points: readonly RoadPoint[]): SummitParkingLayout => {
   const routeEnd = points[points.length - 1]
   const previous = points[points.length - 2]
   const heading = Math.atan2(routeEnd.x - previous.x, routeEnd.z - previous.z)
-  const centerOffset = SUMMIT_PARKING_PROTOTYPE.centerOffsetFromRouteEndMeters
+  const centerOffset = SUMMIT_FRAME_OFFSET_METERS
 
   return {
     centerX: routeEnd.x + Math.sin(heading) * centerOffset,
     centerY: routeEnd.y,
     centerZ: routeEnd.z + Math.cos(heading) * centerOffset,
     heading,
-    widthMeters: SUMMIT_PARKING_PROTOTYPE.widthMeters,
-    depthMeters: SUMMIT_PARKING_PROTOTYPE.depthMeters,
   }
 }
 
@@ -44,12 +49,21 @@ export const getSummitParkingLocalCoordinates = (x: number, z: number, layout: S
 export const isInsideSummitParkingFootprint = (
   x: number,
   z: number,
-  layout: SummitParkingLayout,
+  _layout: SummitParkingLayout,
   marginMeters = 0,
 ) => {
-  const local = getSummitParkingLocalCoordinates(x, z, layout)
-  return Math.abs(local.x) <= layout.widthMeters / 2 + marginMeters
-    && Math.abs(local.z) <= layout.depthMeters / 2 + marginMeters
+  if (x < parkingBounds.minX - marginMeters || x > parkingBounds.maxX + marginMeters
+    || z < parkingBounds.minZ - marginMeters || z > parkingBounds.maxZ + marginMeters) return false
+  let inside = false
+  for (let i = 0; i < SUMMIT_PARKING_OUTLINE.length; i++) {
+    const [ax, az] = SUMMIT_PARKING_OUTLINE[i]
+    const [bx, bz] = SUMMIT_PARKING_OUTLINE[(i + 1) % SUMMIT_PARKING_OUTLINE.length]
+    if ((az > z) !== (bz > z) && x < ax + (bx - ax) * (z - az) / (bz - az)) inside = !inside
+    const dx = bx - ax, dz = bz - az
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
+    if (Math.hypot(x - ax - t * dx, z - az - t * dz) <= marginMeters) return true
+  }
+  return inside
 }
 
 export const createTreeClearanceRouteIndex = (points: readonly RoadPoint[]): RouteSegmentIndexNode => createRouteSegmentIndex(points)

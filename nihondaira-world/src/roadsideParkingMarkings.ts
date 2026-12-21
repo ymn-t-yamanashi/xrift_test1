@@ -17,7 +17,7 @@ const imagePosition = (station: number, offset: number) => {
 }
 
 // 描画済みの舗装三角形から塗装の高さを求める。
-const createSurfaceSampler = (surface: BufferGeometry) => {
+export const createParkingSurfaceSampler = (surface: BufferGeometry) => {
   const p = surface.getAttribute('position'), indices = surface.getIndex()!
   const cells = new Map<string, number[]>()
   const cell = (x: number) => Math.floor(x / 2)
@@ -47,7 +47,7 @@ const createSurfaceSampler = (surface: BufferGeometry) => {
 }
 
 export const createRoadsideParkingMarkings = (surface: BufferGeometry) => {
-  const sample = createSurfaceSampler(surface)
+  const sample = createParkingSurfaceSampler(surface)
   const positions: number[] = [], uvs: number[] = [], indices: number[] = []
   const strip = (steps: number, edges: (t: number) => readonly [readonly [number, number], readonly [number, number]]) => {
     const first = positions.length / 3
