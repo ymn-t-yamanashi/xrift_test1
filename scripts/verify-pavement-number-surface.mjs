@@ -14,6 +14,12 @@ assert.equal(westSpeedMark.length, 1, '3.5km付近の速度表示が重複して
 assert.equal(westSpeedMark[0].text, '40')
 assert.ok(westSpeedMark[0].distanceMeters >= 3522 && westSpeedMark[0].distanceMeters <= 3528,
   '県オルソの橙色表示から位置が離れています')
+const northSpeedMark = m.OBSERVED_PAVEMENT_NUMBER_MARKINGS.filter(p => p.distanceMeters >= 4390 && p.distanceMeters <= 4420)
+assert.equal(northSpeedMark.length, 1, '4.4km付近の速度表示が重複しています')
+assert.equal(northSpeedMark[0].text, '40')
+assert.equal(northSpeedMark[0].side, -1)
+assert.ok(northSpeedMark[0].distanceMeters >= 4406.4 && northSpeedMark[0].distanceMeters <= 4409,
+  '4.4km付近の県オルソの橙色表示から位置が離れています')
 const road = m.createRoadGeometry(m.ROAD_RENDER_POINTS, m.getRoadMeshSampleIndices(m.ROAD_RENDER_POINTS))
 const p = road.getAttribute('position'), uv = road.getAttribute('uv'), index = road.getIndex()
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
