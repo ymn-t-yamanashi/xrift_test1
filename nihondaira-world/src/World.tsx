@@ -87,9 +87,11 @@ import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
 import { createSummitCrosswalkGeometry } from './summitCrosswalk'
-import { drawPavementNumber, drawSpeedLimitSign, getPavementNumberUvs, SPEED_SIGN_COLORS } from './roadSignAppearance'
+import { drawPavementNumber, drawSpeedLimitSign, SPEED_SIGN_COLORS } from './roadSignAppearance'
 import { createRoadRepairGeometry } from './roadRepairs'
 import { createRoadRepairMaterial } from './roadRepairMaterial'
+import { createPavementNumberGeometry } from './pavementNumberGeometry'
+import { applyPavementNumberWear } from './pavementNumberWear'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
@@ -1159,7 +1161,7 @@ const ObservedSharpCurveSigns = ({ points }: { points: readonly RoadPoint[] }) =
   )
 }
 
-const makePavementNumberTexture = (text: string, color: string) => {
+const makePavementNumberTexture = (text: string, color: string, seed: number) => {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 512
@@ -1167,49 +1169,28 @@ const makePavementNumberTexture = (text: string, color: string) => {
   if (!context) return null
 
   drawPavementNumber(context, text, color, canvas.width)
+  const image = context.getImageData(0, 0, canvas.width, canvas.height)
+  applyPavementNumberWear(image.data, canvas.width, canvas.height, seed)
+  context.putImageData(image, 0, 0)
 
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   return texture
 }
 
-const createPavementNumberGeometry = (points: readonly RoadPoint[], marking: typeof OBSERVED_PAVEMENT_NUMBER_MARKINGS[number]) => {
-  const startFrame = getRouteFrame(points, marking.distanceMeters - marking.lengthMeters / 2)
-  const endFrame = getRouteFrame(points, marking.distanceMeters + marking.lengthMeters / 2)
-  const lateralCenter = marking.lateralOffsetMeters * marking.side
-  const halfWidth = marking.widthMeters / 2
-  const heightOffset = 0.045
-  const positionAt = (frame: typeof startFrame, lateralOffset: number): [number, number, number] => [
-    frame.point.x + frame.normal.x * lateralOffset,
-    getPaintSurfaceHeight(points, frame, lateralOffset, heightOffset),
-    frame.point.z + frame.normal.z * lateralOffset,
-  ]
-  const vertices = [
-    ...positionAt(startFrame, lateralCenter + halfWidth),
-    ...positionAt(endFrame, lateralCenter + halfWidth),
-    ...positionAt(startFrame, lateralCenter - halfWidth),
-    ...positionAt(endFrame, lateralCenter - halfWidth),
-  ]
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(getPavementNumberUvs(marking.side), 2))
-  geometry.setIndex([0, 1, 2, 2, 1, 3])
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-const ObservedPavementNumber = ({ points, marking }: { points: readonly RoadPoint[]; marking: typeof OBSERVED_PAVEMENT_NUMBER_MARKINGS[number] }) => {
+const ObservedPavementNumber = ({ road, marking }: { road: BufferGeometry; marking: typeof OBSERVED_PAVEMENT_NUMBER_MARKINGS[number] }) => {
   const { text, color } = marking
-  const geometry = useMemo(() => createPavementNumberGeometry(points, marking), [points, marking])
-  const texture = useMemo(() => makePavementNumberTexture(text, color), [text, color])
+  const geometry = useMemo(() => createPavementNumberGeometry(road, marking), [road, marking])
+  const texture = useMemo(() => makePavementNumberTexture(text, color, marking.distanceMeters), [text, color, marking.distanceMeters])
   useEffect(() => () => {
     geometry.dispose()
     texture?.dispose()
   }, [geometry, texture])
 
   return (
-    <mesh geometry={geometry}>
-      {texture && <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} side={DoubleSide} />}
+    <mesh geometry={geometry} receiveShadow renderOrder={2}>
+      {texture && <meshStandardMaterial map={texture} transparent alphaTest={0.08} depthWrite={false}
+        roughness={0.9} side={DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />}
     </mesh>
   )
 }
@@ -2015,7 +1996,7 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { po
       <mesh geometry={repairGeometry} material={repairMaterial} renderOrder={1} receiveShadow dispose={null} />
       <RoadMarkings points={points} samples={samples} paint={whitePaint} />
       <CenterLineMarkings points={points} samples={samples} paint={whitePaint} />
-      {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} points={points} marking={marking} />)}
+      {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} road={renderGeometry} marking={marking} />)}
       <ObservedPavementDiagonalStripes points={points} />
       <ObservedPavementChevrons points={points} />
       <AerialRoadChevrons points={points} />

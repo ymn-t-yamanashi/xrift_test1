@@ -1,9 +1,6 @@
-// 始点側の頂点から終点側へ並ぶ路面数字の面に使うUV。
-// 左側通行のため、反対車線では文字の上下と左右を両方反転する。
-export const getPavementNumberUvs = (side: -1 | 1): number[] =>
-  side === -1
-    ? [1, 0, 1, 1, 0, 0, 0, 1]
-    : [0, 1, 0, 0, 1, 1, 1, 0]
+// 左側通行のため、反対車線では文字の上下と左右を同時に反転する。
+export const getPavementNumberUv = (side: -1 | 1, lateral: number, station: number): [number, number] =>
+  side === -1 ? [lateral, station] : [1 - lateral, 1 - station]
 
 // 標識令の最高速度（323）は白地、青い数字、赤い枠。
 export const SPEED_SIGN_COLORS = {

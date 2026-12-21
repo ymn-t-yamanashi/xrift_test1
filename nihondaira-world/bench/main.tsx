@@ -12,6 +12,7 @@ import { getTerrainHeight } from '../src/terrainHeight'
 import { getTerrainPlacementHeight } from '../src/terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from '../src/constants'
 import { createRoadCrackFaces, createRoadRepairFaces } from '../src/roadRepairs'
+import { OBSERVED_PAVEMENT_NUMBER_MARKINGS } from '../src/roadFixtures'
 import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
 import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
 import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
@@ -64,6 +65,7 @@ const aerialMarkPreview = new URLSearchParams(location.search).get('preview-aeri
 const pulloutPreview = new URLSearchParams(location.search).get('preview-pullout')
 const repairPreview = new URLSearchParams(location.search).get('preview-repair')
 const crackPreview = new URLSearchParams(location.search).get('preview-crack')
+const numberPreview = new URLSearchParams(location.search).get('preview-number')
 const repairPreviewFaces = repairPreview ? createRoadRepairFaces().filter(face => face.outline.length === 8) : []
 const crackPreviewFaces = crackPreview ? createRoadCrackFaces(createRoadRepairFaces()) : []
 const plantTargets: Record<number, [number, number]> = { 696: [603.38, -61.09], 6641.735: [2604.71, 513.99], 2249: [875.5, 1421.5], 2294: [883, 1413.4], 2300: [879.4, 1423.7] }
@@ -207,6 +209,14 @@ function VegetationPreview() {
         position.set(frame.x + 0.1, frame.y + 80, frame.z + 0.1)
         target.set(frame.x, frame.y, frame.z)
       }
+    } else if (numberPreview !== null) {
+      const marking = OBSERVED_PAVEMENT_NUMBER_MARKINGS[Math.min(OBSERVED_PAVEMENT_NUMBER_MARKINGS.length - 1,
+        Math.max(0, Math.floor(Number(numberPreview) || 0)))]
+      const frame = getRoadRenderPointAtDistance(marking.distanceMeters)
+      const near = getRoadRenderPointAtDistance(marking.distanceMeters + marking.side * 4)
+      const offset = marking.lateralOffsetMeters * marking.side
+      position.set(near.x - Math.cos(near.heading) * offset, near.y + 1.45, near.z + Math.sin(near.heading) * offset)
+      target.set(frame.x - Math.cos(frame.heading) * offset, frame.y + 0.03, frame.z + Math.sin(frame.heading) * offset)
     } else if (repairPreview || crackPreview) {
       const faces = crackPreview ? crackPreviewFaces : repairPreviewFaces
       const face = faces[Math.min(faces.length - 1, Math.max(0, Math.floor(Number(crackPreview || repairPreview) || 0)))]
@@ -545,7 +555,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <World />
-      {preview || horizonPreview || woodlandFlightPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      {preview || horizonPreview || woodlandFlightPreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )
