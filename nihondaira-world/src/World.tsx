@@ -83,7 +83,8 @@ import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
-import { createGuardrailGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
+import { createGuardrailGeometry, createGuardrailLapGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LAP_LENGTH_METERS, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
+import { GUARDRAIL_POST_SPACING_METERS, isWeatheredGuardrailAt } from './roadFixtures'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
@@ -180,7 +181,7 @@ const InstancedBoxes = ({
   const material = useMemo(() => new MeshStandardMaterial({ color, map, roughness, metalness }), [color, map, roughness, metalness])
   const matrices = useMemo(() => instances.map((instance) => {
     const position = new Vector3(...instance.position)
-    const rotation = new Quaternion().setFromEuler(new Euler(instance.pitch ?? 0, instance.yaw ?? 0, 0))
+    const rotation = new Quaternion().setFromEuler(new Euler(instance.pitch ?? 0, instance.yaw ?? 0, 0, 'YXZ'))
     const scale = new Vector3(...(instance.scale ?? [1, 1, 1]))
     return new Matrix4().compose(position, rotation, scale)
   }), [instances])
@@ -438,12 +439,23 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     return [...stations.values()].flatMap(({ distanceMeters, side }) => {
       const pointIndex = pointIndexByDistance.get(distanceMeters)
       if (pointIndex === undefined) return []
-      return [getGuardrailPostAssembly(points, pointIndex, side)]
+      return [{ ...getGuardrailPostAssembly(points, pointIndex, side), distanceMeters, side }]
     })
   }, [points, pointIndexByDistance])
   const posts = useMemo(() => assemblies.map(({ post }) => post), [assemblies])
   const spacers = useMemo(() => assemblies.map(({ spacer }) => spacer), [assemblies])
   const bolts = useMemo(() => assemblies.map(({ bolt }) => bolt), [assemblies])
+  const laps = useMemo(() => {
+    const standard: BoxInstance[] = [], weathered: BoxInstance[] = []
+    for (const { lap, distanceMeters: d, side } of assemblies) {
+      const half = GUARDRAIL_LAP_LENGTH_METERS / 2
+      if (d % GUARDRAIL_POST_SPACING_METERS !== 0
+        || !hasGuardrailAt(d - half, side) || !hasGuardrailAt(d + half, side)) continue
+      if (isWeatheredGuardrailAt(d, side)) weathered.push(lap)
+      else standard.push(lap)
+    }
+    return { standard, weathered }
+  }, [assemblies])
   const collisionSegments = useMemo(() => {
     const standard = [-1, 1].flatMap((side) => {
       const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)
@@ -491,6 +503,12 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
       <InstancedBoxes instances={bolts}
         dimensions={[GUARDRAIL_GEOMETRY.boltDepthMeters, GUARDRAIL_GEOMETRY.boltRadiusMeters * 2, GUARDRAIL_GEOMETRY.boltRadiusMeters * 2]}
         createGeometry={createGuardrailBoltGeometry} color={COLORS.guardrail} metalness={0.55} roughness={0.5}
+        maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
+      <InstancedBoxes instances={laps.standard} dimensions={[0.005, GUARDRAIL_GEOMETRY.beamHeightMeters, GUARDRAIL_LAP_LENGTH_METERS]}
+        createGeometry={createGuardrailLapGeometry} color="#c5cac7" metalness={0.35} roughness={0.62}
+        maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
+      <InstancedBoxes instances={laps.weathered} dimensions={[0.005, GUARDRAIL_GEOMETRY.beamHeightMeters, GUARDRAIL_LAP_LENGTH_METERS]}
+        createGeometry={createGuardrailLapGeometry} color="#89745e" metalness={0.18} roughness={0.82}
         maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
       <group ref={railGroup}>
         {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}

@@ -171,6 +171,10 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
   const ground = getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))
   const bottom = ground - postEmbedMeters
   const top = center.y + GUARDRAIL_GEOMETRY.beamHeightMeters / 2 + 0.015
+  const before = getGuardrailCenter(points, Math.max(0, pointIndex - 2), side)
+  const after = getGuardrailCenter(points, Math.min(points.length - 1, pointIndex + 2), side)
+  const localRun = (after.x - before.x) * Math.sin(yaw) + (after.z - before.z) * Math.cos(yaw)
+  const lapPitch = Math.abs(localRun) > 1e-6 ? -Math.atan((after.y - before.y) / localRun) : 0
   post.position[1] = (top + bottom) / 2
   // 共有の円柱を縦方向だけ伸縮し、支柱位置の地表へ埋め込む。
   const scale: [number, number, number] = [1, (top - bottom) / (postHeightMeters + postEmbedMeters), 1]
@@ -178,7 +182,37 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
     post: { ...post, scale },
     spacer: at(spacerDepthMeters / 2, center.y),
     bolt: at(-boltDepthMeters / 2, center.y),
+    lap: { ...at(0, center.y), pitch: lapPitch },
   }
+}
+
+export const GUARDRAIL_LAP_LENGTH_METERS = 0.32
+
+// 梁の表側に重なる薄板。局所座標の+Xは道路から離れる向き。
+export const createGuardrailLapGeometry = () => {
+  const positions: number[] = []
+  const half = GUARDRAIL_LAP_LENGTH_METERS / 2
+  const thickness = GUARDRAIL_GEOMETRY.beamThicknessMeters
+  const point = (index: number, z: number, back: boolean): [number, number, number] => {
+    const profile = GUARDRAIL_BEAM_PROFILE[index]
+    return [-profile.depthMeters - 2 * thickness + (back ? thickness : 0), profile.heightMeters, z]
+  }
+  const quad = (...points: [number, number, number][]) => {
+    for (const i of [0, 1, 2, 0, 2, 3]) positions.push(...points[i])
+  }
+  for (let i = 0; i < GUARDRAIL_BEAM_PROFILE.length - 1; i++) {
+    quad(point(i, -half, false), point(i, half, false), point(i + 1, half, false), point(i + 1, -half, false))
+    quad(point(i, half, true), point(i, -half, true), point(i + 1, -half, true), point(i + 1, half, true))
+    quad(point(i, -half, true), point(i, -half, false), point(i + 1, -half, false), point(i + 1, -half, true))
+    quad(point(i, half, false), point(i, half, true), point(i + 1, half, true), point(i + 1, half, false))
+  }
+  const top = GUARDRAIL_BEAM_PROFILE.length - 1
+  quad(point(0, -half, true), point(0, half, true), point(0, half, false), point(0, -half, false))
+  quad(point(top, -half, false), point(top, half, false), point(top, half, true), point(top, -half, true))
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 export const GUARDRAIL_LOD_DISTANCE_METERS = 120
