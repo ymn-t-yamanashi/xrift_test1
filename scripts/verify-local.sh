@@ -62,6 +62,7 @@ node "${repo_root}/scripts/verify-ambient-audio.mjs"
 node "${repo_root}/scripts/verify-hillside-ground.mjs"
 node "${repo_root}/scripts/verify-road-mesh-sampling.mjs"
 node "${repo_root}/scripts/verify-white-centerline.mjs"
+node "${repo_root}/scripts/verify-observed-orange-centerline.mjs"
 node "${repo_root}/scripts/verify-road-alignment-smoothness.mjs"
 node "${repo_root}/scripts/verify-wall-vines.mjs"
 npx --yes @xrift/cli@0.27.0 check
@@ -297,8 +298,8 @@ if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("ed
 }
 if (!fs.readFileSync("src/constants.ts", "utf8").includes("const ORANGE_CENTER_LINE_WIDTH_METERS = 0.14")
   || !worldSource.includes("orangeCenterLineIndices")
-  || !worldSource.includes("hasOrangeCenterLineAt(midpoint) ? orangeCenterLineIndices : asphaltIndices")
-  || !worldSource.includes("appendRoadQuadIndices(asphaltIndices, current + 3, next + 3, current + 4, next + 4)")
+  || !worldSource.includes("isPaint && hasOrangeCenterLineAt(midpoint) ? orangeCenterLineIndices : asphaltIndices")
+  || !worldSource.includes("appendRoadQuadIndices(target, current[column], next[column], current[column + 1], next[column + 1])")
   || !worldSource.includes("geometry.addGroup(0, asphaltIndices.length, 0)")
   || !worldSource.includes("material={[roadMaterial, orangeCenterLineMaterial]}")
   || worldSource.includes("createCenterLineGeometry(points, 'orange')")

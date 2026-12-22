@@ -366,3 +366,16 @@ node scripts/verify-white-centerline.mjs
 ```
 
 未取得の公開図郭が必要な場合だけ `--fetch` を付ける。画像は同梱しない。
+
+### 4.2〜4.4km付近の橙色中央線
+
+静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像をCC BY 4.0で加工し、4,200〜4,380mの橙色中央線を路面上で横方向に補正した。画像の明部から横位置を推定し、影のある箇所を前後で補間した。区間端では従来位置へ戻す。線幅0.14m、横位置、切替位置は推定値で、現地寸法と撮影後の変更は未確認。道路中心線・縦断・横断勾配は維持した。
+
+生成候補の選定に使わなかった0.25m・0.75m位相の標本で、局所明度差は18.97→28.71、18.68→28.84となった。同じ画像による照合で、測量精度は示さない。
+
+```sh
+uv run --no-project --with pillow --with mapbox-vector-tile --with pyproj --with shapely python scripts/audit-shizuoka-orange-centerline.py --cache /path/to/ortho-cache
+node scripts/verify-observed-orange-centerline.mjs
+```
+
+未取得の公開図郭が必要な場合だけ `--fetch` を付ける。画像は同梱しない。
