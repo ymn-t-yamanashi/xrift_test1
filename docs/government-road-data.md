@@ -367,6 +367,20 @@ node scripts/verify-white-centerline.mjs
 
 未取得の公開図郭が必要な場合だけ `--fetch` を付ける。画像は同梱しない。
 
+### 路端白線の横位置
+
+静岡県 VIRTUAL SHIZUOKA の2021年オルソをCC BY 4.0で加工し、2,290〜2,350m、2,380〜2,480m、3,100〜3,160m、3,680〜3,730m、4,850〜4,900m、5,120〜5,170m、5,550〜5,600mの片側の路端白線を補正した。画像の明部と周囲の差を5m間隔の生成用標本で比較し、他の3位相で照合した。区間端は従来位置へつなぐ。
+
+3位相すべてで局所明度差が改善した。区間選定にも同じ画像を使用したため、現地測量による検証ではない。横位置は最大0.5mの推定補正で、道路の線形・縦断・横断勾配は維持した。撮影後の変更は未確認。加工した明度差の[CSV](data/shizuoka-edge-scores.csv)を保存し、画像は同梱しない。
+
+```sh
+python3 scripts/derive-shizuoka-edge-offsets.py --check
+uv run --no-project --with pillow --with mapbox-vector-tile --with pyproj --with shapely python scripts/derive-shizuoka-edge-offsets.py --check --cache /path/to/ortho-cache
+node scripts/verify-observed-road-edges.mjs
+```
+
+画像の未取得図郭が必要な場合だけ `--fetch` を付ける。
+
 ### 4.2〜4.4km付近の橙色中央線
 
 静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像をCC BY 4.0で加工し、4,200〜4,380mの橙色中央線を路面上で横方向に補正した。画像の明部から横位置を推定し、影のある箇所を前後で補間した。区間端では従来位置へ戻す。線幅0.14m、横位置、切替位置は推定値で、現地寸法と撮影後の変更は未確認。道路中心線・縦断・横断勾配は維持した。

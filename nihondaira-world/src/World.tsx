@@ -25,11 +25,11 @@ import { createTunnelLiningPixels, getTunnelLightStations } from './tunnelSurfac
 import { createTunnelCoverData, createTunnelWalkwayData } from './tunnelCover'
 import { createTunnelLiningGeometry } from './tunnelLining'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
-import { getSummitPaintHeight, getSummitRoadGroundHeight, isSummitRoadEdgeBoundary } from './summitRoadSurface'
-import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
+import { getSummitPaintHeight, getSummitRoadGroundHeight } from './summitRoadSurface'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
 import { getSummitVirtualFencePath, isSummitVirtualFenceStation } from './summitVirtualFence'
 import { getRoadMeshSampleIndices } from './roadMeshSampling'
+import { createRoadEdgeGeometry } from './roadEdgeGeometry'
 import { createWhiteCenterLineGeometry } from './whiteCenterLineGeometry'
 import { getLandUseTint } from './landUseTint'
 import { createTerrainGeometry } from './terrainGeometry'
@@ -37,7 +37,6 @@ import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWa
 import { createRetainingWallColliders, createRetainingWallGeometry, getRetainingWallFrame, RETAINING_WALLS } from './retainingWallGeometry'
 import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
-import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
@@ -53,7 +52,6 @@ import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGr
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { createRoadsidePulloutBarrier, createRoadsidePulloutGeometry, isNearRoadsidePullout } from './roadsidePullout'
 import { createRoadVergeGeometry, isNearRoadVerge } from './roadsidePavedVerge'
-import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
 import { createRoadsideParkingMarkings } from './roadsideParkingMarkings'
 import { isNearMappedRoadArea } from './mappedRoadArea'
 import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionSurfaceHeight, getIntersectionTriangleSpan, getJunctionSurfaceHeight, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
@@ -81,7 +79,7 @@ import { createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, crea
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
-import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
+import { getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
 import { createGuardrailGeometry, createGuardrailLapGeometry, createWeatheredGuardrailLapGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LAP_LENGTH_METERS, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
 import { GUARDRAIL_POST_SPACING_METERS, isWeatheredGuardrailAt } from './roadFixtures'
@@ -277,63 +275,6 @@ const getSegments = (points: readonly RouteWorldPoint[]): SegmentDecoration[] =>
 
 
 
-const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: readonly number[]) => {
-  const geometry = new BufferGeometry()
-  const vertices: number[] = []
-  const indices: number[] = []
-  const uvs: number[] = []
-
-  for (const side of [-1, 1]) {
-    const sideStart = vertices.length / 3
-    samples.forEach((pointIndex) => {
-      const point = points[pointIndex]
-      const miter = getRoadCorridorNormal(points, pointIndex)
-      const offset = getRoadWidthAtDistance(point.distanceMeters) / 2 - 0.18
-      const centerX = point.x + miter.x * offset * side
-      const centerZ = point.z + miter.z * offset * side
-      const normalLength = Math.hypot(miter.x, miter.z) || 1
-      const halfWidth = 0.08 / 2
-      const edgeHeight = (direction: number) => {
-        const x = centerX + direction * miter.x / normalLength * halfWidth
-        const z = centerZ + direction * miter.z / normalLength * halfWidth
-        const lateral = side * offset + direction * halfWidth / normalLength
-        return getSummitPaintHeight(points, point.distanceMeters, x, z, point.y + getRoadCrossfallHeight(lateral, point.distanceMeters))
-          + ROAD_SURFACE_Y_OFFSET_METERS + 0.004
-      }
-      vertices.push(
-        centerX - miter.x / normalLength * halfWidth, edgeHeight(-1), centerZ - miter.z / normalLength * halfWidth,
-        centerX + miter.x / normalLength * halfWidth, edgeHeight(1), centerZ + miter.z / normalLength * halfWidth,
-      )
-      const along = point.distanceMeters / ROAD_PAINT_PERIOD_METERS + (side < 0 ? 0.37 : 0)
-      uvs.push(0, along, 1, along)
-    })
-
-    for (let index = 0; index < samples.length - 1; index += 1) {
-      const current = sideStart + index * 2
-      const next = current + 2
-      const station = (points[samples[index]].distanceMeters + points[samples[index + 1]].distanceMeters) / 2
-      if (side === ROADSIDE_PARKING_ENTRANCE.side && station >= ROADSIDE_PARKING_ENTRANCE.from
-        && station <= ROADSIDE_PARKING_ENTRANCE.to) continue
-      if (side === -1 && station >= PLATEAU_INTERSECTION_GAP.from && station <= PLATEAU_INTERSECTION_GAP.to) {
-        const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
-        const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
-        if (isNearJunctionArea(x, z, 0, PLATEAU_INTERSECTION_RINGS)) continue
-      }
-      if (station > SUMMIT_ROAD_FROM && station < SUMMIT_ROAD_TO) {
-        const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
-        const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
-        if (!isSummitRoadEdgeBoundary(x, z)) continue
-      }
-      indices.push(current, next, current + 1, current + 1, next, next + 1)
-    }
-  }
-
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
 
 
 const RoadMarkings = ({ points, samples, paint }: { points: readonly RoadPoint[]; samples: readonly number[]; paint: CanvasTexture }) => {

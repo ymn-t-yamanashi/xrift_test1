@@ -3,6 +3,7 @@ import { isAerialMedianAt } from './aerialRoadMedian'
 import { getRoadCorridorNormal } from './roadGeometry'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { OBSERVED_ORANGE_CENTERLINE_OFFSETS } from './observedOrangeCenterline'
+import { OBSERVED_ROAD_EDGE_OFFSETS } from './observedRoadEdgeOffsets'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { OBSERVED_ADDITIONAL_WHITE_DASHED_CENTERLINES, OBSERVED_FAINT_CENTERLINE_SECTIONS, OBSERVED_SUMMIT_WHITE_FRAGMENTS, OBSERVED_WHITE_DASHED_CENTERLINE, OBSERVED_WHITE_SOLID_CENTERLINES } from './roadFixtures'
 import type { RoadPoint } from './route'
@@ -111,9 +112,12 @@ export const getRoadMeshSampleIndices = (points: readonly RoadPoint[]) => {
   }
   append(start, points.length - 1)
   // 舗装面の接合断面を必ず描画断面に残す。
-  for (const distance of [SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO, ...OBSERVED_ORANGE_CENTERLINE_OFFSETS.map(([d]) => d)]) {
-    const index = points.findIndex(p => Math.abs(p.distanceMeters - distance) < 1e-7)
-    if (index >= 0 && !selected.includes(index)) selected.push(index)
-  }
+  const anchors = new Set([SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO, ...OBSERVED_ORANGE_CENTERLINE_OFFSETS.map(([d]) => d),
+    ...OBSERVED_ROAD_EDGE_OFFSETS.flatMap(section => section.points.map(([d]) => d))])
+  const included = new Set(selected)
+  points.forEach((p, index) => {
+    const nearest = Math.round(p.distanceMeters * 10) / 10
+    if (Math.abs(p.distanceMeters - nearest) < 1e-7 && anchors.has(nearest) && !included.has(index)) selected.push(index)
+  })
   return selected.sort((a, b) => a - b)
 }
