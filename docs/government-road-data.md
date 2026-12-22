@@ -343,3 +343,13 @@ node scripts/verify-road-repairs.mjs
 node scripts/verify-road-cracks.mjs
 node scripts/verify-road-repair-material.mjs
 ```
+
+### 2.085〜2.115kmの白線と道路線形
+
+県の2021年オルソ画像の両側白線候補を使い、幅と中心位置を補正した。2,070〜2,130mで従来線形へ接続する。遮蔽で候補が欠けるため、前後20mの整合候補を使って平滑化した。
+
+中間5断面の白線位置RMSEは0.44→0.14m、監査5断面は0.35→0.12m。区間選定にも両方の結果を使った。現地測量精度や2021年以降の変更は未確認。
+
+変更した描画中心線の69地点と半mずらした70地点で、県LP地表格子を再抽出した。従来位置の照合値と一致することを確認し、推定縦断を再生成した。地表格子と実際の舗装面の高さは一致を保証しない。
+
+`python3 scripts/derive-shizuoka-road-network-profiles.py --check` と `node scripts/verify-shizuoka-road-network-profiles.mjs` で幅・中心位置を検査する。LP照合と再生成は既存の描画地表照合手順を使う。

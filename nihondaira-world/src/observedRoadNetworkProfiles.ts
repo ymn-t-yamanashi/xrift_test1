@@ -32,6 +32,17 @@ export const NETWORK_ROAD_SPANS: readonly (readonly (readonly [number, number | 
     [1060, null],
   ],
   [
+    [2070, null],
+    [2085, 6.099],
+    [2090, 6.062],
+    [2095, 6.004],
+    [2100, 5.949],
+    [2105, 5.942],
+    [2110, 5.96],
+    [2115, 5.976],
+    [2130, null],
+  ],
+  [
     [2155, null],
     [2170, 5.977],
     [2175, 6.025],
@@ -85,6 +96,17 @@ export const NETWORK_ROAD_SPANS: readonly (readonly (readonly [number, number | 
 ]
 
 export const NETWORK_ROAD_CENTERS: readonly (readonly (readonly [number, number])[])[] = [
+  [
+    [2070, 0],
+    [2085, 0.249],
+    [2090, 0.231],
+    [2095, 0.202],
+    [2100, 0.175],
+    [2105, 0.171],
+    [2110, 0.18],
+    [2115, 0.188],
+    [2130, 0],
+  ],
   [
     [2155, 0],
     [2170, 0.339],

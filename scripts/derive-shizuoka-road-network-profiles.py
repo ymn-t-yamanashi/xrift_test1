@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 INPUT = ROOT / "docs/data/shizuoka-road-network-train.csv"
 OUTPUT = ROOT / "nihondaira-world/src/observedRoadNetworkProfiles.ts"
 # 中間断面と別の監査断面で照合した区間。中心の改善が不明な区間は幅だけを使う。
-SECTIONS = [(25, 85, False), (1005, 1045, False), (2170, 2225, True), (4420, 4495, True), (5020, 5070, True)]
+SECTIONS = [(25, 85, False), (1005, 1045, False), (2085, 2115, True), (2170, 2225, True),
+            (4420, 4495, True), (5020, 5070, True)]
 EXISTING = [(105, 205), (1960, 2045), (3610, 3690), (4160, 4220), (4275, 4385),
             (4780, 4860), (5170, 5235), (5490, 5535), (5805, 5870), (6385, 6520)]
 
@@ -31,7 +32,8 @@ def main():
     with INPUT.open() as stream:
         rows = [tuple(map(float, row.values())) for row in csv.DictReader(stream)]
     good = [r for r in rows if valid(r) and not any(a - 15 <= r[0] <= b + 15 for a, b in EXISTING)]
-    stable = [r for r in good if sum(abs(s - r[0]) <= 15 and abs((b - a - r[2] + r[1]) / 2) <= 0.55
+    # 遮蔽で断面が欠ける箇所を考慮し、前後20mの整合する候補を使う。
+    stable = [r for r in good if sum(abs(s - r[0]) <= 20 and abs((b - a - r[2] + r[1]) / 2) <= 0.55
               and abs(a + b - r[1] - r[2]) <= 0.9 for s, a, b, q in good) >= 3]
     widths, centers = [], []
     for first, last, use_center in SECTIONS:
