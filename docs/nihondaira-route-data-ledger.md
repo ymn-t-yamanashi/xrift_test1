@@ -523,3 +523,9 @@ uv run --no-project --with 'shapely>=2.1' python scripts/derive-summit-road-surf
 県オルソから読み取った舗装外周との照合では、6,625〜6,660mの中心線は全て外周内に収まった。車道帯の外周外は調整後0.239m²で、画像の境界読み取り誤差を含む。舗装面、仮想柵、県LPの横断サンプルと勾配データも再生成した。
 
 `node scripts/verify-road-alignment-smoothness.mjs` で線形と縦断を検査する。Shapely 2を使える環境では `python3 scripts/audit-summit-turn.py` で舗装外周とも照合できる。
+
+### 旧料金所の案内標識の接地と向き
+
+動物園側と山頂側の案内板を描画地表に接地させ、両方向から文字を読めるよう道路の進行方向へ表裏を向けた。支柱は地表下0.35mまで埋める。案内板は位置を示すワールド用の表示で、現地に同じ標識があることを示さない。山頂側の位置は推定のまま維持する。
+
+`node scripts/verify-historic-toll-markers.mjs` で2地点の接地、板の方向、道路との離隔を検査する。

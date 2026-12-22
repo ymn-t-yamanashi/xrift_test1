@@ -88,6 +88,7 @@ import { GUARDRAIL_POST_SPACING_METERS, isWeatheredGuardrailAt } from './roadFix
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
+import { getHistoricTollMarkerPlacement, HISTORIC_TOLL_MARKER } from './historicTollMarker'
 import { createSummitCrosswalkGeometry } from './summitCrosswalk'
 import { drawPavementNumber, drawSpeedLimitSign, SPEED_SIGN_COLORS } from './roadSignAppearance'
 import { createRoadRepairGeometry } from './roadRepairs'
@@ -2349,50 +2350,48 @@ const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const HistoricTollMarker = ({ site, points }: {
+const HistoricTollMarker = ({ site, points, index }: {
   site: typeof HISTORIC_TOLL_SITES[number]
   points: readonly RoadPoint[]
+  index: ReturnType<typeof createRouteSegmentIndex>
 }) => {
-  const frame = useMemo(() => getRouteFrame(points, site.distanceMeters), [points, site.distanceMeters])
+  const placement = useMemo(() => getHistoricTollMarkerPlacement(points, index, site.distanceMeters),
+    [points, index, site.distanceMeters])
   const texture = useMemo(
     () => makeSignTexture(['旧料金所跡', site.status === 'approximate' ? '位置は推定' : '動物園側・入口']),
     [site.status],
   )
   useEffect(() => () => texture?.dispose(), [texture])
-  const side = -1
-  const offset = getRoadSurfaceWidthAtDistance(site.distanceMeters) / 2 + 2.6
-  const position: [number, number, number] = [
-    frame.point.x + frame.normal.x * offset * side,
-    frame.point.y,
-    frame.point.z + frame.normal.z * offset * side,
-  ]
-  const yaw = frame.heading + side * Math.PI / 2
+  const { boardWidth, boardHeight, boardDepth, boardCenterHeight, embedMeters } = HISTORIC_TOLL_MARKER
+  const postTop = boardCenterHeight + boardHeight / 2
 
   return (
-    <group position={position} rotation={[0, yaw, 0]}>
-      <mesh position={[0, 0.85, 0]} castShadow>
-        <boxGeometry args={[0.13, 1.7, 0.13]} />
+    <group position={placement.position} rotation={[0, placement.yaw, 0]}>
+      <mesh position={[0, (postTop - embedMeters) / 2, 0]} castShadow>
+        <boxGeometry args={[0.13, postTop + embedMeters, 0.13]} />
         <meshStandardMaterial color={COLORS.guardrailShadow} roughness={0.9} />
       </mesh>
-      <mesh position={[0, 1.8, 0]} castShadow>
-        <boxGeometry args={[1.9, 0.72, 0.12]} />
+      <mesh position={[0, boardCenterHeight, 0]} castShadow>
+        <boxGeometry args={[boardWidth, boardHeight, boardDepth]} />
         <meshStandardMaterial color={COLORS.historicToll} roughness={0.9} />
       </mesh>
-      {texture && (
-        <mesh position={[0, 1.8, 0.066]}>
-          <planeGeometry args={[1.7, 0.53]} />
-          <meshBasicMaterial map={texture} side={DoubleSide} />
+      {texture && [-1, 1].map(face => (
+        <mesh key={face} position={[0, boardCenterHeight, face * (boardDepth / 2 + 0.006)]}
+          rotation={[0, face < 0 ? Math.PI : 0, 0]}>
+          <planeGeometry args={[boardWidth * 0.9, boardHeight * 0.8]} />
+          <meshBasicMaterial map={texture} />
         </mesh>
-      )}
+      ))}
     </group>
   )
 }
 
-const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => (
-  <group>
-    {HISTORIC_TOLL_SITES.map((site) => <HistoricTollMarker key={site.id} site={site} points={points} />)}
+const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
+  const index = useMemo(() => createRouteSegmentIndex(points), [points])
+  return <group>
+    {HISTORIC_TOLL_SITES.map((site) => <HistoricTollMarker key={site.id} site={site} points={points} index={index} />)}
   </group>
-)
+}
 
 const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) => {
   const frame = useMemo(() => getRouteFrame(points, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters), [points])
