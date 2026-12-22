@@ -83,7 +83,7 @@ import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
 import { getRoadCorridorNormal, getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
-import { createGuardrailGeometry, createGuardrailLapGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LAP_LENGTH_METERS, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
+import { createGuardrailGeometry, createGuardrailLapGeometry, createWeatheredGuardrailLapGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LAP_LENGTH_METERS, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
 import { GUARDRAIL_POST_SPACING_METERS, isWeatheredGuardrailAt } from './roadFixtures'
 import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
@@ -505,10 +505,10 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         createGeometry={createGuardrailBoltGeometry} color={COLORS.guardrail} metalness={0.55} roughness={0.5}
         maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
       <InstancedBoxes instances={laps.standard} dimensions={[0.005, GUARDRAIL_GEOMETRY.beamHeightMeters, GUARDRAIL_LAP_LENGTH_METERS]}
-        createGeometry={createGuardrailLapGeometry} color="#c5cac7" metalness={0.35} roughness={0.62}
+        createGeometry={createGuardrailLapGeometry} color="#ffffff" map={railTexture} metalness={0.35} roughness={0.62}
         maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
       <InstancedBoxes instances={laps.weathered} dimensions={[0.005, GUARDRAIL_GEOMETRY.beamHeightMeters, GUARDRAIL_LAP_LENGTH_METERS]}
-        createGeometry={createGuardrailLapGeometry} color="#89745e" metalness={0.18} roughness={0.82}
+        createGeometry={createWeatheredGuardrailLapGeometry} color="#ffffff" map={weatheredTexture} metalness={0.18} roughness={0.82}
         maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
       <group ref={railGroup}>
         {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}

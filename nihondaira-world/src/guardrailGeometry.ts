@@ -189,31 +189,54 @@ export const getGuardrailPostAssembly = (points: readonly RoadPoint[], pointInde
 export const GUARDRAIL_LAP_LENGTH_METERS = 0.32
 
 // 梁の表側に重なる薄板。局所座標の+Xは道路から離れる向き。
-export const createGuardrailLapGeometry = () => {
+export const createGuardrailLapGeometry = (weathered = false) => {
   const positions: number[] = []
+  const uvs: number[] = []
+  const surfaceNormals: (number | null)[] = []
   const half = GUARDRAIL_LAP_LENGTH_METERS / 2
   const thickness = GUARDRAIL_GEOMETRY.beamThicknessMeters
   const point = (index: number, z: number, back: boolean): [number, number, number] => {
     const profile = GUARDRAIL_BEAM_PROFILE[index]
     return [-profile.depthMeters - 2 * thickness + (back ? thickness : 0), profile.heightMeters, z]
   }
-  const quad = (...points: [number, number, number][]) => {
-    for (const i of [0, 1, 2, 0, 2, 3]) positions.push(...points[i])
+  const quad = (face: 'front' | 'back' | 'edge', ...points: [number, number, number][]) => {
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      const [x, y, z] = points[i]
+      positions.push(x, y, z)
+      const period = weathered ? 8 : GUARDRAIL_SURFACE_PERIOD_METERS
+      // 梁と同じ縦方向の座標を使い、重なりに亜鉛と斑点の模様を載せる。
+      uvs.push((z + (face === 'edge' ? x : 0)) / period + (weathered ? 0.5 : 0),
+        y / GUARDRAIL_GEOMETRY.beamHeightMeters + 0.5)
+      surfaceNormals.push(face === 'edge' ? null : face === 'front' ? -1 : 1)
+    }
   }
   for (let i = 0; i < GUARDRAIL_BEAM_PROFILE.length - 1; i++) {
-    quad(point(i, -half, false), point(i, half, false), point(i + 1, half, false), point(i + 1, -half, false))
-    quad(point(i, half, true), point(i, -half, true), point(i + 1, -half, true), point(i + 1, half, true))
-    quad(point(i, -half, true), point(i, -half, false), point(i + 1, -half, false), point(i + 1, -half, true))
-    quad(point(i, half, false), point(i, half, true), point(i + 1, half, true), point(i + 1, half, false))
+    quad('front', point(i, -half, false), point(i, half, false), point(i + 1, half, false), point(i + 1, -half, false))
+    quad('back', point(i, half, true), point(i, -half, true), point(i + 1, -half, true), point(i + 1, half, true))
+    quad('edge', point(i, -half, true), point(i, -half, false), point(i + 1, -half, false), point(i + 1, -half, true))
+    quad('edge', point(i, half, false), point(i, half, true), point(i + 1, half, true), point(i + 1, half, false))
   }
   const top = GUARDRAIL_BEAM_PROFILE.length - 1
-  quad(point(0, -half, true), point(0, half, true), point(0, half, false), point(0, -half, false))
-  quad(point(top, -half, false), point(top, half, false), point(top, half, true), point(top, -half, true))
+  quad('edge', point(0, -half, true), point(0, half, true), point(0, half, false), point(0, -half, false))
+  quad('edge', point(top, -half, false), point(top, half, false), point(top, half, true), point(top, -half, true))
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal')
+  for (let i = 0; i < surfaceNormals.length; i++) {
+    const direction = surfaceNormals[i]
+    if (direction === null) continue
+    const h = positions[i * 3 + 1] / GUARDRAIL_GEOMETRY.beamHeightMeters + 0.5
+    const slope = GUARDRAIL_GEOMETRY.beamCorrugationDepthMeters * 2 * Math.PI
+      / GUARDRAIL_GEOMETRY.beamHeightMeters * Math.sin(4 * Math.PI * h)
+    const length = Math.hypot(1, slope)
+    normals.setXYZ(i, direction / length, direction * slope / length, 0)
+  }
   return geometry
 }
+
+export const createWeatheredGuardrailLapGeometry = () => createGuardrailLapGeometry(true)
 
 export const GUARDRAIL_LOD_DISTANCE_METERS = 120
 
