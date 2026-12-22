@@ -442,6 +442,14 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             （加工）
           </span>
           <span>
+            <a href="https://opendata.pref.shizuoka.jp/dataset/12826.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県 森林計画図</a>
+            {' · '}
+            <a href="https://opendata.pref.shizuoka.jp/dataset/12830.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>森林簿</a>
+            （CC BY、アカマツ区画を加工）
+          </span>
+          <span>
             建物 · <a href="https://www.geospatial.jp/ckan/dataset/plateau-22100-shizuoka-shi-2023" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡市 Project PLATEAU（2023年度）</a>（建物外形・高さ、道路区域を加工）
           </span>

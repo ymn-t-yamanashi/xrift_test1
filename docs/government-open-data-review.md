@@ -14,6 +14,15 @@
 uv run --no-project --with pyogrio --with shapely --with pyproj --with openpyxl python scripts/audit-shizuoka-forest-plan.py --plan /path/to/plan.shp --ledger /path/to/ledger.xlsx
 ```
 
+単一の樹種コードがアカマツの区画を抽出し、既存の植生図で針葉樹に分類された場所の樹冠形状と色の選択に使用する。区画を1mで簡略化し、境界から4m以内では従来の分類を使う。森林簿は区画単位の間接調査で、個々の木がアカマツと確定したわけではない。樹木の位置・高さ・地形は維持する。
+
+10m格子の照合では、既存の針葉樹分類の1,163地点でアカマツ表示に切り替わり、211地点は既存分類と一致した。格子の地点数は樹木の本数を示さない。
+
+```sh
+uv run --no-project --with numpy --with pyogrio --with shapely --with pyproj --with openpyxl python scripts/extract-shizuoka-pine-stands.py --plan /path/to/plan.shp --ledger /path/to/ledger.xlsx
+node scripts/verify-shizuoka-pine-stands.mjs
+```
+
 [静岡県森林資源解析データ](https://www.geospatial.jp/ckan/dataset/shizuoka-keikaku)には航空レーザ由来の単木ポイントもある。[利用者案内](https://www.pref.shizuoka.jp/sangyoshigoto/ringyo/shinrinkeikaku/1026825.html)と公開目録の解析範囲ポリゴンを確認した。今回の暫定ルート中心線との交差は0件で、最短距離は約15.2kmだった。この解析の単木情報は日本平の樹木位置として採用していない。
 
 南側の海岸は国土交通省の[行政区域データ2025年版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html)（CC BY 4.0）の陸側境界を利用した。既存の標高格子を切り抜き、境界を推定海面高へ接続した。加工と検証方法は[標高照合](shizuoka-open-elevation.md)に記載する。海岸線専用のC23は公式ページで非商用とされているため採用していない。

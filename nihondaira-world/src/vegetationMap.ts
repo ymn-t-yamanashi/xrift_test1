@@ -1,4 +1,5 @@
 import { VEGETATION_LEGEND_NAMES, VEGETATION_POLYGONS, type VegetationKind, type VegetationPolygon } from './vegetationData'
+import { isShizuokaPineStand } from './shizuokaPineStands'
 
 type Ring = VegetationPolygon[3][number]
 interface Area {
@@ -62,7 +63,9 @@ export const getVegetationKind = (x: number, z: number, margin = 3): VegetationK
 
 export type ForestCommunity = 'pine' | 'plantation' | 'evergreen' | 'deciduous'
 export const getForestCommunity = (x: number, z: number, margin = 3): ForestCommunity | null => {
-  const legend = getVegetationArea(x, z, margin)?.legend
+  const area = getVegetationArea(x, z, margin)
+  if (area?.polygon[0] === 'C' && isShizuokaPineStand(x, z, Math.max(4, margin))) return 'pine'
+  const legend = area?.legend
   if (legend === 'アカマツ群落（VII）') return 'pine'
   if (legend === 'スギ・ヒノキ・サワラ植林') return 'plantation'
   if (legend === 'コナラ群落（VII）') return 'deciduous'
