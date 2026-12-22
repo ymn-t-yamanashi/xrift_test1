@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { getForestLandUseCoverage } from './landUseTint'
 import { getVegetationForestCoverage } from './vegetationGroundTint'
+import { getVegetationCanopyAppearance } from './vegetationGroundTint'
 import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import type { RoadPoint } from './route'
@@ -38,9 +39,10 @@ export const createDistantForestCanopy = (
   const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = []
   const vertices = new Map<string, { index: number; active: boolean }>()
   const base = new Color('#49643a')
-  const rawHeight = (x: number, z: number) => {
+  const rawHeight = (x: number, z: number, appearance = getVegetationCanopyAppearance(x, z)) => {
     const distance = getNearestRouteProjection(x, z, points, route).nearestDistance
-    return (4.8 + noise(x, z, 8) * 3.6 + noise(x + 51, z - 83, 23) * 2)
+    const crown = (noise(x, z, 8) - 0.5) * 3.6 * appearance[3]
+    return (7.6 + crown + (noise(x + 51, z - 83, 23) - 0.5) * 2)
       * smooth((getDistantForestCoverage(x, z) - 0.55) / 0.35)
       * smooth((distance - 300) / 100) * (1 - smooth((distance - 1900) / 400))
   }
@@ -71,11 +73,12 @@ export const createDistantForestCanopy = (
     const cached = vertices.get(key)
     if (cached) return cached
     const crown = noise(x, z, 8), broad = noise(x + 51, z - 83, 23)
-    const height = seamHeight(x, z, rawHeight(x, z)) * smooth((y + 70) / 5)
+    const appearance = getVegetationCanopyAppearance(x, z)
+    const height = seamHeight(x, z, rawHeight(x, z, appearance)) * smooth((y + 70) / 5)
     const index = positions.length / 3
     positions.push(x, y + height + 0.025, z)
     const shade = 0.75 + crown * 0.22 + broad * 0.14
-    colors.push(base.r * shade, base.g * shade, base.b * shade)
+    colors.push(base.r * shade * appearance[0], base.g * shade * appearance[1], base.b * shade * appearance[2])
     uv.push(x / 40, z / 40)
     const result = { index, active: height > 0.015 }
     vertices.set(key, result)

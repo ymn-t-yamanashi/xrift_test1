@@ -62,16 +62,18 @@ export const getVegetationKind = (x: number, z: number, margin = 3): VegetationK
   getVegetationArea(x, z, margin)?.polygon[0] ?? null
 
 export type ForestCommunity = 'pine' | 'plantation' | 'evergreen' | 'deciduous'
-export const getForestCommunity = (x: number, z: number, margin = 3): ForestCommunity | null => {
-  const area = getVegetationArea(x, z, margin)
-  if (area?.polygon[0] === 'C' && isShizuokaPineStand(x, z, Math.max(4, margin))) return 'pine'
-  const legend = area?.legend
+export const getForestCommunityForLegend = (legend: string): ForestCommunity | null => {
   if (legend === 'アカマツ群落（VII）') return 'pine'
   if (legend === 'スギ・ヒノキ・サワラ植林') return 'plantation'
   if (legend === 'コナラ群落（VII）') return 'deciduous'
   if (legend === 'シイ・カシ二次林' || legend === 'ミミズバイ－スダジイ群集'
     || legend === 'イノデ－タブノキ群集') return 'evergreen'
   return null
+}
+export const getForestCommunity = (x: number, z: number, margin = 3): ForestCommunity | null => {
+  const area = getVegetationArea(x, z, margin)
+  if (area?.polygon[0] === 'C' && isShizuokaPineStand(x, z, Math.max(4, margin))) return 'pine'
+  return area ? getForestCommunityForLegend(area.legend) : null
 }
 
 export const isMappedForest = (kind: VegetationKind | null) => kind === 'F' || kind === 'C'
