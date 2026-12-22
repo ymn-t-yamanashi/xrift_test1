@@ -9,7 +9,7 @@ import { XRiftProvider } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
 import { createRoot } from 'react-dom/client'
-import { World } from './World'
+import { World } from './WorldLoader'
 import xriftConfig from '../xrift.json'
 
 const rootElement = document.getElementById('root')
