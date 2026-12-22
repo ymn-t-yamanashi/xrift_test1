@@ -295,7 +295,21 @@ export const OBSERVED_WHITE_SOLID_CENTERLINES = [
   // 山頂交差部の両側。県オルソから読んだ白線の位置は概算。
   { fromDistanceMeters: 6600, toDistanceMeters: 6627, widthMeters: 0.14, lateralOffsetMeters: 1.8 },
   { fromDistanceMeters: 6658, toDistanceMeters: 6690, widthMeters: 0.14, lateralOffsetMeters: -0.7 },
-  { fromDistanceMeters: 5112, toDistanceMeters: 5195, widthMeters: 0.14, lateralOffsetMeters: 0.5 },
+  // 5.1km付近の白線。樹冠下は前後の位置を補間し、横位置は県オルソから概算する。
+  { fromDistanceMeters: 5112, toDistanceMeters: 5114, widthMeters: 0.14, lateralOffsetMeters: 0.5, endLateralOffsetMeters: 0.8 },
+  { fromDistanceMeters: 5114, toDistanceMeters: 5122, widthMeters: 0.14, lateralOffsetMeters: 0.8, endLateralOffsetMeters: 0.7 },
+  { fromDistanceMeters: 5122, toDistanceMeters: 5128, widthMeters: 0.14, lateralOffsetMeters: 0.7, endLateralOffsetMeters: 0.3 },
+  { fromDistanceMeters: 5128, toDistanceMeters: 5135, widthMeters: 0.14, lateralOffsetMeters: 0.3, endLateralOffsetMeters: 0.25 },
+  { fromDistanceMeters: 5135, toDistanceMeters: 5143, widthMeters: 0.14, lateralOffsetMeters: 0.25 },
+  { fromDistanceMeters: 5143, toDistanceMeters: 5148, widthMeters: 0.14, lateralOffsetMeters: 0.25, endLateralOffsetMeters: 0.5 },
+  { fromDistanceMeters: 5148, toDistanceMeters: 5170, widthMeters: 0.14, lateralOffsetMeters: 0.5 },
+  { fromDistanceMeters: 5170, toDistanceMeters: 5175, widthMeters: 0.14, lateralOffsetMeters: 0.5, endLateralOffsetMeters: 0.4 },
+  { fromDistanceMeters: 5175, toDistanceMeters: 5179, widthMeters: 0.14, lateralOffsetMeters: 0.4, endLateralOffsetMeters: 0.8 },
+  { fromDistanceMeters: 5179, toDistanceMeters: 5182, widthMeters: 0.14, lateralOffsetMeters: 0.8, endLateralOffsetMeters: 1.0 },
+  { fromDistanceMeters: 5182, toDistanceMeters: 5183, widthMeters: 0.14, lateralOffsetMeters: 1.0, endLateralOffsetMeters: 0.6 },
+  { fromDistanceMeters: 5183, toDistanceMeters: 5185, widthMeters: 0.14, lateralOffsetMeters: 0.6, endLateralOffsetMeters: 0.2 },
+  { fromDistanceMeters: 5185, toDistanceMeters: 5191, widthMeters: 0.14, lateralOffsetMeters: 0.2, endLateralOffsetMeters: 0.1 },
+  { fromDistanceMeters: 5191, toDistanceMeters: 5195, widthMeters: 0.14, lateralOffsetMeters: 0.1, endLateralOffsetMeters: 0.4 },
   // 県オルソ画像で判読した山頂手前の白線。横位置と区間端は画像からの概算。
   { fromDistanceMeters: 6359, toDistanceMeters: 6370, widthMeters: 0.14, lateralOffsetMeters: -1.0, endLateralOffsetMeters: -1.0 },
   { fromDistanceMeters: 6370, toDistanceMeters: 6380, widthMeters: 0.14, lateralOffsetMeters: -1.0, endLateralOffsetMeters: -1.4 },

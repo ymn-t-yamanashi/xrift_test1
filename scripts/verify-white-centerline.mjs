@@ -20,8 +20,13 @@ assert.equal(d.hasOrangeCenterLineAt(5195), true)
 for (const s of [5112, 5120, 5150, 5194.9]) {
   assert.equal(d.hasOrangeCenterLineAt(s), false)
   const section = d.WHITE_CENTERLINE_SECTIONS.find(v => s >= v.fromDistanceMeters && s < v.toDistanceMeters)
-  assert.ok(section && section.lateralOffsetMeters === 0.5)
+  assert.ok(section)
   assert.ok(d.getWhiteCenterLineProgress(s, section) < section.dashLengthMeters)
+}
+for (const [s, offset] of [[5112, 0.5], [5114, 0.8], [5125, 0.5], [5138, 0.25], [5160, 0.5], [5182, 1], [5185, 0.2]]) {
+  const section = d.WHITE_CENTERLINE_SECTIONS.find(v => s >= v.fromDistanceMeters && s < v.toDistanceMeters)
+  assert.ok(section)
+  assert.ok(Math.abs(d.getWhiteCenterLineOffset(s, section) - offset) < 1e-9, '5.1km付近の白線位置が不連続です')
 }
 for (const s of [6359, 6375, 6388, 6397.9, 6398.5, 6411, 6462, 6463, 6499, 6529.9, 6531, 6559]) {
   assert.equal(d.hasOrangeCenterLineAt(s), false, '県オルソの白線区間に橙色線があります')

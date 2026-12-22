@@ -353,3 +353,16 @@ node scripts/verify-road-repair-material.mjs
 変更した描画中心線の69地点と半mずらした70地点で、県LP地表格子を再抽出した。従来位置の照合値と一致することを確認し、推定縦断を再生成した。地表格子と実際の舗装面の高さは一致を保証しない。
 
 `python3 scripts/derive-shizuoka-road-network-profiles.py --check` と `node scripts/verify-shizuoka-road-network-profiles.mjs` で幅・中心位置を検査する。LP照合と再生成は既存の描画地表照合手順を使う。
+
+### 5.1km付近の白線の横位置
+
+静岡県 VIRTUAL SHIZUOKA の2021年オルソ画像をCC BY 4.0で加工し、5,112〜5,195mの白線の横位置を補正した。明るい線の位置を区間ごとに近似し、樹冠に隠れる範囲は前後を補間した。線幅0.14mと横位置は推定で、現地寸法や2021年以降の状態は未確認。道路の線形・縦断・衝突面は維持する。
+
+0.25mと0.75mずらした標本で、線と左右0.4mの局所明度差はそれぞれ9.75から27.99、10.61から24.80になった。画像上の対比で、測量精度を示さない。区間選定にも同じ画像を使用した。
+
+```sh
+uv run --no-project --with pillow --with mapbox-vector-tile --with pyproj --with shapely python scripts/audit-shizuoka-5100-centerline.py --cache /path/to/ortho-cache
+node scripts/verify-white-centerline.mjs
+```
+
+未取得の公開図郭が必要な場合だけ `--fetch` を付ける。画像は同梱しない。
