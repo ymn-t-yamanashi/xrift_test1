@@ -61,6 +61,21 @@ for (const [s, ...heights] of audit) {
 }
 assert.ok(windowCount >= 60 && windowAfter < windowBefore * 0.95, '更新線形の横断監査が改善していません')
 console.log(`2.1km横断監査 ${windowCount}点 / RMSE ${Math.sqrt(windowBefore / windowCount).toFixed(4)}→${Math.sqrt(windowAfter / windowCount).toFixed(4)}m`)
+// 3.0km付近の線形補正後の断面を、生成に使わない駅程と横位置で照合する。
+let summitBefore = 0, summitAfter = 0, summitCount = 0
+for (const [s, ...heights] of audit) {
+  if (s < 2970 || s > 3016 || !heights.every(Number.isFinite)) continue
+  const i = Math.floor(s / 10), a = beforeWindow[i], b = beforeWindow[i + 1], t = (s - a[0]) / 10
+  const crown = a[1] * (1 - t) + b[1] * t, bank = a[2] * (1 - t) + b[2] * t
+  for (const [column, offset] of [[0, -2.5], [2, -1.5], [6, 1.5], [8, 2.5]]) {
+    const observed = heights[column] - heights[4]
+    summitBefore += (-Math.abs(offset) * crown + offset * bank - observed) ** 2
+    summitAfter += (d.getRoadCrossfallHeight(offset, s) - observed) ** 2
+    summitCount++
+  }
+}
+assert.ok(summitCount >= 32 && summitAfter < summitBefore * 0.95, '3.0km横断監査が改善していません')
+console.log(`3.0km横断監査 ${summitCount}点 / RMSE ${Math.sqrt(summitBefore / summitCount).toFixed(4)}→${Math.sqrt(summitAfter / summitCount).toFixed(4)}m`)
 let baselineError = 0, refinedError = 0, auditCount = 0
 for (const [s, ...heights] of audit) {
   if (s < 40 || s >= 6600 || (s >= 5620 && s <= 5800) || !heights.every(Number.isFinite)) continue

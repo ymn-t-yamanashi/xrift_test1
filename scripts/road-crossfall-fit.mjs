@@ -47,10 +47,16 @@ export const fitRoadCrossfallProfile = (baseline, samples) => {
 }
 
 // 線形を更新した区間では5m間隔の標本も使って横断面を再推定する。
+// 前後10〜20mで通常の推定値に接続する。
 export const refineUpdatedRoadCrossfall = (profile, samples) => {
-  const rows = samples.filter(([s, ...h]) => s >= 2000 && s <= 2200 && h.every(Number.isFinite))
+  const windows = [[2040, 2160, 20], [2960, 3025, 10]]
+  const rows = samples.filter(([s, ...h]) => windows.some(([start, end]) => s >= start - 40 && s <= end + 40)
+    && h.every(Number.isFinite))
   return profile.map(([s, oldCrown, oldBank]) => {
-    const blend = smooth(Math.min(s - 2040, 2160 - s) / 20)
+    const window = windows.find(([start, end]) => s > start && s < end)
+    if (!window) return [s, oldCrown, oldBank]
+    const [start, end, fade] = window
+    const blend = smooth(Math.min(s - start, end - s) / fade)
     if (!blend) return [s, oldCrown, oldBank]
     let crown = oldCrown, bank = oldBank
     for (let iteration = 0; iteration < 4; iteration++) {
