@@ -45,7 +45,7 @@ import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, CANOPY_LOD_DIS
 import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeMaterials } from './canopyFade'
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { createMobileTerrain, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics } from './mobileGraphics'
+import { createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics } from './mobileGraphics'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
@@ -2463,9 +2463,8 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
 }) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
-  const mobileTerrain = useMemo(() => mobile ? createMobileTerrain(geometries.terrain, ROAD_RENDER_POINTS) : null, [geometries, mobile])
-  const terrainCells = useMemo(() => partitionIndexedGeometry(mobileTerrain ?? geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries, mobileTerrain])
-  const distantCells = useMemo(() => geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries])
+  const terrainCells = useMemo(() => partitionIndexedGeometry(mobile ? geometries.distant ?? geometries.terrain : geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries, mobile])
+  const distantCells = useMemo(() => !mobile && geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries, mobile])
   const visibility = useMemo(() => {
     const distant = new Map(distantCells.map(({ key, geometry }) => [key, geometry]))
     return createGeometryVisibility(new Map(terrainCells.flatMap(({ key, geometry }) => {
@@ -2474,6 +2473,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     })))
   }, [terrainCells, distantCells])
   useLayoutEffect(() => {
+    if (mobile) return
     const previous = scene.onBeforeRender
     const beforeRender: typeof previous = function (...args) {
       previous.apply(scene, args)
@@ -2485,7 +2485,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       if (scene.onBeforeRender === beforeRender) scene.onBeforeRender = previous
       renderCells.current?.children.forEach((child) => { child.visible = true })
     }
-  }, [scene, visibility])
+  }, [scene, visibility, mobile])
   const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const surroundings = useMemo(() => createShizuokaSurroundings(ROAD_RENDER_POINTS), [])
@@ -2528,7 +2528,6 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
   }), [geometries, horizon, surroundings])
   useEffect(() => () => {
     terrainCells.forEach(({ geometry }) => geometry.dispose())
-    mobileTerrain?.dispose()
     distantCells.forEach(({ geometry }) => geometry.dispose())
     horizonCells.forEach(({ geometry }) => geometry.dispose())
     surroundingCells.forEach(({ geometry }) => geometry.dispose())
@@ -2547,7 +2546,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     terrainTexture.dispose()
     terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, mobileTerrain, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <>
@@ -3430,7 +3429,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
     return pruneSceneryInteractionRaycasts(sceneryRef.current, [LAYERS.INTERACTABLE, LAYERS.GRABBABLE])
   }, [])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
-  const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, !budgetGraphics), [budgetGraphics])
+  const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true, budgetGraphics), [budgetGraphics])
   const summitCollision = useMemo(() => splitSummitTerrainCollision(terrain.terrain, parking), [terrain, parking])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])

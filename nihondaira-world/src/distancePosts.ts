@@ -53,6 +53,7 @@ export const createDistancePostAtlas = (posts: readonly DistancePostPlacement[])
     context.fillText('起点から', x + tileWidth / 2, y + 34)
   })
   const texture = new CanvasTexture(canvas)
+  texture.name = 'distance-post-atlas'
   texture.colorSpace = SRGBColorSpace
   return texture
 }

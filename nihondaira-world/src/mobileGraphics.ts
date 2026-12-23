@@ -1,10 +1,10 @@
-import { BufferAttribute, BufferGeometry, Vector3, type Material, type Mesh, type Object3D, type Texture } from 'three'
+import { BufferAttribute, BufferGeometry, DataUtils, Float16BufferAttribute, Vector3, type Material, type Mesh, type Object3D, type Texture } from 'three'
 import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
 export const MOBILE_TEXTURE_MAX_SIZE = 128
-let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number } | undefined
+let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; geometryBreakdown: Record<string, number> } | undefined
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
 
 // 既定では端末を問わず同じメモリ予算を使う。高品質版は比較計測用。
@@ -21,13 +21,22 @@ export const compactGeometry = (source: BufferGeometry) => {
     if (next === undefined) { next = used.length; remap.set(old, next); used.push(old) }
     indices.push(next)
   }
-  if (used.length === source.getAttribute('position').count) return source
+  const packed = Object.entries(source.attributes).some(([name, attr]) =>
+    (name === 'normal' || name === 'color') && attr.array instanceof Float32Array)
+  if (used.length === source.getAttribute('position').count && !packed) return source
   const result = new BufferGeometry()
   for (const [name, attribute] of Object.entries(source.attributes)) {
-    const array = new Float32Array(used.length * attribute.itemSize)
-    for (let i = 0; i < used.length; i++) for (let c = 0; c < attribute.itemSize; c++)
-      array[i * attribute.itemSize + c] = attribute.getComponent(used[i], c)
-    result.setAttribute(name, new BufferAttribute(array, attribute.itemSize, attribute.normalized))
+    const count = used.length * attribute.itemSize
+    const normal = name === 'normal' && attribute.array instanceof Float32Array
+    const color = name === 'color' && attribute.array instanceof Float32Array
+    const array = normal ? new Int8Array(count) : color ? new Uint16Array(count) : new Float32Array(count)
+    for (let i = 0; i < used.length; i++) for (let c = 0; c < attribute.itemSize; c++) {
+      const value = attribute.getComponent(used[i], c)
+      array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
+        : color ? DataUtils.toHalfFloat(value) : value
+    }
+    result.setAttribute(name, normal ? new BufferAttribute(array, attribute.itemSize, true)
+      : color ? new Float16BufferAttribute(array, attribute.itemSize) : new BufferAttribute(array, attribute.itemSize, attribute.normalized))
   }
   result.setIndex(indices)
   for (const group of source.groups) result.addGroup(group.start, group.count, group.materialIndex)
@@ -37,88 +46,69 @@ export const compactGeometry = (source: BufferGeometry) => {
   return result
 }
 
-// 道路近傍の頂点を維持し、離れた地形を世界座標の格子でまとめる。
-export const createMobileTerrain = (source: BufferGeometry, points: readonly RoadPoint[], gridSize = 20) => {
-  const position = source.getAttribute('position'), index = source.getIndex()
-  if (!index || !Number.isFinite(gridSize) || gridSize <= 0) throw new RangeError('地形の設定が不正です')
-  source.computeBoundingBox()
-  const bounds = source.boundingBox!
-  const route = createRouteSegmentIndex(points), buckets = new Map<string, { vertex: number; error: number }>()
-  const mapping = new Int32Array(position.count).fill(-1), representatives = new Int32Array(position.count).fill(-1)
-  const protectedVertex = new Uint8Array(position.count)
-  for (let i = 0; i < index.count; i++) {
-    const v = index.getX(i)
-    if (mapping[v] !== -1) continue
-    mapping[v] = v
-    const x = position.getX(v), z = position.getZ(v)
-    if (x < bounds.min.x + gridSize || x > bounds.max.x - gridSize || z < bounds.min.z + gridSize || z > bounds.max.z - gridSize
-      || getNearestRouteProjection(x, z, points, route).nearestDistance <= 40) {
-      protectedVertex[v] = 1; continue
-    }
-    const bx = Math.floor(x / gridSize), bz = Math.floor(z / gridSize), key = bx + ':' + bz
-    const error = (x - (bx + 0.5) * gridSize) ** 2 + (z - (bz + 0.5) * gridSize) ** 2
-    const bucket = buckets.get(key)
-    if (!bucket || error < bucket.error) buckets.set(key, { vertex: v, error })
-  }
-  for (let i = 0; i < index.count; i++) {
-    const v = index.getX(i)
-    if (representatives[v] !== -1) continue
-    const x = position.getX(v), z = position.getZ(v)
-    const near = protectedVertex[v] !== 0
-    representatives[v] = near ? v : buckets.get(Math.floor(x / gridSize) + ':' + Math.floor(z / gridSize))!.vertex
-  }
-  const vertices: number[] = [], triangles: number[] = [], compact = new Map<number, number>()
-  const add = (v: number) => {
-    let n = compact.get(v)
-    if (n === undefined) { n = vertices.length; compact.set(v, n); vertices.push(v) }
-    return n
-  }
-  for (let i = 0; i < index.count; i += 3) {
-    const a = representatives[index.getX(i)], b = representatives[index.getX(i + 1)], c = representatives[index.getX(i + 2)]
-    if (a !== b && b !== c && a !== c) triangles.push(add(a), add(b), add(c))
-  }
-  const result = new BufferGeometry()
-  for (const [name, attribute] of Object.entries(source.attributes)) {
-    const data = new Float32Array(vertices.length * attribute.itemSize)
-    vertices.forEach((v, i) => { for (let c = 0; c < attribute.itemSize; c++) data[i * attribute.itemSize + c] = attribute.getComponent(v, c) })
-    result.setAttribute(name, new BufferAttribute(data, attribute.itemSize, attribute.normalized))
-  }
-  result.setIndex(triangles); result.computeBoundingBox(); result.computeBoundingSphere()
-  return result
-}
-
 // 道路視点から地形の裏側に隠れる樹木区画を保守的に判定する。
 export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly RoadPoint[], grid: {
   minX: number; minZ: number; stepX: number; stepZ: number; cellsX: number; cellsZ: number
 }) => {
   const p = terrain.getAttribute('position'), route: RouteSegmentIndexNode = createRouteSegmentIndex(points)
+  const { cellsX, cellsZ, stepX, stepZ, minX, minZ } = grid
+  const minima = new Float32Array(cellsX * cellsZ)
+  const vertex = (x: number, z: number) => z * (cellsX + 1) + x
+  for (let z = 0; z < cellsZ; z++) for (let x = 0; x < cellsX; x++) {
+    const a = vertex(x, z)
+    minima[z * cellsX + x] = Math.min(p.getY(a), p.getY(a + 1), p.getY(a + cellsX + 1), p.getY(a + cellsX + 2))
+  }
+  // 細分点や路肩の低い頂点も含め、格子の下限を求める。
+  for (let i = (cellsX + 1) * (cellsZ + 1); i < p.count; i++) {
+    const x = Math.floor((p.getX(i) - minX) / stepX), z = Math.floor((p.getZ(i) - minZ) / stepZ)
+    if (x >= 0 && z >= 0 && x < cellsX && z < cellsZ) {
+      const iCell = z * cellsX + x
+      minima[iCell] = Math.min(minima[iCell], p.getY(i))
+    }
+  }
+  let lastX = Infinity, lastY = Infinity, lastZ = Infinity, roadView = false
   const height = (x: number, z: number) => {
-    const fx = (x - grid.minX) / grid.stepX, fz = (z - grid.minZ) / grid.stepZ
-    if (fx < 0 || fz < 0 || fx >= grid.cellsX || fz >= grid.cellsZ) return -Infinity
-    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, a = iz * (grid.cellsX + 1) + ix
-    const b = a + 1, c = a + grid.cellsX + 1, d = c + 1
+    const fx = (x - minX) / stepX, fz = (z - minZ) / stepZ
+    if (fx < 0 || fz < 0 || fx >= cellsX || fz >= cellsZ) return -Infinity
+    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, a = vertex(ix, iz)
+    const b = a + 1, c = a + cellsX + 1, d = c + 1
     return u + v <= 1 ? p.getY(a) * (1 - u - v) + p.getY(b) * u + p.getY(c) * v
       : p.getY(d) * (u + v - 1) + p.getY(b) * (1 - v) + p.getY(c) * (1 - u)
   }
   return (camera: Vector3, bounds: { min: Vector3; max: Vector3 }) => {
-    const projection = getNearestRouteProjection(camera.x, camera.z, points, route)
-    if (projection.nearestDistance > 12 || camera.y - height(camera.x, camera.z) > 4) return false
-    const min = bounds.min, max = bounds.max, cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2
-    const targets = [[min.x, min.z], [min.x, max.z], [max.x, min.z], [max.x, max.z], [cx, cz]]
-    for (const [x, z] of targets) {
-      const dx = x - camera.x, dz = z - camera.z, distance = Math.hypot(dx, dz)
-      if (distance < 60) return false
-      let blocked = 0
-      for (let d = 12; d < distance - 24; d += 12) {
-        const t = d / distance, y = camera.y + (max.y - camera.y) * t
-        // 格子補間と斜面の誤差を見込み、連続する地点で遮られる場合だけ除外する。
-        if (height(camera.x + dx * t, camera.z + dz * t) > y + 5) {
-          if (++blocked >= 3) break
-        } else blocked = 0
-      }
-      if (blocked < 3) return false
+    if (camera.x !== lastX || camera.y !== lastY || camera.z !== lastZ) {
+      lastX = camera.x; lastY = camera.y; lastZ = camera.z
+      const altitude = camera.y - height(camera.x, camera.z)
+      roadView = getNearestRouteProjection(camera.x, camera.z, points, route).nearestDistance <= 12
+        && altitude >= 0 && altitude <= 4
     }
-    return true
+    if (!roadView) return false
+    const min = bounds.min, max = bounds.max, cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2
+    const dx = cx - camera.x, dz = cz - camera.z, distance = Math.hypot(dx, dz)
+    if (distance < 60 || distance > 500) return false
+    let blocked = 0
+    for (let d = 12; d < distance - 24; d += 12) {
+      const t = d / distance, x = camera.x + dx * t, z = camera.z + dz * t
+      const y = camera.y + (max.y - camera.y) * t
+      // 中心線が遮られない場合は広い範囲の検査を省く。
+      if (height(x, z) <= y + 5) { blocked = 0; continue }
+      // カメラが次の更新までに動く5mと、区画全体の視線を含む範囲を調べる。
+      const pad = 5 * (1 - t)
+      const left = Math.floor((camera.x + (min.x - camera.x) * t - pad - minX) / stepX)
+      const right = Math.floor((camera.x + (max.x - camera.x) * t + pad - minX) / stepX)
+      const top = Math.floor((camera.z + (min.z - camera.z) * t - pad - minZ) / stepZ)
+      const bottom = Math.floor((camera.z + (max.z - camera.z) * t + pad - minZ) / stepZ)
+      let solid = left >= 0 && top >= 0 && right < cellsX && bottom < cellsZ
+      for (let row = top; solid && row <= bottom; row++) for (let col = left; col <= right; col++) {
+        if (minima[row * cellsX + col] <= y + pad + 5) { solid = false; break }
+      }
+      // 道路の切土・路肩の穴を遮蔽物として使わない。
+      const radius = Math.hypot((right - left + 1) * stepX, (bottom - top + 1) * stepZ) / 2 + 20
+      if (solid && getNearestRouteProjection(x, z, points, route).nearestDistance > radius) {
+        if (++blocked >= 3) return true
+      } else blocked = 0
+    }
+    return false
   }
 }
 
@@ -128,16 +118,21 @@ const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMa
 // モバイル専用。描画前に世界所有のテクスチャを縮小し、補助マップと影を省く。
 export const prepareMobileGraphics = (root: Object3D) => {
   const geometries = new Map<BufferGeometry, BufferGeometry>(), textures = new Set<Texture>(), materials = new Set<Material>()
+  const names = new Map<BufferGeometry, string>()
   let instanceBytes = 0
+  const instanceAttributes = new Set<unknown>()
   root.traverse(object => {
     const mesh = object as Mesh
     if (!mesh.isMesh) return
     const instanced = mesh as Mesh & { isInstancedMesh?: boolean; instanceMatrix?: BufferAttribute; instanceColor?: BufferAttribute | null }
-    if (instanced.isInstancedMesh) instanceBytes += (instanced.instanceMatrix?.array.byteLength ?? 0) + (instanced.instanceColor?.array.byteLength ?? 0)
+    if (instanced.isInstancedMesh) for (const attribute of [instanced.instanceMatrix, instanced.instanceColor]) {
+      if (attribute && !instanceAttributes.has(attribute)) { instanceAttributes.add(attribute); instanceBytes += attribute.array.byteLength }
+    }
     mesh.castShadow = false; mesh.receiveShadow = false
     let compact = geometries.get(mesh.geometry)
     if (!compact) { compact = compactGeometry(mesh.geometry); geometries.set(mesh.geometry, compact) }
     mesh.geometry = compact
+    if (!names.has(compact)) names.set(compact, mesh.name || mesh.parent?.name || 'その他')
     for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material)
   })
   for (const material of materials) {
@@ -153,7 +148,9 @@ export const prepareMobileGraphics = (root: Object3D) => {
   for (const texture of textures) {
     const image = texture.image as { width: number; height: number; data?: Uint8Array }
     if (!image?.width || !image.height || (texture as Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) continue
-    const scale = Math.min(1, MOBILE_TEXTURE_MAX_SIZE / Math.max(image.width, image.height))
+    // 距離標は70枚の文字をまとめた画像なので、文字が潰れないよう元の解像度を保つ。
+    const maxSize = texture.name === 'distance-post-atlas' ? 1024 : MOBILE_TEXTURE_MAX_SIZE
+    const scale = Math.min(1, maxSize / Math.max(image.width, image.height))
     const w = Math.max(1, Math.floor(image.width * scale)), h = Math.max(1, Math.floor(image.height * scale))
     if (scale < 1) {
       if ((texture as Texture & { isDataTexture?: boolean }).isDataTexture && image.data instanceof Uint8Array
@@ -177,12 +174,17 @@ export const prepareMobileGraphics = (root: Object3D) => {
     textureBytes += w * h * 4 * (texture.generateMipmaps ? 4 / 3 : 1)
   }
   const attributes = new Set<unknown>()
+  const geometryBreakdown: Record<string, number> = {}
   for (const geometry of new Set(geometries.values())) {
     for (const attr of [...Object.values(geometry.attributes), geometry.index]) {
-      if (attr && !attributes.has(attr)) { attributes.add(attr); geometryBytes += attr.array.byteLength }
+      if (attr && !attributes.has(attr)) {
+        attributes.add(attr); geometryBytes += attr.array.byteLength
+        const name = names.get(geometry) ?? 'その他'
+        geometryBreakdown[name] = (geometryBreakdown[name] ?? 0) + attr.array.byteLength
+      }
     }
   }
-  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes) }
+  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), geometryBreakdown }
   mobileGraphicsEstimate = estimate
   return {
     estimatedStaticBytes: estimate.totalBytes,

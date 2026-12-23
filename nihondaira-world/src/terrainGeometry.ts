@@ -12,8 +12,9 @@ import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terr
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import type { RoadPoint } from './route'
 import { createDistantTerrainGeometry } from './terrainSimplification'
+import { createBudgetTerrainGeometry } from './terrainBudget'
 
-export const createTerrainGeometry = (points: readonly RoadPoint[], includeDistant = false) => {
+export const createTerrainGeometry = (points: readonly RoadPoint[], includeDistant = false, budget = false) => {
   const routeSegmentIndex = createRouteSegmentIndex(points)
   const grid = getTerrainPlacementGrid(points)
   const { cellsX, cellsZ } = grid
@@ -134,6 +135,6 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
   }
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  const distant = cellStarts ? createDistantTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances) : null
+  const distant = cellStarts ? (budget ? createBudgetTerrainGeometry : createDistantTerrainGeometry)(geometry, cellsX, cellsZ, cellStarts, roadDistances) : null
   return { terrain: geometry, drainage: drainageGeometry, distant }
 }
