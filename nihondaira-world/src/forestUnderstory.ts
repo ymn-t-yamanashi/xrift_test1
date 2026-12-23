@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, LOD, Matrix4, Object3D, Vector3, type Material } from 'three'
-import type { SpatialInstance } from './spatialInstances'
+import { groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { cacheStaticLodTransforms } from './staticLodTransforms'
+import { createDistanceLodHierarchy } from './spatialLodHierarchy'
 
 export const UNDERSTORY_CELL_METERS = 32
 export const UNDERSTORY_NEAR_METERS = 20
@@ -240,6 +241,17 @@ export const createUnderstoryLodCell = (
     }
   }
   return cacheStaticLodTransforms(lod)
+}
+
+// 林床の小区画をまとめて、遠方の探索を省く。
+export const createUnderstoryLodHierarchy = (
+  entries: readonly SpatialInstance[], near: BufferGeometry, far: BufferGeometry, material: Material,
+  cellSize = UNDERSTORY_CELL_METERS, nearDistance = UNDERSTORY_NEAR_METERS, endDistance = UNDERSTORY_END_METERS,
+) => {
+  const coarseSize = cellSize * Math.max(1, Math.ceil(128 / cellSize))
+  const cells = groupSpatialInstances(entries, cellSize)
+    .map(({ entries: cell }) => createUnderstoryLodCell(cell, near, far, material, nearDistance, endDistance))
+  return createDistanceLodHierarchy(cells, coarseSize)
 }
 
 export const disposeUnderstoryLodCell = (lod: LOD) => {

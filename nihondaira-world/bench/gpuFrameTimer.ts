@@ -49,4 +49,5 @@ export const getWebGlRenderer = (gl: WebGL2RenderingContext) => {
 }
 
 export const isHardwareRenderer = (renderer: string) =>
-  !!renderer && !/swiftshader|llvmpipe|softpipe|software|swrast|basic render/i.test(renderer)
+  !/swiftshader|llvmpipe|softpipe|software|swrast|basic render/i.test(renderer)
+  && /Apple M\d|NVIDIA|GeForce|Quadro|AMD|Radeon|Intel (?:Arc|Iris|UHD|HD Graphics)|Qualcomm|Adreno|Mali|PowerVR/i.test(renderer)

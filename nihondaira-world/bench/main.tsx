@@ -39,6 +39,7 @@ const thicketBench = new URLSearchParams(location.search).get('thicket') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
 const nativeBench = new URLSearchParams(location.search).get('native') === '1'
 const quickBench = nativeBench && new URLSearchParams(location.search).get('quick') === '1'
+const throughputBench = nativeBench && new URLSearchParams(location.search).get('throughput') === '1'
 const motionBench = nativeBench ? new URLSearchParams(location.search).get('motion') : null
 const nativeDuration = quickBench ? 5000 : 30000
 const baseStations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
@@ -611,7 +612,7 @@ function RenderProbe() {
     const gpuTimes = current.gpuSamples.sort((a, b) => a - b)
     current.results.push({ distance: stations[current.station], metrics: { ...summarize(current.samples),
       gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null,
-      shadowUpdates: current.shadowUpdates } })
+      gpuMaxMs: gpuTimes.length ? gpuTimes[gpuTimes.length - 1] : null, shadowUpdates: current.shadowUpdates } })
     current.shadowUpdates = 0
     current.gpuTimer?.dispose()
     current.gpuTimer = null
@@ -630,7 +631,7 @@ function RenderProbe() {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
-      native: nativeBench ? { renderer: current.renderer, hardware, motion: motionBench ?? 'fixed',
+      native: nativeBench ? { renderer: current.renderer, hardware, unthrottledRequested: quickBench || throughputBench, motion: motionBench ?? 'fixed',
         sampleDurationMs: nativeDuration, repetitions: quickBench ? 1 : 3 } : null,
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,

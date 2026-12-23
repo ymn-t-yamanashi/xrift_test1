@@ -2,6 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider, useAfterPhysicsStep, useRapier } from '@react-three/rapier'
 import { LAYERS, SpawnPoint, useWorldAudio } from '@xrift/world-components'
 import { pruneSceneryInteractionRaycasts } from './sceneryRaycast'
+import { createDistanceLodHierarchy, disposeDistanceLodHierarchy } from './spatialLodHierarchy'
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -39,7 +40,7 @@ import { createRetainingWallColliders, createRetainingWallGeometry, getRetaining
 import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
-import { createDistanceLimitedInstanceCell, disposeDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
+import { createDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
@@ -61,7 +62,7 @@ import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuil
 import { createBuildingSurfaceTexture } from './buildingSurface'
 import { createBuildingFacadeSurfaceTexture } from './buildingFacadeSurface'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
-import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodCell, disposeUnderstoryLodCell, UNDERSTORY_CELL_METERS } from './forestUnderstory'
+import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodHierarchy, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
@@ -2631,23 +2632,17 @@ const SpatialInstanceCell = ({ entries, geometry, material, castShadow }: {
     castShadow={castShadow} receiveShadow={castShadow} dispose={null} />
 }
 
-const DistanceLimitedInstanceCell = ({ entries, geometry, material, distance, castShadow }: {
-  entries: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; distance: number; castShadow: boolean
-}) => {
-  const lod = useMemo(() => createDistanceLimitedInstanceCell(entries, geometry, material, distance, castShadow),
-    [entries, geometry, material, distance, castShadow])
-  useEffect(() => () => disposeDistanceLimitedInstanceCell(lod), [lod])
-  return <primitive object={lod} />
-}
-
 const SpatialInstances = ({ instances, geometry, material, castShadow = true, maxDistance, cellSize = 64 }: {
   instances: readonly SpatialInstance[]; geometry: BufferGeometry; material: Material; castShadow?: boolean; maxDistance?: number; cellSize?: number
 }) => {
   const cells = useMemo(() => groupSpatialInstances(instances, maxDistance === undefined ? undefined : cellSize), [instances, maxDistance, cellSize])
-  return <>{cells.map(({ key, entries }) => maxDistance === undefined
-    ? <SpatialInstanceCell key={key} entries={entries} geometry={geometry} material={material} castShadow={castShadow} />
-    : <DistanceLimitedInstanceCell key={key} entries={entries} geometry={geometry} material={material}
-        distance={maxDistance} castShadow={castShadow} />)}</>
+  const hierarchy = useMemo(() => maxDistance === undefined ? null : createDistanceLodHierarchy(
+    cells.map(({ entries }) => createDistanceLimitedInstanceCell(entries, geometry, material, maxDistance, castShadow)),
+    cellSize * 4), [cells, geometry, material, maxDistance, castShadow, cellSize])
+  useEffect(() => () => { if (hierarchy) disposeDistanceLodHierarchy(hierarchy) }, [hierarchy])
+  if (hierarchy) return <primitive object={hierarchy} />
+  return <>{cells.map(({ key, entries }) => <SpatialInstanceCell key={key} entries={entries}
+    geometry={geometry} material={material} castShadow={castShadow} />)}</>
 }
 
 const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, maxDistance, receiveShadow, individualDistance }: {
@@ -2663,9 +2658,17 @@ const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detai
   instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; cellSize?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean
 }) => {
   const cells = useMemo(() => groupSpatialInstances(instances, cellSize ?? (detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS)), [instances, detailedGeometry, cellSize])
+  const hierarchy = useMemo(() => maxDistance === undefined ? null : createDistanceLodHierarchy(
+    cells.map(({ entries }) => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry,
+      detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance)),
+    Math.max(128, (cellSize ?? (detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS)) * 4)),
+    [cells, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow,
+      nearDistance, maxDistance, receiveShadow, individualDistance, cellSize])
+  useEffect(() => () => { if (hierarchy) disposeDistanceLodHierarchy(hierarchy) }, [hierarchy])
+  if (hierarchy) return <primitive object={hierarchy} />
   return <>{cells.map(({ key, entries }) => <CanopyLodCell key={key} entries={entries}
     nearGeometry={nearGeometry} farGeometry={farGeometry} material={material} detailedGeometry={detailedGeometry} detailedMaterial={detailedMaterial} farMaterial={farMaterial}
-    castShadow={castShadow} nearDistance={nearDistance} maxDistance={maxDistance} receiveShadow={receiveShadow} individualDistance={individualDistance} />)}</>
+    castShadow={castShadow} nearDistance={nearDistance} receiveShadow={receiveShadow} individualDistance={individualDistance} />)}</>
 }
 
 // 道路から離れた林内も、飛行で近づいた樹木だけ枝と樹冠を詳しく表示する。
@@ -2689,23 +2692,14 @@ const TreeTrunkColliders = ({ trees }: { trees: readonly TreeTrunkInstance[] }) 
   </RigidBody>
 }
 
-const UnderstoryLodCell = ({ entries, near, far, material, nearDistance, endDistance }: {
-  entries: readonly SpatialInstance[]; near: BufferGeometry; far: BufferGeometry; material: Material
-  nearDistance?: number; endDistance?: number
-}) => {
-  const lod = useMemo(() => createUnderstoryLodCell(entries, near, far, material, nearDistance, endDistance),
-    [entries, near, far, material, nearDistance, endDistance])
-  useEffect(() => () => disposeUnderstoryLodCell(lod), [lod])
-  return <primitive object={lod} />
-}
-
 const UnderstoryInstances = ({ instances, near, far, material, cellSize = UNDERSTORY_CELL_METERS, nearDistance, endDistance }: {
   instances: readonly SpatialInstance[]; near: BufferGeometry; far: BufferGeometry; material: Material
   cellSize?: number; nearDistance?: number; endDistance?: number
 }) => {
-  const cells = useMemo(() => groupSpatialInstances(instances, cellSize), [instances, cellSize])
-  return <>{cells.map(({ key, entries }) => <UnderstoryLodCell key={key} entries={entries}
-    near={near} far={far} material={material} nearDistance={nearDistance} endDistance={endDistance} />)}</>
+  const hierarchy = useMemo(() => createUnderstoryLodHierarchy(instances, near, far, material, cellSize, nearDistance, endDistance),
+    [instances, near, far, material, cellSize, nearDistance, endDistance])
+  useEffect(() => () => disposeDistanceLodHierarchy(hierarchy), [hierarchy])
+  return <primitive object={hierarchy} />
 }
 
 // 地形に沿った薄い接地影を区画単位で表示する。

@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { assessNativeRender } from './render-assessment.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const quick = process.argv.includes('--native-quick')
-const native = quick || process.argv.includes('--native')
+const throughput = process.argv.includes('--native-throughput')
+const native = quick || throughput || process.argv.includes('--native')
+if (quick && throughput) throw new Error('予備計測と長時間制限解除は併用できません')
 const motion = process.argv.includes('--motion-walk') ? 'walk' : process.argv.includes('--motion-fly') ? 'fly' : null
 if (motion && (!native || (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly'))))
   throw new Error('移動計測にはネイティブGPUモードと移動方式1つが必要です')
@@ -130,10 +133,11 @@ try {
   const browserUrl = new URL(url)
   if (native) browserUrl.searchParams.set('native', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')
+  if (throughput) browserUrl.searchParams.set('throughput', '1')
   if (motion) browserUrl.searchParams.set('motion', motion)
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    ...(native ? ['--enable-gpu', ...(quick ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])]
+    ...(native ? ['--enable-gpu', ...(quick || throughput ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])]
       : ['--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     '--window-size=1280,800', `--user-data-dir=${profile}`, browserUrl.href], { stdio: ['ignore', 'pipe', 'pipe'] })
   capture(browser)
@@ -142,13 +146,12 @@ try {
   const report = await reportPromise
   if (native) {
     const budgetMs = 1000 / 120
-    const gpuMeasured = report.results.every(({ metrics }) => metrics.gpuSamples > 0 && Number.isFinite(metrics.gpuP95Ms))
-    const withinBudget = report.results.every(({ metrics }) => metrics.frameP99Ms <= budgetMs
-      && metrics.fpsFromMean >= 120 && metrics.gpuP95Ms <= budgetMs)
+    const assessment = assessNativeRender(report.results, { quick, hardware: report.native?.hardware })
     const scope = motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
-    report.assessment = { budgetMs, scope: scope + (quick ? '・予備計測' : '・各3回'), result: quick || !report.native?.hardware || !gpuMeasured
-      ? '判定保留' : withinBudget ? '計測範囲で達成' : '計測範囲で未達' }
-    if (!report.native?.hardware || (!quick && report.assessment.result !== '計測範囲で達成')) process.exitCode = 2
+    report.assessment = { budgetMs, scope: scope + (quick ? '・予備計測' : '・各3回') + (throughput ? '・制限解除指定' : ''),
+      result: assessment === 'pass' ? (throughput ? '制限解除指定の計測範囲で達成' : '計測範囲で達成')
+        : assessment === 'hold' ? '判定保留' : '計測範囲で未達' }
+    if (!report.native?.hardware || (!quick && !report.assessment.result.endsWith('計測範囲で達成'))) process.exitCode = 2
   }
   console.log(JSON.stringify(report, null, 2))
 } catch (error) {
