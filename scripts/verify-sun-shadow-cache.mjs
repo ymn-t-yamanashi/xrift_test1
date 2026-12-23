@@ -22,7 +22,18 @@ mesh.position.x = 0.003; check(false)
 mesh.position.x = 0.006; check(true); check(false)
 group.visible = false; check(true); check(false)
 group.visible = true; check(true)
-light.target.position.x = 2; check(true); check(false)
+light.target.position.x = 2; check(true); check(true); check(false)
+let traversals = 0
+const traverseVisible = scene.traverseVisible.bind(scene)
+scene.traverseVisible = (...args) => { traversals++; return traverseVisible(...args) }
+light.position.x += 1
+mesh.position.z = 2
+check(true)
+assert.equal(traversals, 0, '光源移動中に不要な全走査をしています')
+// 光源移動中の形状変更が戻った場合も、最後の影を再同期する。
+mesh.position.z = 0
+check(true); check(false)
+assert.ok(traversals >= 2)
 material.needsUpdate = true; check(true); check(false)
 material.map = new d.Texture(); check(true)
 material.map.needsUpdate = true; check(true); check(false)
@@ -45,6 +56,7 @@ mesh.material = material; check(true); check(false)
 mesh.morphTargetInfluences = [0.1]; check(true); check(true)
 mesh.morphTargetInfluences = undefined; check(false)
 time += 1000; check(true); check(false)
+assert.equal(update(scene, light, time++, 3), true)
 assert.equal(update(scene, light, time++, 3), true)
 assert.equal(update(scene, light, time++, 3), false)
 console.log('太陽影キャッシュ検証成功 位置・表示・形状・材質・インスタンス・動的形状・定期更新')

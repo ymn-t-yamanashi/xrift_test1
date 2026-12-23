@@ -43,7 +43,7 @@ export const createSunShadowCache = (refreshMs = 1000) => {
   const casters = new Map<Object3D, Snapshot>()
   const materialStates = new WeakMap<Material, { frame: number; state: string }>()
   const lightMatrix = new Matrix4(), targetMatrix = new Matrix4()
-  let frame = 0, lastUpdate = -Infinity, lastLayers = 0
+  let frame = 0, lastUpdate = -Infinity, lastLayers = 0, needsResync = false
   const getMaterialState = (material: Material) => {
     let cached = materialStates.get(material)
     if (!cached || cached.frame !== frame) {
@@ -54,11 +54,19 @@ export const createSunShadowCache = (refreshMs = 1000) => {
   }
   return (scene: Scene, light: DirectionalLight, now: number, cameraLayers = 1) => {
     frame++
-    let changed = frame === 1 || now - lastUpdate >= refreshMs
-      || lastLayers !== cameraLayers
+    const projectionChanged = lastLayers !== cameraLayers
       || !lightMatrix.equals(light.matrixWorld) || !targetMatrix.equals(light.target.matrixWorld)
+    let changed = frame === 1 || now - lastUpdate >= refreshMs || needsResync
     lastLayers = cameraLayers
     lightMatrix.copy(light.matrixWorld); targetMatrix.copy(light.target.matrixWorld)
+    if (frame > 1 && projectionChanged) {
+      // 光源が動いたフレームは必ず再描画する。静止後に対象の状態を再同期する。
+      lastUpdate = now
+      needsResync = true
+      return true
+    }
+    changed ||= projectionChanged
+    needsResync = false
     let seenCount = 0
     scene.traverseVisible(object => {
       if (!object.castShadow) return

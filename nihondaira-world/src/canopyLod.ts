@@ -1,5 +1,6 @@
 import { Color, Group, InstancedMesh, LOD, Matrix4, Object3D, Vector3, type BufferGeometry, type Material } from 'three'
 import type { SpatialInstance } from './spatialInstances'
+import { cacheStaticLodTransforms } from './staticLodTransforms'
 
 export const CANOPY_CELL_SIZE_METERS = 160
 export const CANOPY_LOD_DISTANCE_METERS = 90
@@ -134,7 +135,7 @@ export const createCanopyLodCell = (
     lod.addLevel(local, 0)
     lod.addLevel(far, nearDistance + radius, CANOPY_LOD_HYSTERESIS)
     if (maxDistance !== undefined) lod.addLevel(new Object3D(), maxDistance + radius, CANOPY_LOD_HYSTERESIS)
-    return lod
+    return cacheStaticLodTransforms(lod)
   }
   if (detailed && localNear) {
     const closeGroup = new Group()
@@ -203,7 +204,7 @@ export const createCanopyLodCell = (
   }
   lod.addLevel(far, nearDistance + (detailed && individualDistance ? Math.max(radius, detailRadius) : radius), CANOPY_LOD_HYSTERESIS)
   if (maxDistance !== undefined) lod.addLevel(new Object3D(), maxDistance + radius, CANOPY_LOD_HYSTERESIS)
-  return lod
+  return cacheStaticLodTransforms(lod)
 }
 
 // 形状と材質は複数区画で共有するため、区画固有のインスタンスだけを破棄する。

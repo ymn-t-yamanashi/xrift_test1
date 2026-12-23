@@ -1,4 +1,5 @@
 import { InstancedMesh, LOD, Matrix4, Object3D, Vector3, type BufferGeometry, type Color, type Material } from 'three'
+import { cacheStaticLodTransforms } from './staticLodTransforms'
 
 export const INSTANCE_CELL_SIZE_METERS = 320
 
@@ -47,7 +48,7 @@ export const createDistanceLimitedInstanceCell = (
   lod.position.copy(center)
   lod.addLevel(mesh, 0)
   lod.addLevel(new Object3D(), distance + radius, 0.12)
-  return lod
+  return cacheStaticLodTransforms(lod)
 }
 
 export const disposeDistanceLimitedInstanceCell = (lod: LOD) => {

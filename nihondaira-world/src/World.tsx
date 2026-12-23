@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, RigidBody, TrimeshCollider, useAfterPhysicsStep, useRapier } from '@react-three/rapier'
-import { SpawnPoint, useWorldAudio } from '@xrift/world-components'
+import { LAYERS, SpawnPoint, useWorldAudio } from '@xrift/world-components'
+import { pruneSceneryInteractionRaycasts } from './sceneryRaycast'
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -3292,6 +3293,11 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   const worldRootRef = useRef<Group | null>(null)
+  const sceneryRef = useRef<Group | null>(null)
+  useLayoutEffect(() => {
+    if (!sceneryRef.current) return
+    return pruneSceneryInteractionRaycasts(sceneryRef.current, [LAYERS.INTERACTABLE, LAYERS.GRABBABLE])
+  }, [])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
   const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true), [])
   const summitCollision = useMemo(() => splitSummitTerrainCollision(terrain.terrain, parking), [terrain, parking])
@@ -3325,32 +3331,34 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
         <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
         <SunLight worldRootRef={worldRootRef} />
 
-        <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside} />
-        <HorizonWoodland material={woodlandMaterial} />
-        <DistantLandscape />
-        <FujiLandscape worldRootRef={worldRootRef} />
-        <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
-        <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
-        <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
-        <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
-        <DigitalTower points={ROAD_RENDER_POINTS} />
-        <MappedBuildings points={ROAD_RENDER_POINTS} />
-        <CurveWarningSigns points={ROAD_RENDER_POINTS} />
-        <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
-        {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
-        {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
-        <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
-        <ObservedPerformingArtsParkSign points={ROAD_RENDER_POINTS} />
-        <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
-        <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
-        <UtilityPoles points={ROAD_RENDER_POINTS} />
-        <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />
-        <RoadLeafLitter points={ROAD_RENDER_POINTS} />
-        <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />
-        <KilometerPosts points={ROAD_RENDER_POINTS} />
-        <Tunnel points={ROAD_RENDER_POINTS} />
-        <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
-        {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}
+        <group ref={sceneryRef} name="non-interactive-scenery">
+          <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside} />
+          <HorizonWoodland material={woodlandMaterial} />
+          <DistantLandscape />
+          <FujiLandscape worldRootRef={worldRootRef} />
+          <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+          <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+          <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
+          <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
+          <DigitalTower points={ROAD_RENDER_POINTS} />
+          <MappedBuildings points={ROAD_RENDER_POINTS} />
+          <CurveWarningSigns points={ROAD_RENDER_POINTS} />
+          <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
+          {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
+          {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
+          <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
+          <ObservedPerformingArtsParkSign points={ROAD_RENDER_POINTS} />
+          <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
+          <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
+          <UtilityPoles points={ROAD_RENDER_POINTS} />
+          <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />
+          <RoadLeafLitter points={ROAD_RENDER_POINTS} />
+          <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />
+          <KilometerPosts points={ROAD_RENDER_POINTS} />
+          <Tunnel points={ROAD_RENDER_POINTS} />
+          <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
+          {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}
+        </group>
 
         <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />
       </group>

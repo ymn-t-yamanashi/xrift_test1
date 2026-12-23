@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { useFrame } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
 import { BoxGeometry, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
-import { XRiftProvider, useTeleport } from '@xrift/world-components'
+import { LAYERS, XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import { World } from '../src/World'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
@@ -39,6 +39,7 @@ const thicketBench = new URLSearchParams(location.search).get('thicket') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
 const nativeBench = new URLSearchParams(location.search).get('native') === '1'
 const quickBench = nativeBench && new URLSearchParams(location.search).get('quick') === '1'
+const motionBench = nativeBench ? new URLSearchParams(location.search).get('motion') : null
 const nativeDuration = quickBench ? 5000 : 30000
 const baseStations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
   : thicketBench ? [1190, 3700, 4215] : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
@@ -407,6 +408,7 @@ function RenderProbe() {
   const { teleport } = useTeleport()
   const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
     stationStart: 0, sampleStart: 0, renderer: null as string | null, gpuSamples: [] as number[],
+    shadowUpdates: 0, shadowHook: null as null | (() => void),
     gpuTimer: null as ReturnType<typeof createGpuFrameTimer> | null,
     samples: [] as Sample[],
     collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
@@ -426,17 +428,43 @@ function RenderProbe() {
     const view = views[current.station]
     if (current.frame === 0) teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
     // 描画計測は物理プレイヤーの落下や移動に左右されない固定視点で行う。
-    camera.position.copy(view.position)
-    camera.lookAt(view.target)
+    if (motionBench === 'walk' || motionBench === 'fly') {
+      const elapsed = Math.max(0, performance.now() - current.stationStart - 2000) / 1000
+      const end = 6985.531, distance = stations[current.station] + elapsed * (motionBench === 'walk' ? 3 : 20)
+      const phase = distance % (end * 2), station = phase <= end ? phase : end * 2 - phase
+      const direction = phase <= end ? 1 : -1, height = motionBench === 'fly' ? 12 : 0
+      const point = getRoadRenderPointAtDistance(station)
+      const ahead = getRoadRenderPointAtDistance(Math.max(0, Math.min(end, station + direction * 18)))
+      camera.position.set(point.x, point.y + 1.65 + height, point.z)
+      camera.lookAt(ahead.x, ahead.y + 1.4 + height, ahead.z)
+    } else {
+      camera.position.copy(view.position)
+      camera.lookAt(view.target)
+    }
     camera.updateMatrixWorld()
     const sun = scene.getObjectByName('WorldSun') as DirectionalLight | undefined
     if (sun?.isDirectionalLight) {
-      const anchor = getSunShadowAnchor(view.position, new Vector3())
+      if (nativeBench && !current.shadowHook) {
+        const original = sun.shadow.updateMatrices
+        sun.shadow.updateMatrices = function (...args) {
+          if (current.sampleStart) current.shadowUpdates++
+          return original.apply(this, args)
+        }
+        current.shadowHook = () => { sun.shadow.updateMatrices = original }
+      }
+      const anchor = getSunShadowAnchor(camera.position, new Vector3())
       sun.target.position.copy(anchor)
       sun.position.copy(anchor).add(new Vector3(...SUN_OFFSET))
     }
     if (current.frame === warmupFrames) {
       if (current.station === 0) {
+        const scenery = scene.getObjectByName('non-interactive-scenery')
+        if (!scenery) throw new Error('景観の探索区画がありません')
+        const interactionMask = (1 << LAYERS.INTERACTABLE) | (1 << LAYERS.GRABBABLE)
+        scenery.traverse(object => {
+          if (object !== scenery && (object.layers.mask & interactionMask))
+            throw new Error('景観区画に操作対象が含まれています')
+        })
         current.horizonChecks = [[500, -1230], [1500, -830]].map(([x, z]) => {
           const expected = getHorizonGroundHeight(x, z)! - HORIZON_HEIGHT_DATUM
           const hit = world.castRay(new rapier.Ray({ x, y: 600, z }, { x: 0, y: -1, z: 0 }), 1000, true,
@@ -582,7 +610,9 @@ function RenderProbe() {
 
     const gpuTimes = current.gpuSamples.sort((a, b) => a - b)
     current.results.push({ distance: stations[current.station], metrics: { ...summarize(current.samples),
-      gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null } })
+      gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null,
+      shadowUpdates: current.shadowUpdates } })
+    current.shadowUpdates = 0
     current.gpuTimer?.dispose()
     current.gpuTimer = null
     current.gpuSamples = []
@@ -594,12 +624,14 @@ function RenderProbe() {
     current.samples = []
     if (current.station < stations.length) return
     current.done = true
+    current.shadowHook?.()
     const context = gl.getContext()
     const report = {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
-      native: nativeBench ? { renderer: current.renderer, hardware, sampleDurationMs: nativeDuration, repetitions: quickBench ? 1 : 3 } : null,
+      native: nativeBench ? { renderer: current.renderer, hardware, motion: motionBench ?? 'fixed',
+        sampleDurationMs: nativeDuration, repetitions: quickBench ? 1 : 3 } : null,
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),

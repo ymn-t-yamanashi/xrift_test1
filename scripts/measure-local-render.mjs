@@ -10,6 +10,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const quick = process.argv.includes('--native-quick')
 const native = quick || process.argv.includes('--native')
+const motion = process.argv.includes('--motion-walk') ? 'walk' : process.argv.includes('--motion-fly') ? 'fly' : null
+if (motion && (!native || (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly'))))
+  throw new Error('移動計測にはネイティブGPUモードと移動方式1つが必要です')
 if (native && ['--walking', '--jump', '--diagnose', '--shadow-validate'].some(flag => process.argv.includes(flag)))
   throw new Error('--native は徒歩・診断・影比較モードと併用できません')
 const world = join(root, 'nihondaira-world')
@@ -127,6 +130,7 @@ try {
   const browserUrl = new URL(url)
   if (native) browserUrl.searchParams.set('native', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')
+  if (motion) browserUrl.searchParams.set('motion', motion)
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     ...(native ? ['--enable-gpu', ...(quick ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])]
@@ -141,7 +145,8 @@ try {
     const gpuMeasured = report.results.every(({ metrics }) => metrics.gpuSamples > 0 && Number.isFinite(metrics.gpuP95Ms))
     const withinBudget = report.results.every(({ metrics }) => metrics.frameP99Ms <= budgetMs
       && metrics.fpsFromMean >= 120 && metrics.gpuP95Ms <= budgetMs)
-    report.assessment = { budgetMs, scope: quick ? '固定3地点・予備計測' : '固定3地点・各3回', result: quick || !report.native?.hardware || !gpuMeasured
+    const scope = motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
+    report.assessment = { budgetMs, scope: scope + (quick ? '・予備計測' : '・各3回'), result: quick || !report.native?.hardware || !gpuMeasured
       ? '判定保留' : withinBudget ? '計測範囲で達成' : '計測範囲で未達' }
     if (!report.native?.hardware || (!quick && report.assessment.result !== '計測範囲で達成')) process.exitCode = 2
   }

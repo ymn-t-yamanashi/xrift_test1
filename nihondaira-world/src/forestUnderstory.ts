@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, LOD, Matrix4, Object3D, Vector3, type Material } from 'three'
 import type { SpatialInstance } from './spatialInstances'
+import { cacheStaticLodTransforms } from './staticLodTransforms'
 
 export const UNDERSTORY_CELL_METERS = 32
 export const UNDERSTORY_NEAR_METERS = 20
@@ -238,7 +239,7 @@ export const createUnderstoryLodCell = (
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
   }
-  return lod
+  return cacheStaticLodTransforms(lod)
 }
 
 export const disposeUnderstoryLodCell = (lod: LOD) => {
