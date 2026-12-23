@@ -4,7 +4,7 @@ import { DirectionalLight, Group, Object3D, Vector3 } from 'three'
 import { getSunShadowAnchor, SUN_OFFSET, SUN_SHADOW_BOUNDS, SUN_SHADOW_SIZE } from '../sunShadow'
 import { createSunShadowCache } from '../sunShadowCache'
 
-export const SunLight = ({ worldRootRef }: { worldRootRef: RefObject<Group | null> }) => {
+export const SunLight = ({ worldRootRef, shadows = true }: { worldRootRef: RefObject<Group | null>; shadows?: boolean }) => {
   const lightRef = useRef<DirectionalLight>(null)
   const scene = useThree(state => state.scene)
   const target = useMemo(() => new Object3D(), [])
@@ -40,7 +40,7 @@ export const SunLight = ({ worldRootRef }: { worldRootRef: RefObject<Group | nul
   return (
     <>
       <primitive object={target} />
-      <directionalLight name="WorldSun" ref={lightRef} target={target} position={[...SUN_OFFSET]} intensity={1.7} castShadow
+      <directionalLight name="WorldSun" ref={lightRef} target={target} position={[...SUN_OFFSET]} intensity={1.7} castShadow={shadows}
         shadow-bias={-0.0005} shadow-normalBias={0.15}
         shadow-mapSize-width={SUN_SHADOW_SIZE} shadow-mapSize-height={SUN_SHADOW_SIZE}
         shadow-camera-far={140} shadow-camera-left={SUN_SHADOW_BOUNDS.left}

@@ -1,6 +1,6 @@
-import React, { useRef } from 'react'
+import React, { useLayoutEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
 import { BoxGeometry, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
 import { LAYERS, XRiftProvider, useTeleport } from '@xrift/world-components'
@@ -30,6 +30,28 @@ import { getBuildingRooftopEquipment } from '../src/buildingRooftop'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
 import { createGpuFrameTimer, getWebGlRenderer, isHardwareRenderer } from './gpuFrameTimer'
+import { trackGpuMemory } from './gpuMemory'
+import { getMobileGraphicsEstimate } from '../src/mobileGraphics'
+
+let gpuMemory: ReturnType<typeof trackGpuMemory> | undefined
+const shaderErrors: string[] = []
+const memoryProbe = new URLSearchParams(location.search).get('memory') === '1'
+function GpuMemoryProbe() {
+  const gl = useThree(state => state.gl)
+  useLayoutEffect(() => {
+    if (!memoryProbe) return
+    const context = gl.getContext()
+    if (!(context instanceof WebGL2RenderingContext)) return
+    gpuMemory = trackGpuMemory(context)
+    const previous = gl.debug.onShaderError
+    gl.debug.onShaderError = (context, program, vertex, fragment) => {
+      shaderErrors.push([context.getProgramInfoLog(program), context.getShaderInfoLog(vertex), context.getShaderInfoLog(fragment)].filter(Boolean).join('\n'))
+      previous?.(context, program, vertex, fragment)
+    }
+    return () => { gl.debug.onShaderError = previous; gpuMemory?.dispose(); gpuMemory = undefined }
+  }, [gl])
+  return null
+}
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
 const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
@@ -629,6 +651,7 @@ function RenderProbe() {
     const context = gl.getContext()
     const report = {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
+      ...(memoryProbe ? { gpuMemory: gpuMemory?.snapshot(), mobileEstimate: getMobileGraphicsEstimate(), shaderErrors } : {}),
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       native: nativeBench ? { renderer: current.renderer, hardware, unthrottledRequested: quickBench || throughputBench, motion: motionBench ?? 'fixed',
@@ -651,7 +674,8 @@ createRoot(document.getElementById('root')!).render(
   <XRiftProvider baseUrl="/">
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
-      <World />
+      <GpuMemoryProbe />
+      <World quality={new URLSearchParams(location.search).get('mobile') === '1' ? 'mobile' : 'full'} />
       {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,

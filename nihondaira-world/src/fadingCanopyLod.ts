@@ -1,5 +1,5 @@
 import { Color, Group, InstancedMesh, LOD, Matrix3, Matrix4, Object3D, Vector3, type BufferGeometry, type Camera } from 'three'
-import { CANOPY_FAR_FADE_HALF_WIDTH, getCanopyFadeMask, type CanopyFadeMaterials } from './canopyFade'
+import { CANOPY_DETAIL_FADE_HALF_WIDTH, CANOPY_FAR_FADE_HALF_WIDTH, type CanopyFadeMaterials } from './canopyFade'
 import { cacheStaticLodTransforms } from './staticLodTransforms'
 import type { SpatialInstance } from './spatialInstances'
 
@@ -48,12 +48,23 @@ export const createFadingCanopyLodCell = (
   const select = lod.update.bind(lod)
   const flags = new Uint8Array(entries.length).fill(255), white = new Color(0xffffff)
   const cameraWorld = new Vector3(), linear = new Matrix3(), previousWorld = new Matrix4()
+  const worldAnchors = new Float64Array(anchors.length * 3)
+  const detailStart2 = (materials.detailDistance - CANOPY_DETAIL_FADE_HALF_WIDTH) ** 2
+  const detailEnd2 = (materials.detailDistance + CANOPY_DETAIL_FADE_HALF_WIDTH) ** 2
+  const farStart2 = (materials.farDistance - CANOPY_FAR_FADE_HALF_WIDTH) ** 2
+  const farEnd2 = (materials.farDistance + CANOPY_FAR_FADE_HALF_WIDTH) ** 2
+  const max2 = materials.maxDistance === undefined ? Infinity : materials.maxDistance ** 2
   let initialized = false, radius = 0
   const updateRadius = () => {
     if (!initialized || !previousWorld.equals(lod.matrixWorld)) {
       initialized = true; previousWorld.copy(lod.matrixWorld); linear.setFromMatrix4(lod.matrixWorld)
       radius = 0
-      for (const point of anchors) radius = Math.max(radius, anchor.copy(point).applyMatrix3(linear).length())
+      for (let i = 0; i < anchors.length; i++) {
+        const point = anchors[i]
+        radius = Math.max(radius, anchor.copy(point).applyMatrix3(linear).length())
+        anchor.copy(point).applyMatrix4(lod.matrixWorld)
+        worldAnchors[i * 3] = anchor.x; worldAnchors[i * 3 + 1] = anchor.y; worldAnchors[i * 3 + 2] = anchor.z
+      }
     }
     return radius
   }
@@ -71,8 +82,12 @@ export const createFadingCanopyLodCell = (
     cameraWorld.setFromMatrixPosition(camera.matrixWorld)
     let changed = false
     for (let i = 0; i < entries.length; i++) {
-      const distance = anchor.copy(anchors[i]).applyMatrix4(lod.matrixWorld).distanceTo(cameraWorld)
-      const mask = getCanopyFadeMask(distance, materials.farDistance, materials.hasDetail, materials.maxDistance)
+      const dx = worldAnchors[i * 3] - cameraWorld.x, dy = worldAnchors[i * 3 + 1] - cameraWorld.y
+      const dz = worldAnchors[i * 3 + 2] - cameraWorld.z, distance2 = dx * dx + dy * dy + dz * dz
+      const mask = distance2 >= max2 ? 0 :
+        (materials.hasDetail && distance2 <= detailEnd2 ? 1 : 0)
+        | ((!materials.hasDetail || distance2 >= detailStart2) && distance2 <= farEnd2 ? 2 : 0)
+        | (distance2 >= farStart2 ? 4 : 0)
       if (flags[i] !== mask) { flags[i] = mask; changed = true }
     }
     if (!changed) return

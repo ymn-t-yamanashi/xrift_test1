@@ -52,6 +52,14 @@ const receiver = createServer((request, response) => {
     try {
       const report = JSON.parse(body)
       if (report.error) throw new Error(report.error)
+      if (report.shaderErrors?.length) throw new Error('シェーダーのコンパイルに失敗しました: ' + JSON.stringify(report.shaderErrors))
+      if (process.argv.includes('--mobile') && process.argv.includes('--memory')
+        && (!Number.isFinite(report.mobileEstimate?.totalBytes) || report.mobileEstimate.totalBytes > 60_000_000
+          || !Number.isFinite(report.gpuMemory?.peak) || !Number.isFinite(report.gpuMemory?.framebufferEstimate)
+          || report.gpuMemory.peak + report.gpuMemory.framebufferEstimate > 100_000_000)) {
+        throw new Error('モバイルGPUメモリ予算を超過、または計測できませんでした: '
+          + JSON.stringify({ estimate: report.mobileEstimate, gpu: report.gpuMemory }))
+      }
       if (process.argv.includes('--shadow-validate') && (!report.shadowValidation
         || report.shadowValidation.staticDifference > 0 || report.shadowValidation.movingDifference <= 0)) {
         throw new Error('影の再利用検証に失敗しました: ' + JSON.stringify(report.shadowValidation))
@@ -132,6 +140,8 @@ try {
   const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--jump') ? '&jump=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--shadow-cache') ? '&shadow-cache=cache' : ''}${process.argv.includes('--shadow-always') ? '&shadow-cache=always' : ''}${process.argv.includes('--shadow-validate') ? '&shadow-cache=validate' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--hillside') ? '&hillside=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}${process.argv.includes('--thicket') ? '&thicket=1' : ''}`
   const browserUrl = new URL(url)
   if (native) browserUrl.searchParams.set('native', '1')
+  if (process.argv.includes('--memory')) browserUrl.searchParams.set('memory', '1')
+  if (process.argv.includes('--mobile')) browserUrl.searchParams.set('mobile', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')
   if (throughput) browserUrl.searchParams.set('throughput', '1')
   if (motion) browserUrl.searchParams.set('motion', motion)

@@ -6,7 +6,7 @@ import { createDistanceLodHierarchy, disposeDistanceLodHierarchy } from './spati
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
+import { Box3, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
 import type { InstancedMesh, Material, PointLight, Texture } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
@@ -44,6 +44,9 @@ import { createDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialI
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, CANOPY_LOD_DISTANCE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeMaterials } from './canopyFade'
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
+import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
+import { createMobileTerrain, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics } from './mobileGraphics'
+import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
@@ -79,7 +82,7 @@ import { createShizuokaSurroundings } from './shizuokaSurroundings'
 import { createSeaMaterial } from './seaAtmosphere'
 import { createDistantForestCanopy } from './distantForestCanopy'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
-import { createConiferCanopyGeometry, createDistantBroadleafCanopyGeometry, createDistantConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
+import { createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
 import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
@@ -104,7 +107,7 @@ import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitPa
 import { createSummitParkingSurface } from './summitParkingSurface'
 import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainNormalTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
-import { createBroadleafSurfaceTexture, createThicketSurfaceTexture } from './broadleafSurface'
+import { createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
 import { createAerialCurveMarkingGeometry } from './aerialCurveMarkings'
 import { AERIAL_LETTERING_SECTIONS, createAerialRoadLetteringGeometry, createAerialRoadLetteringTexture, type AerialLetteringSection } from './aerialRoadLettering'
@@ -115,6 +118,7 @@ import { createAerialCanopyTrees, createOuterCanopyTrees, getCanopyTreeHeightSca
 export interface WorldProps {
   position?: [number, number, number]
   scale?: number
+  quality?: 'auto' | 'mobile' | 'full'
 }
 
 interface SegmentDecoration {
@@ -2454,12 +2458,13 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
   return <WoodlandInstances instances={instances} material={material} />
 }
 
-const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
-  woodlandMaterial: Material; geometries: ReturnType<typeof createTerrainGeometry>; terrainCollision: CollisionMesh
+const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false }: {
+  woodlandMaterial: Material; geometries: ReturnType<typeof createTerrainGeometry>; terrainCollision: CollisionMesh; mobile?: boolean
 }) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
-  const terrainCells = useMemo(() => partitionIndexedGeometry(geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries])
+  const mobileTerrain = useMemo(() => mobile ? createMobileTerrain(geometries.terrain, ROAD_RENDER_POINTS) : null, [geometries, mobile])
+  const terrainCells = useMemo(() => partitionIndexedGeometry(mobileTerrain ?? geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries, mobileTerrain])
   const distantCells = useMemo(() => geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries])
   const visibility = useMemo(() => {
     const distant = new Map(distantCells.map(({ key, geometry }) => [key, geometry]))
@@ -2485,11 +2490,11 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const surroundings = useMemo(() => createShizuokaSurroundings(ROAD_RENDER_POINTS), [])
   const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
-  const forestCanopies = useMemo(() => [
+  const forestCanopies = useMemo(() => mobile ? [] : [
     createDistantForestCanopy(geometries.terrain, ROAD_RENDER_POINTS, 1),
     createDistantForestCanopy(horizon, ROAD_RENDER_POINTS, 4, true),
     createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS, 4, true),
-  ], [geometries, horizon, surroundings])
+  ], [geometries, horizon, surroundings, mobile])
   const forestCanopyCells = useMemo(() => forestCanopies.flatMap(surface =>
     partitionIndexedGeometry(surface, 480)), [forestCanopies])
   const forestCanopyTexture = useMemo(createDistantWoodlandTexture, [])
@@ -2509,7 +2514,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
     }
     return material
   }, [forestCanopyTexture])
-  const surroundingTrees = useMemo(() => createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings])
+  const surroundingTrees = useMemo(() => mobile ? [] : createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings, mobile])
   const terrainTexture = useMemo(createTerrainTexture, [])
   const terrainNormal = useMemo(createTerrainNormalTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
@@ -2523,6 +2528,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
   }), [geometries, horizon, surroundings])
   useEffect(() => () => {
     terrainCells.forEach(({ geometry }) => geometry.dispose())
+    mobileTerrain?.dispose()
     distantCells.forEach(({ geometry }) => geometry.dispose())
     horizonCells.forEach(({ geometry }) => geometry.dispose())
     surroundingCells.forEach(({ geometry }) => geometry.dispose())
@@ -2541,7 +2547,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
     terrainTexture.dispose()
     terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
+  }, [terrainCells, mobileTerrain, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <>
@@ -2556,7 +2562,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision }: {
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
     </RigidBody>
-    <WoodlandInstances instances={surroundingTrees} material={woodlandMaterial} />
+    {!mobile && <WoodlandInstances instances={surroundingTrees} material={woodlandMaterial} />}
     </>
   )
 }
@@ -2658,15 +2664,15 @@ const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedG
   return <primitive object={lod} />
 }
 
-const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, cellSize, maxDistance, receiveShadow, individualDistance }: {
-  instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; cellSize?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean
+const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, cellSize, maxDistance, receiveShadow, individualDistance, anchorHeight, endFadeWidth, detailDistance }: {
+  instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; cellSize?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean; anchorHeight?: number; endFadeWidth?: number; detailDistance?: number
 }) => {
   const cells = useMemo(() => groupSpatialInstances(instances, cellSize ?? (detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS)), [instances, detailedGeometry, cellSize])
   const fadeCamera = useMemo(() => new Vector3(), [])
   const fade = useMemo(() => individualDistance
     ? createCanopyFadeMaterials(detailedMaterial ?? material, material, farMaterial ?? material, fadeCamera,
-      nearDistance ?? CANOPY_LOD_DISTANCE_METERS, !!detailedGeometry, maxDistance)
-    : null, [individualDistance, detailedMaterial, material, farMaterial, fadeCamera, nearDistance, detailedGeometry, maxDistance])
+      nearDistance ?? CANOPY_LOD_DISTANCE_METERS, !!detailedGeometry, maxDistance, anchorHeight, endFadeWidth, detailDistance)
+    : null, [individualDistance, detailedMaterial, material, farMaterial, fadeCamera, nearDistance, detailedGeometry, maxDistance, anchorHeight, endFadeWidth, detailDistance])
   useFrame(({ camera }) => { if (fade) camera.getWorldPosition(fadeCamera) }, -10)
   useEffect(() => () => { if (fade) disposeCanopyFadeMaterials(fade) }, [fade])
   const hierarchy = useMemo(() => maxDistance === undefined ? null : createDistanceLodHierarchy(
@@ -2686,15 +2692,25 @@ const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detai
 
 // 道路から離れた林内も、飛行で近づいた樹木だけ枝と樹冠を詳しく表示する。
 const WoodlandInstances = ({ instances, material }: { instances: readonly SpatialInstance[]; material: Material }) => {
+  const billboardCamera = useMemo(() => new Vector3(), [])
+  useFrame(({ camera }) => { camera.getWorldPosition(billboardCamera) }, -11)
   const near = useMemo(() => createHorizonWoodlandGeometry(true), [])
   const far = useMemo(() => createHorizonWoodlandGeometry(), [])
   const nearMaterial = useMemo(() => { const copy = material.clone(); copy.side = DoubleSide; return copy }, [material])
-  useEffect(() => () => { near.dispose(); far.dispose(); nearMaterial.dispose() }, [near, far, nearMaterial])
+  const billboard = useMemo(() => {
+    const { geometry, texture } = bakeTreeBillboard([{ geometry: far }])
+    return { geometry, texture, material: createTreeBillboardMaterial(texture, billboardCamera) }
+  }, [far, billboardCamera])
+  useEffect(() => () => {
+    near.dispose(); far.dispose(); nearMaterial.dispose()
+    billboard.geometry.dispose(); billboard.texture.dispose(); billboard.material.dispose()
+  }, [near, far, nearMaterial, billboard])
   const trunks = useMemo(() => instances.map(({ matrix }): TreeTrunkInstance => ({ matrix, kind: 'woodland' })), [instances])
   return <>
     <TreeTrunkColliders trees={trunks} />
-    <CanopyInstances instances={instances} nearGeometry={near} farGeometry={far} material={nearMaterial} farMaterial={material}
-      castShadow={false} nearDistance={45} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} individualDistance />
+    <CanopyInstances instances={instances} detailedGeometry={near} nearGeometry={far} farGeometry={billboard.geometry}
+      detailedMaterial={nearMaterial} material={material} farMaterial={billboard.material}
+      castShadow={false} detailDistance={45} nearDistance={110} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} individualDistance />
   </>
 }
 
@@ -2743,7 +2759,83 @@ const ForestContactShadows = ({ trees, points }: { trees: readonly ForestContact
     <mesh key={key} geometry={geometry} material={material} dispose={null} />)}</group>
 }
 
+// 携帯端末では道路周辺の樹木を優先し、遠景を共有する2三角形で描く。
+const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: BufferGeometry }) => {
+  const root = useRef<Group>(null)
+  const cameraPosition = useMemo(() => new Vector3(), [])
+  const grid = useMemo(() => getTerrainPlacementGrid(points), [points])
+  const occluded = useMemo(() => createRoadOcclusion(terrain, points, grid), [terrain, points, grid])
+  const trees = useMemo(() => {
+    const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
+    const utilities = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, route).height)
+    const canPlace = (x: number, z: number, scale: number) =>
+      shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
+    const candidates = [...createAerialCanopyTrees(canPlace), ...createOuterCanopyTrees(canPlace)]
+    const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], trunks: TreeTrunkInstance[] = []
+    for (const tree of candidates) {
+      const ground = getTerrainHeight(tree.x, tree.z, points, route)
+      const y = getTerrainPlacementHeight(tree.x, tree.z, points, route, ground)
+      const vertical = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm, tree.heightConfidence)
+      if (!isTreeClearOfUtilityLines(tree.x, y, tree.z, tree.scale, utilities,
+        tree.scale * Math.max(1, tree.crownWidthFactor), vertical)) continue
+      const scale = new Vector3(...getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.9, vertical / tree.scale))
+      const matrix = new Matrix4().compose(new Vector3(tree.x, y, tree.z),
+        getTreeGrowthRotation(tree.x, tree.z, tree.foliageHue * Math.PI * 2, tree.species,
+          scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
+      const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), 0.8 + tree.foliageLightness * 0.2) }
+      ;(tree.species === 'broadleaf' ? broadleaf : conifer).push(entry)
+      trunks.push({ matrix, kind: 'tree' })
+    }
+    return { broadleaf, conifer, trunks }
+  }, [points])
+  const resources = useMemo(() => {
+    const make = (species: 'broadleaf' | 'conifer', entries: SpatialInstance[]) => {
+      const geometry = createDistantWoodlandGeometry(species)
+      const baked = bakeTreeBillboard([{ geometry }])
+      const surface = new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide })
+      const billboard = createTreeBillboardMaterial(baked.texture, cameraPosition)
+      const fade = createCanopyFadeMaterials(surface, surface, billboard, cameraPosition, 38, false, 220, 2.6, 40)
+      const cells = groupSpatialInstances(entries, 96).map(({ entries: cell }) => {
+        const lod = createFadingCanopyLodCell(cell, undefined, geometry, baked.geometry, fade, false, false)
+        const bounds = new Box3()
+        for (const { matrix } of cell) {
+          const p = new Vector3().setFromMatrixPosition(matrix)
+          const size = new Vector3().setFromMatrixScale(matrix)
+          bounds.expandByPoint(p.clone().add(new Vector3(-size.x * 2, -1, -size.z * 2)))
+          bounds.expandByPoint(p.clone().add(new Vector3(size.x * 2, size.y * 4.5, size.z * 2)))
+        }
+        return { lod, bounds }
+      })
+      return { geometry, baked, surface, billboard, fade, cells }
+    }
+    return [make('broadleaf', trees.broadleaf), make('conifer', trees.conifer)]
+  }, [trees, cameraPosition])
+  const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [])
+  useFrame(({ camera }) => {
+    if (!root.current) return
+    camera.getWorldPosition(cameraPosition)
+    const local = root.current.worldToLocal(cameraPosition.clone())
+    if (lastCamera.distanceToSquared(local) < 25) return
+    lastCamera.copy(local)
+    for (const { cells } of resources) for (const { lod, bounds } of cells)
+      lod.visible = !occluded(local, bounds)
+  }, -11)
+  useEffect(() => () => {
+    for (const r of resources) {
+      r.cells.forEach(({ lod }) => disposeCanopyLodCell(lod))
+      disposeCanopyFadeMaterials(r.fade); r.geometry.dispose(); r.baked.geometry.dispose()
+      r.baked.texture.dispose(); r.surface.dispose(); r.billboard.dispose()
+    }
+  }, [resources])
+  return <group ref={root}>
+    <TreeTrunkColliders trees={trees.trunks} />
+    {resources.flatMap((r, species) => r.cells.map(({ lod }, i) => <primitive key={species + ':' + i} object={lod} />))}
+  </group>
+}
+
 const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: readonly RoadPoint[]; terrainWoodlandMaterial: Material; shrubSurface: DataTexture }) => {
+  const billboardCamera = useMemo(() => new Vector3(), [])
+  useFrame(({ camera }) => { camera.getWorldPosition(billboardCamera) }, -11)
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
     const utilityLayout = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, routeSegmentIndex).height)
@@ -2932,7 +3024,6 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     return { trees, nearTrees, distantTrees, terrainWoodland, contactTrees, shrubs, roadsideGrass, understory, forestGrass, hillsideGrass, forestLeaves, cultivated }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
-  const broadleafSurface = useMemo(createBroadleafSurfaceTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
   const coniferSprayTexture = useMemo(createConiferSprayTexture, [])
   const needleTexture = useMemo(createNeedleTexture, [])
@@ -2971,18 +3062,14 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const mediumConiferGeometry = useMemo(() => createDetailedConiferCanopyGeometry(true), [])
   const pineGeometry = useMemo(() => createPineCanopyGeometry(), [])
   const mediumPineGeometry = useMemo(() => createPineCanopyGeometry(true), [])
-  const distantPineGeometry = useMemo(createDistantPineCanopyGeometry, [])
   useEffect(() => () => {
     mediumConiferGeometry.dispose()
     pineGeometry.dispose()
     mediumPineGeometry.dispose()
-    distantPineGeometry.dispose()
-  }, [mediumConiferGeometry, pineGeometry, mediumPineGeometry, distantPineGeometry])
+  }, [mediumConiferGeometry, pineGeometry, mediumPineGeometry])
   const mediumBroadleafGeometry = useMemo(createMediumBroadleafCanopyGeometry, [])
   const detailedBroadleafGeometry = useMemo(createDetailedBroadleafCanopyGeometry, [])
   const woodlandCanopyGeometry = useMemo(() => createConiferCanopyGeometry(true), [])
-  const distantCanopyGeometry = useMemo(createDistantConiferCanopyGeometry, [])
-  const distantBroadleafGeometry = useMemo(createDistantBroadleafCanopyGeometry, [])
   const shrubGeometry = useMemo(createRoadsideShrubGeometry, [])
   const distantShrubGeometry = useMemo(createDistantRoadsideShrubGeometry, [])
   const roadsideGrassGeometry = useMemo(() => createRoadsideGrassGeometry(), [])
@@ -2996,10 +3083,6 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const barkMaterial = useMemo(() => new MeshStandardMaterial({
     map: barkTexture, bumpMap: barkTexture, bumpScale: 0.018, roughness: 1,
   }), [barkTexture])
-  const broadleafMaterial = useMemo(() => new MeshStandardMaterial({
-    map: broadleafSurface,
-    vertexColors: true, roughness: 0.92, side: DoubleSide, alphaTest: 0.42,
-  }), [broadleafSurface])
   const detailedBroadleafMaterial = useMemo(() => new MeshStandardMaterial({
     map: broadleafSprayTexture, bumpMap: broadleafSprayTexture, bumpScale: 0.008,
     vertexColors: true, roughness: 0.92, side: DoubleSide, alphaTest: 0.42,
@@ -3055,10 +3138,51 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   const distantBroadleaves = useMemo(() => Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT },
     (_, variant) => createDistantWoodlandGeometry('broadleaf', variant)), [])
   const distantConifer = useMemo(() => createDistantWoodlandGeometry('conifer'), [])
+  const distantPine = useMemo(() => {
+    const pine = createDistantPineCanopyGeometry(), bark = new Color('#554335'), needle = new Color('#435e35')
+    const geometry = mergeColoredTreeGeometry([
+      { geometry: pine, tint: [needle.r, needle.g, needle.b] },
+      { geometry: distantTrunkGeometry, tint: [bark.r, bark.g, bark.b] },
+    ])
+    pine.dispose()
+    return geometry
+  }, [distantTrunkGeometry])
   const distantWoodlandTexture = useMemo(createDistantWoodlandTexture, [])
   const distantWoodlandMaterial = useMemo(() => new MeshStandardMaterial({
     map: distantWoodlandTexture, vertexColors: true, roughness: 1, side: DoubleSide,
   }), [distantWoodlandTexture])
+  const treeBillboards = useMemo(() => {
+    const bark = new Color('#554335'), needle = new Color('#435e35'), broadleaf = new Color('#526c3d')
+    const barkTint = [bark.r, bark.g, bark.b] as const, needleTint = [needle.r, needle.g, needle.b] as const
+    const broadleafTint = [broadleaf.r, broadleaf.g, broadleaf.b] as const
+    const leafMask = readBillboardMask(broadleafSprayTexture, 0.28), needleMask = readBillboardMask(coniferSprayTexture, 0.32)
+    const make = (sources: Parameters<typeof bakeTreeBillboard>[0], untintBark = false) => {
+      const { geometry, texture } = bakeTreeBillboard(sources)
+      return { geometry, texture, material: createTreeBillboardMaterial(texture, billboardCamera, untintBark) }
+    }
+    const conifer = [{ geometry: mediumConiferGeometry, mask: needleMask }, { geometry: distantTrunkGeometry, tint: barkTint }]
+    const pine = [{ geometry: mediumPineGeometry, mask: needleMask }, { geometry: distantTrunkGeometry, tint: barkTint }]
+    const leaf = [{ geometry: mediumBroadleafGeometry, mask: leafMask }, { geometry: distantBroadleafWoodGeometry, tint: barkTint }]
+    // 遠景区画にも枝葉の輪郭を残し、樹形の向きと幅を個体ごとに変える。
+    const fullBroadleaf = Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT }, (_, variant) => {
+      const shape = mediumBroadleafGeometry.clone().rotateY(variant * 0.87).scale(1 + variant * 0.035, 1, 1 - variant * 0.025)
+      const result = make([{ geometry: shape, mask: leafMask, tint: broadleafTint }, { geometry: distantBroadleafWoodGeometry, tint: barkTint }])
+      shape.dispose()
+      return result
+    })
+    return {
+      conifer: make(conifer, true), pine: make(pine, true), broadleaf: make(leaf, true), fullBroadleaf,
+      fullConifer: make([{ geometry: mediumConiferGeometry, mask: needleMask, tint: needleTint }, conifer[1]]),
+      fullPine: make([{ geometry: mediumPineGeometry, mask: needleMask, tint: needleTint }, pine[1]]),
+    }
+  }, [billboardCamera, mediumConiferGeometry, mediumPineGeometry, mediumBroadleafGeometry, distantTrunkGeometry,
+    distantBroadleafWoodGeometry, broadleafSprayTexture, coniferSprayTexture])
+  useEffect(() => () => {
+    for (const { geometry, texture, material } of [
+      treeBillboards.conifer, treeBillboards.pine, treeBillboards.broadleaf,
+      ...treeBillboards.fullBroadleaf, treeBillboards.fullConifer, treeBillboards.fullPine,
+    ]) { geometry.dispose(); texture.dispose(); material.dispose() }
+  }, [treeBillboards])
   const distantInstances = useMemo(() => {
     const broadleaf: SpatialInstance[][] = Array.from({ length: DISTANT_BROADLEAF_VARIANT_COUNT }, () => [])
     const conifer: SpatialInstance[] = [], pine: SpatialInstance[] = []
@@ -3141,11 +3265,8 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
 
   useEffect(() => () => {
     distantBroadleaves.forEach(geometry => geometry.dispose())
-    distantConifer.dispose()
-    distantWoodlandMaterial.dispose()
-    distantWoodlandTexture.dispose()
+    distantConifer.dispose(); distantPine.dispose(); distantWoodlandTexture.dispose(); distantWoodlandMaterial.dispose()
     barkTexture.dispose()
-    broadleafSurface.dispose()
     broadleafSprayTexture.dispose()
     coniferSprayTexture.dispose()
     needleTexture.dispose()
@@ -3159,8 +3280,6 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     mediumBroadleafGeometry.dispose()
     detailedBroadleafGeometry.dispose()
     woodlandCanopyGeometry.dispose()
-    distantCanopyGeometry.dispose()
-    distantBroadleafGeometry.dispose()
     shrubGeometry.dispose()
     distantShrubGeometry.dispose()
     roadsideGrassGeometry.dispose()
@@ -3183,14 +3302,13 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     forestLeafGeometry.dispose()
     distantForestLeafGeometry.dispose()
     barkMaterial.dispose()
-    broadleafMaterial.dispose()
     detailedBroadleafMaterial.dispose()
     mediumBroadleafMaterial.dispose()
     needleMaterial.dispose()
     coniferSprayMaterial.dispose()
     shrubMaterial.dispose()
     groundCoverMaterial.dispose()
-  }, [teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, teaSprigGeometry, teaSprigMaterial, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, distantBroadleaves, distantConifer, distantWoodlandMaterial, distantWoodlandTexture, barkTexture, broadleafSurface, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, detailedTrunkGeometry, detailedBroadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, mediumBroadleafGeometry, woodlandCanopyGeometry, distantCanopyGeometry, distantBroadleafGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, broadleafMaterial, detailedBroadleafMaterial, mediumBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
+  }, [distantBroadleaves, distantConifer, distantPine, distantWoodlandTexture, distantWoodlandMaterial, teaMaterial, teaHedgeMaterial, teaTexture, teaGeometry, teaSprigGeometry, teaSprigMaterial, bambooGeometry, mappedShrubGeometry, orchardNear, orchardFar, orchardSprigs, barkTexture, broadleafSprayTexture, coniferSprayTexture, needleTexture, trunkGeometry, broadleafWoodGeometry, detailedTrunkGeometry, detailedBroadleafWoodGeometry, distantTrunkGeometry, distantBroadleafWoodGeometry, canopyGeometry, detailedBroadleafGeometry, mediumBroadleafGeometry, woodlandCanopyGeometry, shrubGeometry, distantShrubGeometry, roadsideGrassGeometry, distantRoadsideGrassGeometry, fernGeometry, distantFernGeometry, forestGrassGeometry, distantForestGrassGeometry, forestLeafGeometry, distantForestLeafGeometry, barkMaterial, detailedBroadleafMaterial, mediumBroadleafMaterial, needleMaterial, coniferSprayMaterial, shrubMaterial, groundCoverMaterial])
 
   return (
     <>
@@ -3210,45 +3328,49 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <SpatialInstances instances={cultivatedInstances.bamboo} geometry={bambooGeometry} material={groundCoverMaterial}
         maxDistance={300} cellSize={64} castShadow={false} />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={mediumBroadleafGeometry}
-        farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} castShadow={false} receiveShadow={false}
-        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        farGeometry={treeBillboards.broadleaf.geometry} material={mediumBroadleafMaterial} farMaterial={treeBillboards.broadleaf.material} castShadow={false} receiveShadow={false}
+        anchorHeight={2.6} nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.pine} nearGeometry={mediumPineGeometry}
-        detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
-        farMaterial={needleMaterial} castShadow={false} receiveShadow={false}
-        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
-      <CanopyInstances instances={nearInfillInstances.canopyConifer} nearGeometry={woodlandCanopyGeometry}
-        farGeometry={distantCanopyGeometry} material={needleMaterial} castShadow={false} receiveShadow={false}
+        detailedGeometry={pineGeometry} farGeometry={treeBillboards.pine.geometry} material={coniferSprayMaterial}
+        farMaterial={treeBillboards.pine.material} castShadow={false} receiveShadow={false}
         nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+      <CanopyInstances instances={nearInfillInstances.canopyConifer} nearGeometry={woodlandCanopyGeometry}
+        farGeometry={treeBillboards.conifer.geometry} material={needleMaterial} farMaterial={treeBillboards.conifer.material} castShadow={false} receiveShadow={false}
+        anchorHeight={2.6} nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={broadleafWoodGeometry}
         detailedGeometry={detailedBroadleafWoodGeometry}
         farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40}
-        maxDistance={160} cellSize={NEAR_FOREST_RENDER_CELL_METERS} castShadow={false} individualDistance />
+        maxDistance={77} endFadeWidth={24} cellSize={NEAR_FOREST_RENDER_CELL_METERS} castShadow={false} individualDistance />
       <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={trunkGeometry}
         detailedGeometry={detailedTrunkGeometry}
         farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40}
-        maxDistance={160} cellSize={NEAR_FOREST_RENDER_CELL_METERS} castShadow={false} individualDistance />
-      {distantBroadleaves.map((geometry, variant) => <SpatialInstances key={variant}
-        instances={distantInstances.broadleaf[variant]} geometry={geometry} material={distantWoodlandMaterial}
-        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />)}
-      <SpatialInstances instances={distantInstances.conifer} geometry={distantConifer} material={distantWoodlandMaterial}
-        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
-      <SpatialInstances instances={distantInstances.pine} geometry={distantPineGeometry} material={distantWoodlandMaterial}
-        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
+        maxDistance={77} endFadeWidth={24} cellSize={NEAR_FOREST_RENDER_CELL_METERS} castShadow={false} individualDistance />
+      {distantBroadleaves.map((geometry, variant) => <CanopyInstances key={variant}
+        instances={distantInstances.broadleaf[variant]} nearGeometry={geometry} material={distantWoodlandMaterial}
+        farGeometry={treeBillboards.fullBroadleaf[variant].geometry} farMaterial={treeBillboards.fullBroadleaf[variant].material}
+        anchorHeight={2.6} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={384} castShadow={false} individualDistance />)}
+      <CanopyInstances instances={distantInstances.conifer} nearGeometry={distantConifer} material={distantWoodlandMaterial}
+        farGeometry={treeBillboards.fullConifer.geometry} farMaterial={treeBillboards.fullConifer.material}
+        anchorHeight={2.6} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={384} castShadow={false} individualDistance />
+      <CanopyInstances instances={distantInstances.pine} nearGeometry={distantPine} material={distantWoodlandMaterial}
+        farGeometry={treeBillboards.fullPine.geometry} farMaterial={treeBillboards.fullPine.material}
+        anchorHeight={2.6} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={384} castShadow={false} individualDistance />
       <CanopyInstances instances={treeInstances.coniferTrunks} nearGeometry={trunkGeometry}
         detailedGeometry={detailedTrunkGeometry}
-        farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40} maxDistance={102} endFadeWidth={24} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.broadleafTrunks} nearGeometry={broadleafWoodGeometry}
         detailedGeometry={detailedBroadleafWoodGeometry}
-        farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} maxDistance={102} endFadeWidth={24} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={mediumConiferGeometry}
-        detailedGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial}
-        farMaterial={needleMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        detailedGeometry={canopyGeometry} farGeometry={treeBillboards.conifer.geometry} material={coniferSprayMaterial}
+        farMaterial={treeBillboards.conifer.material} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.pineCanopies} nearGeometry={mediumPineGeometry}
-        detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
-        farMaterial={needleMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
-      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
-      <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        detailedGeometry={pineGeometry} farGeometry={treeBillboards.pine.geometry} material={coniferSprayMaterial}
+        farMaterial={treeBillboards.pine.material} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={mediumBroadleafGeometry} farGeometry={treeBillboards.broadleaf.geometry} material={mediumBroadleafMaterial} farMaterial={treeBillboards.broadleaf.material} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+      <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={treeBillboards.conifer.geometry} material={needleMaterial}
+        farMaterial={treeBillboards.conifer.material} anchorHeight={2.6} individualDistance />
+      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={mediumBroadleafGeometry} farGeometry={treeBillboards.broadleaf.geometry} material={mediumBroadleafMaterial} farMaterial={treeBillboards.broadleaf.material} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={shrubInstances} nearGeometry={shrubGeometry} farGeometry={distantShrubGeometry}
         material={shrubMaterial} nearDistance={18} cellSize={64} individualDistance />
       <UnderstoryInstances instances={roadsideGrassInstances} near={roadsideGrassGeometry} far={distantRoadsideGrassGeometry}
@@ -3298,7 +3420,9 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
+export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto' }) => {
+  const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
+  const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
   const sceneryRef = useRef<Group | null>(null)
   useLayoutEffect(() => {
@@ -3306,7 +3430,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
     return pruneSceneryInteractionRaycasts(sceneryRef.current, [LAYERS.INTERACTABLE, LAYERS.GRABBABLE])
   }, [])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
-  const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true), [])
+  const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, !budgetGraphics), [budgetGraphics])
   const summitCollision = useMemo(() => splitSummitTerrainCollision(terrain.terrain, parking), [terrain, parking])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
@@ -3321,6 +3445,11 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
   const [showHistoricBridge, setShowHistoricBridge] = useState(false)
+  useLayoutEffect(() => {
+    if (!budgetGraphics || !qualityRoot.current) return
+    const prepared = prepareMobileGraphics(qualityRoot.current)
+    return () => prepared.dispose()
+  }, [budgetGraphics, showHistoricBridge])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
@@ -3331,16 +3460,17 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
 
   return (
     <>
+      <group ref={qualityRoot}>
       <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
         <AmbientSound root={worldRootRef} />
         <ambientLight intensity={0.35} />
         <hemisphereLight args={['#d8e5eb', '#5d5945', 0.55]} />
-        <SunLight worldRootRef={worldRootRef} />
+        <SunLight worldRootRef={worldRootRef} shadows={!budgetGraphics} />
 
         <group ref={sceneryRef} name="non-interactive-scenery">
-          <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside} />
-          <HorizonWoodland material={woodlandMaterial} />
+          <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside} mobile={budgetGraphics} />
+          {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
           <DistantLandscape />
           <FujiLandscape worldRootRef={worldRootRef} />
           <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
@@ -3358,9 +3488,10 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
           <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
           <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
           <UtilityPoles points={ROAD_RENDER_POINTS} />
-          <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />
-          <RoadLeafLitter points={ROAD_RENDER_POINTS} />
-          <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />
+          {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} terrain={terrain.terrain} /> :
+            <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />}
+          {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}
+          {!budgetGraphics && <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />}
           <KilometerPosts points={ROAD_RENDER_POINTS} />
           <Tunnel points={ROAD_RENDER_POINTS} />
           <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
@@ -3371,6 +3502,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 })
       </group>
       <RouteMinimap worldRootRef={worldRootRef} showHistoricBridge={showHistoricBridge}
         onToggleHistoricBridge={() => setShowHistoricBridge((visible) => !visible)} />
+      </group>
     </>
   )
 }

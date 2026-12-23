@@ -9,9 +9,10 @@ const chrome = process.env.CHROME_PATH || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome')
 await access(chrome)
 const bundle = await build({ stdin: { resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname, contents: `
-  import { AmbientLight, DirectionalLight, DoubleSide, InstancedMesh, Matrix4, MeshStandardMaterial,
+  import { AmbientLight, BoxGeometry, DirectionalLight, DoubleSide, InstancedMesh, Matrix4, MeshStandardMaterial,
     OrthographicCamera, PlaneGeometry, PointLight, Scene, Vector3, WebGLRenderer } from 'three'
   import { createCanopyFadeMaterials } from './canopyFade'
+  import { bakeTreeBillboard, createTreeBillboardMaterial } from './treeBillboard'
   const run = () => {
     const renderer = new WebGLRenderer({ antialias: false, preserveDrawingBuffer: true })
     renderer.setSize(128, 128)
@@ -72,7 +73,23 @@ const bundle = await build({ stdin: { resolveDir: new URL('../nihondaira-world/s
     if (errors.length) throw Error(errors.join('\\n'))
     for (const role of roles) for (const kind of ['surface', 'depth', 'distance'])
       if (!compiled.has(role + ':' + kind)) throw Error('未コンパイル: ' + role + ':' + kind)
-    return { ok: true, full, compiled: [...compiled] }
+    const source = new BoxGeometry(2, 3, 2).translate(0, 1.5, 0)
+    const baked = bakeTreeBillboard([{ geometry: source }]), billboardCamera = new Vector3()
+    const billboard = createTreeBillboardMaterial(baked.texture, billboardCamera, true)
+    const billboardFade = createCanopyFadeMaterials(base, base, billboard, position, 90)
+    mesh.geometry = baked.geometry; mesh.material = billboardFade.far.surface
+    mesh.customDepthMaterial = billboardFade.far.depth; mesh.customDistanceMaterial = billboardFade.far.distance
+    position.set(0, 2.6, 110)
+    for (const [x, y, z] of [[0, 1.5, 8], [8, 1.5, 0], [-5, 1.5, -5], [0, 8, 0.001]]) {
+      camera.position.set(x, y, z); camera.lookAt(0, 1.5, 0); billboardCamera.copy(camera.position)
+      renderer.render(scene, camera)
+      if (errors.length) throw Error(errors.join('\\n'))
+      gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      let lit = 0
+      for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 30) lit++
+      if (lit < 1000) throw Error('遠景板の描画欠落: ' + [x, y, z, lit])
+    }
+    return { ok: true, full, compiled: [...compiled], billboardViews: 4 }
   }
   try { fetch('/report', { method: 'POST', body: JSON.stringify(run()) }) }
   catch (error) { fetch('/report', { method: 'POST', body: JSON.stringify({ error: String(error) }) }) }
