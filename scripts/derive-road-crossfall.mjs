@@ -1,6 +1,6 @@
 import { writeFile, readFile } from 'node:fs/promises'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
-import { fitRoadCrossfallProfile, readCrossfallSamples } from './road-crossfall-fit.mjs'
+import { fitRoadCrossfallProfile, readCrossfallSamples, refineUpdatedRoadCrossfall } from './road-crossfall-fit.mjs'
 
 // 公開地表の左右差と道路の曲率から片勾配を推定する。路面測量値ではない。
 const bundle = await build({ stdin: {
@@ -46,7 +46,7 @@ if (process.argv.includes('--baseline')) {
   process.exit(0)
 }
 const samples = readCrossfallSamples(await readFile(new URL('../docs/data/shizuoka-road-crossfall-samples.csv', import.meta.url), 'utf8'))
-const refined = fitRoadCrossfallProfile(profile, samples)
+const refined = refineUpdatedRoadCrossfall(fitRoadCrossfallProfile(profile, samples), samples)
 const output = '// 静岡県 VIRTUAL SHIZUOKA 公開地表と道路曲率から推定した横断勾配。\n'
   + '// LP地表の左右差で補正。距離、両勾配係数、符号付き片勾配。\n'
   + '// scripts/derive-road-crossfall.mjs で生成。\n'

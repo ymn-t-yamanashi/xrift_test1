@@ -45,3 +45,32 @@ export const fitRoadCrossfallProfile = (baseline, samples) => {
     return [s, round(oldCrown + (c - oldCrown) * blend), round(oldBank + (b - oldBank) * blend)]
   })
 }
+
+// 線形を更新した区間では5m間隔の標本も使って横断面を再推定する。
+export const refineUpdatedRoadCrossfall = (profile, samples) => {
+  const rows = samples.filter(([s, ...h]) => s >= 2000 && s <= 2200 && h.every(Number.isFinite))
+  return profile.map(([s, oldCrown, oldBank]) => {
+    const blend = smooth(Math.min(s - 2040, 2160 - s) / 20)
+    if (!blend) return [s, oldCrown, oldBank]
+    let crown = oldCrown, bank = oldBank
+    for (let iteration = 0; iteration < 4; iteration++) {
+      let aa = 2, ab = 0, bb = 2, ay = 2 * oldCrown, by = 2 * oldBank
+      for (const [at, ...heights] of rows) {
+        if (Math.abs(at - s) > 36) continue
+        const weight = Math.exp(-0.5 * ((at - s) / 12) ** 2)
+        for (const [column, u] of [[1, -2], [3, -1], [5, 1], [7, 2]]) {
+          const y = heights[column] - heights[4], x = -Math.abs(u)
+          const residual = y - (x * crown + u * bank)
+          const w = weight * Math.min(1, 0.06 / Math.max(1e-9, Math.abs(residual)))
+          aa += w * x * x; ab += w * x * u; bb += w * u * u
+          ay += w * x * y; by += w * u * y
+        }
+      }
+      const determinant = aa * bb - ab * ab
+      crown = Math.max(0, Math.min(0.04, (ay * bb - by * ab) / determinant))
+      bank = Math.max(-0.08, Math.min(0.08, (by * aa - ay * ab) / determinant))
+    }
+    const round = x => Number(x.toFixed(6))
+    return [s, round(oldCrown + (crown - oldCrown) * blend), round(oldBank + (bank - oldBank) * blend)]
+  })
+}

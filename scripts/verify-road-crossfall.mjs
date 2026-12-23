@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
-import { readCrossfallSamples } from './road-crossfall-fit.mjs'
+import { fitRoadCrossfallProfile, readCrossfallSamples } from './road-crossfall-fit.mjs'
 
 const bundle = await build({ stdin: {
   contents: `export * from './roadMesh'; export * from './roadCrossfall'; export * from './roadGeometry';
@@ -45,6 +45,22 @@ const baseline = JSON.parse(execFileSync(process.execPath, [
   new URL('./derive-road-crossfall.mjs', import.meta.url).pathname, '--baseline',
 ], { encoding: 'utf8' }))
 const audit = readCrossfallSamples(await readFile(new URL('../docs/data/shizuoka-road-crossfall-audit.csv', import.meta.url), 'utf8'))
+const training = readCrossfallSamples(await readFile(new URL('../docs/data/shizuoka-road-crossfall-samples.csv', import.meta.url), 'utf8'))
+const beforeWindow = fitRoadCrossfallProfile(baseline, training)
+let windowBefore = 0, windowAfter = 0, windowCount = 0
+for (const [s, ...heights] of audit) {
+  if (s < 2060 || s > 2140 || !heights.every(Number.isFinite)) continue
+  const i = Math.floor(s / 10), a = beforeWindow[i], b = beforeWindow[i + 1], t = (s - a[0]) / 10
+  const crown = a[1] * (1 - t) + b[1] * t, bank = a[2] * (1 - t) + b[2] * t
+  for (const [column, offset] of [[0, -2.5], [2, -1.5], [6, 1.5], [8, 2.5]]) {
+    const observed = heights[column] - heights[4]
+    windowBefore += (-Math.abs(offset) * crown + offset * bank - observed) ** 2
+    windowAfter += (d.getRoadCrossfallHeight(offset, s) - observed) ** 2
+    windowCount++
+  }
+}
+assert.ok(windowCount >= 60 && windowAfter < windowBefore * 0.95, '更新線形の横断監査が改善していません')
+console.log(`2.1km横断監査 ${windowCount}点 / RMSE ${Math.sqrt(windowBefore / windowCount).toFixed(4)}→${Math.sqrt(windowAfter / windowCount).toFixed(4)}m`)
 let baselineError = 0, refinedError = 0, auditCount = 0
 for (const [s, ...heights] of audit) {
   if (s < 40 || s >= 6600 || (s >= 5620 && s <= 5800) || !heights.every(Number.isFinite)) continue

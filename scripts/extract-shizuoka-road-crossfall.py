@@ -20,9 +20,14 @@ def main():
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--phase", type=float, choices=[0, 2.5], default=0)
+    parser.add_argument("--from-station", type=float, default=0)
+    parser.add_argument("--to-station", type=float, default=float("inf"))
     args = parser.parse_args()
     lines = subprocess.check_output(["node", str(ROOT / "scripts/export-road-crossfall-stations.mjs"), str(args.phase)], text=True)
     stations = np.array([json.loads(line) for line in lines.splitlines()])
+    stations = stations[(stations[:, 0] >= args.from_station) & (stations[:, 0] <= args.to_station)]
+    if not len(stations):
+        raise SystemExit("指定範囲に横断断面がありません")
     offsets = np.array(OFFSETS)
     x = (stations[:, 1, None] + stations[:, 3, None] * offsets).ravel()
     z = (stations[:, 2, None] + stations[:, 4, None] * offsets).ravel()

@@ -347,6 +347,15 @@ node scripts/verify-shizuoka-surroundings.mjs
 
 生成に使わない2.5mずらした駅程の±1.5m・±2.5m、4,952点で、高低差のRMSEは従来の0.0547mから0.0457mになった。同じLP地表の別位置との比較で、道路の実測横断勾配や精度保証を示さない。中心線の位置ずれ、橋梁、交差部、撮影後の改変による差は残る。
 
+2.1km付近の道路線形補正後、2,060〜2,140mの横断標本を現行の描画中心・横断方向で再抽出した。前後の接続を保ち、2,040〜2,160mでは5m間隔の標本も使って両勾配と片勾配を再推定した。外れ値の影響を抑え、従来の推定へ滑らかにつなぐ。2.5mずらした64点のRMSEは0.0464mから0.0437mになった。この監査結果は手法の選定にも使用した。道路中心の縦断高は維持する。
+
+```sh
+uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-road-crossfall.py --cache /path/to/lp-cache --from-station 2060 --to-station 2140 --output /path/to/train.csv
+uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-road-crossfall.py --cache /path/to/lp-cache --phase 2.5 --from-station 2060 --to-station 2140 --output /path/to/audit.csv
+node scripts/derive-road-crossfall.mjs --check
+node scripts/verify-road-crossfall.mjs
+```
+
 ```sh
 uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-road-crossfall.py --cache /path/to/grid-cache --output docs/data/shizuoka-road-crossfall-samples.csv
 uv run --no-project --with numpy --with pyproj python scripts/extract-shizuoka-road-crossfall.py --cache /path/to/grid-cache --phase 2.5 --output docs/data/shizuoka-road-crossfall-audit.csv
