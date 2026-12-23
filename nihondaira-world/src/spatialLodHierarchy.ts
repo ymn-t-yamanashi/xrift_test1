@@ -16,33 +16,38 @@ export const createDistanceLodHierarchy = (source: readonly LOD[], coarseSize: n
     const center = new Vector3()
     for (const cell of cells) center.add(cell.position)
     center.divideScalar(cells.length)
-    let maxDistance = 0
     const group = new Group()
     group.position.copy(center).negate()
     for (const cell of cells) {
       const last = cell.levels[cell.levels.length - 1]
       if (!last || last.object.type !== 'Object3D' || last.object.children.length)
         throw new Error('最終LODは非表示の空区画が必要です')
-      maxDistance = Math.max(maxDistance, last.distance)
       group.add(cell)
     }
     const lod = new LOD()
     lod.position.copy(center)
     lod.addLevel(group, 0)
-    lod.addLevel(new Object3D(), maxDistance)
+    lod.addLevel(new Object3D(), 0)
     const select = lod.update.bind(lod)
     const previousWorld = new Matrix4(), linear = new Matrix3(), offset = new Vector3()
-    let worldInitialized = false, radius = 0
+    let worldInitialized = false, previousZoom = NaN, threshold = 0
     lod.update = (camera: Camera) => {
       const zoom = (camera as Camera & { zoom?: number }).zoom ?? 1
-      if (!worldInitialized || !previousWorld.equals(lod.matrixWorld)) {
-        previousWorld.copy(lod.matrixWorld); worldInitialized = true
+      if (!worldInitialized || !previousWorld.equals(lod.matrixWorld) || zoom !== previousZoom) {
+        previousWorld.copy(lod.matrixWorld); worldInitialized = true; previousZoom = zoom
         linear.setFromMatrix4(lod.matrixWorld)
-        radius = 0
-        for (const cell of cells) radius = Math.max(radius, offset.copy(cell.position).sub(center).applyMatrix3(linear).length())
+        threshold = 0
+        for (const cell of cells) {
+          const last = cell.levels[cell.levels.length - 1]
+          const offsetWorld = offset.copy(cell.position).sub(center).applyMatrix3(linear).length()
+          // 個体距離を使う樹冠は世界座標、従来のLODはズーム補正後の距離で判定する。
+          const limit = typeof cell.userData.getDistanceLodLimit === 'function'
+            ? (cell.userData.getDistanceLodLimit() as number) / zoom : last.distance
+          threshold = Math.max(threshold, limit + offsetWorld / zoom)
+        }
       }
       // せん断を含む親変換でも、全小区画を包含する半径で判定する。
-      lod.levels[1].distance = zoom > 0 ? maxDistance + radius / zoom : Infinity
+      lod.levels[1].distance = zoom > 0 ? threshold : Infinity
       const wasVisible = group.visible
       select(camera)
       if (wasVisible && !group.visible) {

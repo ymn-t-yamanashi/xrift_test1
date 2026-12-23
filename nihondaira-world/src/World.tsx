@@ -41,7 +41,9 @@ import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
 import { createTheatronJunctionOutlineGeometry } from './junctionPaint'
 import { createDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialInstance } from './spatialInstances'
-import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
+import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, CANOPY_LOD_DISTANCE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
+import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeMaterials } from './canopyFade'
+import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
 import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry, createBambooGeometry, createTeaLeafTexture, createMappedShrubGeometry, createOrchardTreeGeometry, getTeaHedgeMatrix } from './cultivatedPlants'
@@ -2645,11 +2647,13 @@ const SpatialInstances = ({ instances, geometry, material, castShadow = true, ma
     geometry={geometry} material={material} castShadow={castShadow} />)}</>
 }
 
-const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, maxDistance, receiveShadow, individualDistance }: {
-  entries: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean
+const CanopyLodCell = ({ entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow = true, nearDistance, maxDistance, receiveShadow, individualDistance, fade }: {
+  entries: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean; fade?: CanopyFadeMaterials | null
 }) => {
-  const lod = useMemo(() => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance),
-    [entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance])
+  const lod = useMemo(() => fade
+    ? createFadingCanopyLodCell(entries, detailedGeometry, nearGeometry, farGeometry, fade, castShadow, receiveShadow)
+    : createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance),
+    [entries, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance, fade])
   useEffect(() => () => disposeCanopyLodCell(lod), [lod])
   return <primitive object={lod} />
 }
@@ -2658,17 +2662,26 @@ const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detai
   instances: readonly SpatialInstance[]; nearGeometry: BufferGeometry; farGeometry: BufferGeometry; material: Material; detailedGeometry?: BufferGeometry; detailedMaterial?: Material; farMaterial?: Material; castShadow?: boolean; nearDistance?: number; cellSize?: number; maxDistance?: number; receiveShadow?: boolean; individualDistance?: boolean
 }) => {
   const cells = useMemo(() => groupSpatialInstances(instances, cellSize ?? (detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS)), [instances, detailedGeometry, cellSize])
+  const fadeCamera = useMemo(() => new Vector3(), [])
+  const fade = useMemo(() => individualDistance
+    ? createCanopyFadeMaterials(detailedMaterial ?? material, material, farMaterial ?? material, fadeCamera,
+      nearDistance ?? CANOPY_LOD_DISTANCE_METERS, !!detailedGeometry, maxDistance)
+    : null, [individualDistance, detailedMaterial, material, farMaterial, fadeCamera, nearDistance, detailedGeometry, maxDistance])
+  useFrame(({ camera }) => { if (fade) camera.getWorldPosition(fadeCamera) }, -10)
+  useEffect(() => () => { if (fade) disposeCanopyFadeMaterials(fade) }, [fade])
   const hierarchy = useMemo(() => maxDistance === undefined ? null : createDistanceLodHierarchy(
-    cells.map(({ entries }) => createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry,
-      detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance)),
+    cells.map(({ entries }) => fade
+      ? createFadingCanopyLodCell(entries, detailedGeometry, nearGeometry, farGeometry, fade, castShadow, receiveShadow)
+      : createCanopyLodCell(entries, nearGeometry, farGeometry, material, detailedGeometry,
+        detailedMaterial, farMaterial, castShadow, nearDistance, maxDistance, receiveShadow, individualDistance)),
     Math.max(128, (cellSize ?? (detailedGeometry ? CANOPY_DETAIL_CELL_SIZE_METERS : CANOPY_CELL_SIZE_METERS)) * 4)),
     [cells, nearGeometry, farGeometry, material, detailedGeometry, detailedMaterial, farMaterial, castShadow,
-      nearDistance, maxDistance, receiveShadow, individualDistance, cellSize])
+      nearDistance, maxDistance, receiveShadow, individualDistance, cellSize, fade])
   useEffect(() => () => { if (hierarchy) disposeDistanceLodHierarchy(hierarchy) }, [hierarchy])
   if (hierarchy) return <primitive object={hierarchy} />
   return <>{cells.map(({ key, entries }) => <CanopyLodCell key={key} entries={entries}
     nearGeometry={nearGeometry} farGeometry={farGeometry} material={material} detailedGeometry={detailedGeometry} detailedMaterial={detailedMaterial} farMaterial={farMaterial}
-    castShadow={castShadow} nearDistance={nearDistance} receiveShadow={receiveShadow} individualDistance={individualDistance} />)}</>
+    castShadow={castShadow} nearDistance={nearDistance} receiveShadow={receiveShadow} individualDistance={individualDistance} fade={fade} />)}</>
 }
 
 // 道路から離れた林内も、飛行で近づいた樹木だけ枝と樹冠を詳しく表示する。
@@ -3191,7 +3204,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       <SpatialInstances instances={cultivatedInstances.orchard} geometry={orchardSprigs} material={detailedBroadleafMaterial}
         maxDistance={18} cellSize={16} castShadow={false} />
       <CanopyInstances instances={cultivatedInstances.orchard} nearGeometry={orchardNear} farGeometry={orchardFar}
-        material={teaMaterial} castShadow={false} nearDistance={40} cellSize={64} />
+        material={teaMaterial} castShadow={false} nearDistance={40} cellSize={64} individualDistance />
       <SpatialInstances instances={cultivatedInstances.shrub} geometry={mappedShrubGeometry} material={groundCoverMaterial}
         maxDistance={180} cellSize={64} castShadow={false} />
       <SpatialInstances instances={cultivatedInstances.bamboo} geometry={bambooGeometry} material={groundCoverMaterial}
