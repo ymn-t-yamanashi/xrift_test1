@@ -1,3 +1,5 @@
+import { drawRoadNumerals } from './roadNumerals'
+
 // 左側通行のため、反対車線では文字の上下と左右を同時に反転する。
 export const getPavementNumberUv = (side: -1 | 1, lateral: number, station: number): [number, number] =>
   side === -1 ? [lateral, station] : [1 - lateral, 1 - station]
@@ -20,6 +22,7 @@ export const drawSpeedLimitSign = (context: CanvasRenderingContext2D, speedKph: 
   context.strokeStyle = SPEED_SIGN_COLORS.border
   context.stroke()
   context.fillStyle = SPEED_SIGN_COLORS.number
+  if (drawRoadNumerals(context, String(speedKph), 79, 80, 98, 96, 'sign')) return
   context.font = 'bold 112px sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
@@ -28,7 +31,9 @@ export const drawSpeedLimitSign = (context: CanvasRenderingContext2D, speedKph: 
 
 // 数字の実際のインク領域を面の内側に合わせ、縦長の路面表示を保つ。
 export const drawPavementNumber = (context: CanvasRenderingContext2D, text: string, color: string, size: number) => {
+  context.clearRect(0, 0, size, size)
   context.fillStyle = color
+  if (drawRoadNumerals(context, text, size * 0.05, size * 0.05, size * 0.9, size * 0.9, 'pavement')) return
   context.font = 'bold 390px sans-serif'
   context.textAlign = 'left'
   context.textBaseline = 'alphabetic'
