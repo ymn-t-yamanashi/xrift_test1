@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
+const quick = process.argv.includes('--native-quick')
+const native = quick || process.argv.includes('--native')
+if (native && ['--walking', '--jump', '--diagnose', '--shadow-validate'].some(flag => process.argv.includes(flag)))
+  throw new Error('--native は徒歩・診断・影比較モードと併用できません')
 const world = join(root, 'nihondaira-world')
 const chrome = process.env.CHROME_PATH || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome')
@@ -67,11 +71,12 @@ const receiver = createServer((request, response) => {
         acceptReport(report)
         return
       }
-      if (!Array.isArray(report.results) || report.results.length !== 3
+      const stationCount = native && !quick ? 9 : 3
+      if (!Array.isArray(report.results) || report.results.length !== stationCount
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
-        || report.collisionChecks?.length !== 3 || report.collisionChecks.some(({ roadError, terrainError }) =>
+        || report.collisionChecks?.length !== stationCount || report.collisionChecks.some(({ roadError, terrainError }) =>
           roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)
-        || report.shadowChecks?.length !== 3 || report.shadowChecks.some(({ anchorError, directionAgreement, enabled, mapReady }) =>
+        || report.shadowChecks?.length !== stationCount || report.shadowChecks.some(({ anchorError, directionAgreement, enabled, mapReady }) =>
           anchorError > 0.1 || directionAgreement < 0.99999 || (enabled && !mapReady))
         || report.horizonChecks?.length !== 2 || report.horizonChecks.some(({ error }) => error === null || error > 0.1)
         || report.roadsideChecks?.length !== 18 || report.roadsideChecks.some(({ error }) => error === null || error > 1)) {
@@ -119,14 +124,27 @@ try {
   if (!ready) throw new Error('Viteの起動を確認できません')
   const endpoint = `http://127.0.0.1:${reportPort}/report/${token}`
   const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--jump') ? '&jump=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--shadow-cache') ? '&shadow-cache=cache' : ''}${process.argv.includes('--shadow-always') ? '&shadow-cache=always' : ''}${process.argv.includes('--shadow-validate') ? '&shadow-cache=validate' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--hillside') ? '&hillside=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}${process.argv.includes('--thicket') ? '&thicket=1' : ''}`
+  const browserUrl = new URL(url)
+  if (native) browserUrl.searchParams.set('native', '1')
+  if (quick) browserUrl.searchParams.set('quick', '1')
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    '--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    '--window-size=1280,800', `--user-data-dir=${profile}`, url], { stdio: ['ignore', 'pipe', 'pipe'] })
+    ...(native ? ['--enable-gpu', ...(quick ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])]
+      : ['--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
+    '--window-size=1280,800', `--user-data-dir=${profile}`, browserUrl.href], { stdio: ['ignore', 'pipe', 'pipe'] })
   capture(browser)
   browser.on('exit', (code) => rejectReport(new Error(`Chromeが計測前に終了しました (${code})`)))
-  timer = setTimeout(() => rejectReport(new Error('描画計測が時間内に完了しませんでした')), 240000)
+  timer = setTimeout(() => rejectReport(new Error('描画計測が時間内に完了しませんでした')), native ? 900000 : 240000)
   const report = await reportPromise
+  if (native) {
+    const budgetMs = 1000 / 120
+    const gpuMeasured = report.results.every(({ metrics }) => metrics.gpuSamples > 0 && Number.isFinite(metrics.gpuP95Ms))
+    const withinBudget = report.results.every(({ metrics }) => metrics.frameP99Ms <= budgetMs
+      && metrics.fpsFromMean >= 120 && metrics.gpuP95Ms <= budgetMs)
+    report.assessment = { budgetMs, scope: quick ? '固定3地点・予備計測' : '固定3地点・各3回', result: quick || !report.native?.hardware || !gpuMeasured
+      ? '判定保留' : withinBudget ? '計測範囲で達成' : '計測範囲で未達' }
+    if (!report.native?.hardware || (!quick && report.assessment.result !== '計測範囲で達成')) process.exitCode = 2
+  }
   console.log(JSON.stringify(report, null, 2))
 } catch (error) {
   console.error(error.message, '\n', logs)

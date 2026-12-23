@@ -155,6 +155,38 @@ for (const [near, far] of pairs) {
     assert.ok(match >= 0 && !seenTiers.has(match)); seenTiers.add(match)
   }
   assert.equal(seenTiers.size, spread.length)
+  // 微小移動の省略が詳細・遠景の往復切替を変えないことを逐次判定と照合する。
+  const detailFlags = [false, false, false], farFlags = [false, false, false]
+  const path = [0, 0.1, 0.2, 0.3, 17.9, 18.1, 20.4, 20.5, 79.1, 79.3, 89.9, 90.1,
+    160, 90, 79.2, 18, 0, 0, -15, 175, 80, 0]
+  for (const x of path) {
+    selectTiers(x)
+    for (let i = 0; i < spread.length; i++) {
+      const distance = Math.abs(x - i * 80)
+      const threshold = 18 / (detailFlags[i] ? 1 - 0.12 : 1)
+      detailFlags[i] = distance < threshold
+      const farThreshold = 90 * (farFlags[i] ? 1 - 0.12 : 1)
+      farFlags[i] = !detailFlags[i] && distance >= farThreshold
+    }
+    const expected = [detailFlags.filter(Boolean).length,
+      detailFlags.filter((flag, i) => !flag && !farFlags[i]).length, farFlags.filter(Boolean).length]
+    assert.deepEqual(tiers.map(mesh => mesh.count), expected, `逐次判定との差 x=${x}`)
+  }
+  const distanceSquared = data.Vector3.prototype.distanceToSquared
+  let calls = 0
+  try {
+    data.Vector3.prototype.distanceToSquared = function (other) {
+      calls++
+      return distanceSquared.call(this, other)
+    }
+    selectTiers(15)
+    const movedCalls = calls
+    calls = 0
+    selectTiers(15)
+    assert.ok(movedCalls - calls >= spread.length, '静止時に株ごとの距離を再計算しています')
+  } finally {
+    data.Vector3.prototype.distanceToSquared = distanceSquared
+  }
   data.disposeCanopyLodCell(threeTier)
   assert.throws(() => data.createCanopyLodCell([], near, far, material), RangeError)
   data.disposeCanopyLodCell(lod)

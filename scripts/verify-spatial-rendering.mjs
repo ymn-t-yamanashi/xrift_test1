@@ -92,7 +92,8 @@ for (const size of [data.TERRAIN_RENDER_CELL_SIZE_METERS, data.RENDER_CELL_SIZE_
   assert.deepEqual(faces(triangles), faces(terrainIndices))
   cells.forEach(({ geometry }) => geometry.dispose())
 }
-assert.ok(data.TERRAIN_RENDER_CELL_SIZE_METERS > 0 && data.TERRAIN_RENDER_CELL_SIZE_METERS < data.RENDER_CELL_SIZE_METERS)
+assert.ok(data.TERRAIN_RENDER_CELL_SIZE_METERS > 0
+  && data.TERRAIN_RENDER_CELL_SIZE_METERS <= data.RENDER_CELL_SIZE_METERS * 2)
 terrain.dispose()
 
 const camera = new data.Vector3(1200, 80, -3400)

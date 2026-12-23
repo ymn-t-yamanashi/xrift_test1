@@ -7,6 +7,20 @@ export const CANOPY_LOD_HYSTERESIS = 0.12
 export const CANOPY_DETAIL_CELL_SIZE_METERS = 64
 export const CANOPY_DETAIL_DISTANCE_METERS = 18
 
+// カメラ位置が変わらないフレームでは、株ごとの距離を再計算しない。
+const createDistanceChangeGuard = () => {
+  const previous = new Vector3()
+  let initialized = false
+  return {
+    begin(position: Vector3) {
+      if (initialized && position.equals(previous)) return false
+      previous.copy(position)
+      initialized = true
+      return true
+    },
+  }
+}
+
 // 区画の中心を基準に、同じ配置と色を近距離・遠距離の両方で使用する。
 export const createCanopyLodCell = (
   entries: readonly SpatialInstance[], nearGeometry: BufferGeometry, farGeometry: BufferGeometry, material: Material,
@@ -75,6 +89,7 @@ export const createCanopyLodCell = (
     const cameraPosition = new Vector3(), inverse = new Matrix4(), white = new Color(0xffffff)
     const hasColors = entries.some(e => e.color)
     const positions = entries.map(({ matrix }) => new Vector3().setFromMatrixPosition(matrix).sub(center))
+    const guard = createDistanceChangeGuard()
     const matrices = entries.map(({ matrix }) => {
       const localMatrix = matrix.clone()
       localMatrix.elements[12] -= center.x
@@ -88,11 +103,13 @@ export const createCanopyLodCell = (
       if (lod.getCurrentLevel() !== 0) return
       inverse.copy(lod.matrixWorld).invert()
       cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
+      if (!guard.begin(cameraPosition)) return
       let changed = false
       for (let i = 0; i < entries.length; i++) {
         // 遠景へ移った株は、切替距離より十分近づいてから近景に戻す。
         const threshold = nearDistance * (flags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
-        const flag = Number(cameraPosition.distanceToSquared(positions[i]) >= threshold * threshold)
+        const distanceSquared = cameraPosition.distanceToSquared(positions[i])
+        const flag = Number(distanceSquared >= threshold * threshold)
         if (flag !== flags[i]) { flags[i] = flag; changed = true }
       }
       if (!changed) return
@@ -141,20 +158,23 @@ export const createCanopyLodCell = (
     const cameraPosition = new Vector3()
     const inverse = new Matrix4()
     const white = new Color(0xffffff)
+    const guard = createDistanceChangeGuard()
     const updateLevels = lod.update.bind(lod)
     lod.update = (camera) => {
       updateLevels(camera)
       if (lod.getCurrentLevel() !== 0) return
       inverse.copy(lod.matrixWorld).invert()
       cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse)
+      if (!guard.begin(cameraPosition)) return
       let changed = false
       for (let i = 0; i < entries.length; i++) {
         const threshold = CANOPY_DETAIL_DISTANCE_METERS / (detailedFlags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
-        const flag = Number(cameraPosition.distanceToSquared(anchors[i]) < threshold * threshold)
+        const distanceSquared = cameraPosition.distanceToSquared(anchors[i])
+        const flag = Number(distanceSquared < threshold * threshold)
         if (flag !== detailedFlags[i]) { detailedFlags[i] = flag; changed = true }
         if (localFar) {
           const farThreshold = nearDistance * (farFlags[i] ? 1 - CANOPY_LOD_HYSTERESIS : 1)
-          const farFlag = Number(!flag && cameraPosition.distanceToSquared(anchors[i]) >= farThreshold * farThreshold)
+          const farFlag = Number(!flag && distanceSquared >= farThreshold * farThreshold)
           if (farFlag !== farFlags[i]) { farFlags[i] = farFlag; changed = true }
         }
       }

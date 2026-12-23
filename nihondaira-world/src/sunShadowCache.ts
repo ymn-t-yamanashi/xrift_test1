@@ -10,7 +10,11 @@ type Caster = Object3D & {
   customDepthMaterial?: Material
   customDistanceMaterial?: Material
 }
-type Snapshot = { matrix: Matrix4; geometry: unknown; state: string; seen: number }
+type Snapshot = {
+  matrix: Matrix4; geometry: unknown; count: number | undefined; instanceVersion: number | undefined
+  indexVersion: number | undefined; positionVersion: number; normalVersion: number
+  materialState: string; depthState: string | undefined; distanceState: string | undefined; seen: number
+}
 
 const attributeVersion = (attribute: unknown) => {
   const a = attribute as { version?: number; data?: { version: number } } | undefined
@@ -55,30 +59,41 @@ export const createSunShadowCache = (refreshMs = 1000) => {
       || !lightMatrix.equals(light.matrixWorld) || !targetMatrix.equals(light.target.matrixWorld)
     lastLayers = cameraLayers
     lightMatrix.copy(light.matrixWorld); targetMatrix.copy(light.target.matrixWorld)
+    let seenCount = 0
     scene.traverseVisible(object => {
       if (!object.castShadow) return
       const caster = object as Caster, geometry = caster.geometry, material = caster.material
       if (!geometry || !material) return
       if (caster.isSkinnedMesh || caster.morphTargetInfluences?.length) changed = true
-      const materials = Array.isArray(material) ? material : [material]
-      const state = [caster.count, caster.instanceMatrix?.version, geometry.index?.version,
-        attributeVersion(geometry.getAttribute('position')), attributeVersion(geometry.getAttribute('normal')),
-        ...materials.map(getMaterialState), caster.customDepthMaterial && getMaterialState(caster.customDepthMaterial),
-        caster.customDistanceMaterial && getMaterialState(caster.customDistanceMaterial)].join('|')
+      seenCount++
+      // 通常の単一材質では、各物体の配列と結合文字列を生成しない。
+      const surface = Array.isArray(material) ? material.map(getMaterialState).join('|') : getMaterialState(material)
+      const depth = caster.customDepthMaterial && getMaterialState(caster.customDepthMaterial)
+      const distance = caster.customDistanceMaterial && getMaterialState(caster.customDistanceMaterial)
+      const instanceVersion = caster.instanceMatrix?.version, indexVersion = geometry.index?.version
+      const positionVersion = attributeVersion(geometry.getAttribute('position'))
+      const normalVersion = attributeVersion(geometry.getAttribute('normal'))
       const old = casters.get(object)
       if (!old) {
-        casters.set(object, { matrix: object.matrixWorld.clone(), geometry, state, seen: frame })
+        casters.set(object, { matrix: object.matrixWorld.clone(), geometry, count: caster.count,
+          instanceVersion, indexVersion, positionVersion, normalVersion, materialState: surface,
+          depthState: depth, distanceState: distance, seen: frame })
         changed = true
       } else {
-        if (old.geometry !== geometry || old.state !== state || !sameCasterMatrix(old.matrix, object.matrixWorld)) {
+        if (old.geometry !== geometry || old.count !== caster.count || old.instanceVersion !== instanceVersion
+          || old.indexVersion !== indexVersion || old.positionVersion !== positionVersion || old.normalVersion !== normalVersion
+          || old.materialState !== surface || old.depthState !== depth || old.distanceState !== distance
+          || !sameCasterMatrix(old.matrix, object.matrixWorld)) {
           changed = true
           old.matrix.copy(object.matrixWorld)
-          old.geometry = geometry; old.state = state
+          old.geometry = geometry; old.count = caster.count; old.instanceVersion = instanceVersion
+          old.indexVersion = indexVersion; old.positionVersion = positionVersion; old.normalVersion = normalVersion
+          old.materialState = surface; old.depthState = depth; old.distanceState = distance
         }
         old.seen = frame
       }
     })
-    for (const [object, snapshot] of casters) if (snapshot.seen !== frame) {
+    if (seenCount !== casters.size) for (const [object, snapshot] of casters) if (snapshot.seen !== frame) {
       casters.delete(object); changed = true
     }
     if (changed) lastUpdate = now

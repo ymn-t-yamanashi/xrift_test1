@@ -3203,22 +3203,22 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         maxDistance={300} cellSize={64} castShadow={false} />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={mediumBroadleafGeometry}
         farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} castShadow={false} receiveShadow={false}
-        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
+        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.pine} nearGeometry={mediumPineGeometry}
         detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
         farMaterial={needleMaterial} castShadow={false} receiveShadow={false}
-        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
+        maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.canopyConifer} nearGeometry={woodlandCanopyGeometry}
         farGeometry={distantCanopyGeometry} material={needleMaterial} castShadow={false} receiveShadow={false}
-        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={32} individualDistance />
+        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={broadleafWoodGeometry}
         detailedGeometry={detailedBroadleafWoodGeometry}
         farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40}
-        maxDistance={160} cellSize={64} castShadow={false} individualDistance />
+        maxDistance={160} cellSize={NEAR_FOREST_RENDER_CELL_METERS} castShadow={false} individualDistance />
       <CanopyInstances instances={nearInfillInstances.conifer} nearGeometry={trunkGeometry}
         detailedGeometry={detailedTrunkGeometry}
         farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40}
-        maxDistance={160} cellSize={64} castShadow={false} individualDistance />
+        maxDistance={160} cellSize={NEAR_FOREST_RENDER_CELL_METERS} castShadow={false} individualDistance />
       {distantBroadleaves.map((geometry, variant) => <SpatialInstances key={variant}
         instances={distantInstances.broadleaf[variant]} geometry={geometry} material={distantWoodlandMaterial}
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />)}
@@ -3228,19 +3228,19 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={128} castShadow={false} />
       <CanopyInstances instances={treeInstances.coniferTrunks} nearGeometry={trunkGeometry}
         detailedGeometry={detailedTrunkGeometry}
-        farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40} individualDistance />
+        farGeometry={distantTrunkGeometry} material={barkMaterial} nearDistance={40} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.broadleafTrunks} nearGeometry={broadleafWoodGeometry}
         detailedGeometry={detailedBroadleafWoodGeometry}
-        farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} individualDistance />
+        farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.coniferCanopies} nearGeometry={mediumConiferGeometry}
         detailedGeometry={canopyGeometry} farGeometry={distantCanopyGeometry} material={coniferSprayMaterial}
-        farMaterial={needleMaterial} individualDistance />
+        farMaterial={needleMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.pineCanopies} nearGeometry={mediumPineGeometry}
         detailedGeometry={pineGeometry} farGeometry={distantPineGeometry} material={coniferSprayMaterial}
-        farMaterial={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
+        farMaterial={needleMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+      <CanopyInstances instances={treeInstances.broadleafCanopies} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={treeInstances.woodlandConifers} nearGeometry={woodlandCanopyGeometry} farGeometry={distantCanopyGeometry} material={needleMaterial} individualDistance />
-      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} individualDistance />
+      <CanopyInstances instances={treeInstances.woodlandBroadleaves} nearGeometry={mediumBroadleafGeometry} farGeometry={distantBroadleafGeometry} material={mediumBroadleafMaterial} farMaterial={broadleafMaterial} detailedGeometry={detailedBroadleafGeometry} detailedMaterial={detailedBroadleafMaterial} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={shrubInstances} nearGeometry={shrubGeometry} farGeometry={distantShrubGeometry}
         material={shrubMaterial} nearDistance={18} cellSize={64} individualDistance />
       <UnderstoryInstances instances={roadsideGrassInstances} near={roadsideGrassGeometry} far={distantRoadsideGrassGeometry}
@@ -3254,6 +3254,9 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     </>
   )
 }
+
+const FOREST_RENDER_CELL_METERS = 384
+const NEAR_FOREST_RENDER_CELL_METERS = 256
 
 const SPAWN_CLEARANCE_METERS = 0.2
 

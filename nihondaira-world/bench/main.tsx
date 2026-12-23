@@ -29,6 +29,7 @@ import { SHIZUOKA_BUILDING_ROOFS } from '../src/shizuokaBuildingRoofs'
 import { getBuildingRooftopEquipment } from '../src/buildingRooftop'
 import config from '../xrift.json'
 import { WalkingProbe } from './walking'
+import { createGpuFrameTimer, getWebGlRenderer, isHardwareRenderer } from './gpuFrameTimer'
 
 const widthTransition = new URLSearchParams(location.search).get('width-transition') === '1'
 const vegetation = new URLSearchParams(location.search).get('vegetation') === '1'
@@ -36,9 +37,13 @@ const hillsideBench = new URLSearchParams(location.search).get('hillside') === '
 const orchard = new URLSearchParams(location.search).get('orchard') === '1'
 const thicketBench = new URLSearchParams(location.search).get('thicket') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
-const stations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
+const nativeBench = new URLSearchParams(location.search).get('native') === '1'
+const quickBench = nativeBench && new URLSearchParams(location.search).get('quick') === '1'
+const nativeDuration = quickBench ? 5000 : 30000
+const baseStations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
   : thicketBench ? [1190, 3700, 4215] : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
+const stations = nativeBench && !quickBench ? [...baseStations, ...baseStations, ...baseStations] : baseStations
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
 const woodlandFlightPreview = new URLSearchParams(location.search).get('preview-woodland-flight') === '1'
@@ -160,6 +165,9 @@ const summarize = (samples: Sample[]) => {
     frames: samples.length,
     frameMeanMs: mean('interval'),
     frameP95Ms: percentile('interval', 0.95),
+    frameP99Ms: percentile('interval', 0.99),
+    frameMaxMs: percentile('interval', 1),
+    overBudgetFraction: samples.filter(sample => sample.interval > 1000 / 120).length / samples.length,
     fpsFromMean: 1000 / mean('interval'),
     renderSubmitMeanMs: mean('submit'),
     drawCalls: mean('calls'),
@@ -398,6 +406,8 @@ function RenderProbe() {
   const { world, rapier } = useRapier()
   const { teleport } = useTeleport()
   const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
+    stationStart: 0, sampleStart: 0, renderer: null as string | null, gpuSamples: [] as number[],
+    gpuTimer: null as ReturnType<typeof createGpuFrameTimer> | null,
     samples: [] as Sample[],
     collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
@@ -405,10 +415,14 @@ function RenderProbe() {
     roadsideChecks: [] as Array<{ distance: number; offset: number; error: number | null }>,
     shadowSamples: [] as Array<{ station: number; draws: number; triangles: number }>,
     shadowValidation: null as null | { staticDifference: number; movingDifference: number },
-    breakdowns: [] as Array<{ distance: number; meshes: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
+    breakdowns: [] as Array<{ distance: number; meshes: unknown; draws: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
+    if (current.frame === 0) current.stationStart = performance.now()
+    if (nativeBench && current.renderer === null) current.renderer = getWebGlRenderer(gl.getContext())
+    const hardware = nativeBench && isHardwareRenderer(current.renderer ?? '')
+    if (hardware && !current.gpuTimer) current.gpuTimer = createGpuFrameTimer(gl.getContext())
     const view = views[current.station]
     if (current.frame === 0) teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
     // 描画計測は物理プレイヤーの落下や移動に左右されない固定視点で行う。
@@ -470,10 +484,14 @@ function RenderProbe() {
         enabled: gl.shadowMap.enabled && sun.castShadow, mapReady: sun.shadow.map !== null })
     }
     const now = performance.now()
-    if (current.previous && current.frame > warmupFrames) {
+    const sampling = current.frame > warmupFrames && (!hardware || now - current.stationStart >= 2000)
+    if (sampling && !current.sampleStart) current.sampleStart = now
+    if (sampling && current.gpuTimer) current.gpuSamples.push(...current.gpuTimer.poll())
+    if (current.previous && sampling && (!hardware || now > current.sampleStart)) {
       current.samples.push({ ...current.previous, interval: now - current.lastTime })
     }
     const breakdown = new Map<string, { triangles: number; draws: number }>()
+    const drawBreakdown = new Map<string, { triangles: number; draws: number; example: string }>()
     const restore: Array<() => void> = []
     let shadowDraws = 0, shadowTriangles = 0
     if (shadowProbe && current.frame > warmupFrames) {
@@ -506,12 +524,23 @@ function RenderProbe() {
           entry.triangles += count / 3 * instances
           entry.draws += 1
           breakdown.set(key, entry)
+          const materialKey = `material ${material.name || material.type} / ${mesh.name || mesh.parent?.name || geometry.type} / ${material.uuid.slice(0, 8)}`
+          const materialEntry = drawBreakdown.get(materialKey) ?? {
+            triangles: 0, draws: 0,
+            example: `type=${mesh.type} parent=${mesh.parent?.type} count=${instances} vertices=${geometry.getAttribute('position')?.count} world=${mesh.getWorldPosition(new Vector3()).toArray().map(n => n.toFixed(1)).join(',')}`,
+          }
+          materialEntry.triangles += count / 3 * instances
+          materialEntry.draws += 1
+          drawBreakdown.set(materialKey, materialEntry)
         }
         restore.push(() => { mesh.onBeforeRender = original })
       })
     }
     const start = performance.now()
+    const timeGpu = sampling && !!current.gpuTimer && current.samples.length % 30 === 0
+    if (timeGpu) current.gpuTimer?.begin()
     gl.render(scene, camera)
+    if (timeGpu) current.gpuTimer?.end()
     const submit = performance.now() - start
     if (shadowProbe === 'validate' && current.station === 0 && current.frame === warmupFrames + 1 && sun?.shadow.map) {
       const map = sun.shadow.map
@@ -541,16 +570,23 @@ function RenderProbe() {
     if (shadowProbe && current.frame > warmupFrames) current.shadowSamples.push({ station: current.station, draws: shadowDraws, triangles: shadowTriangles })
     for (const undo of restore) undo()
     if (breakdown.size) current.breakdowns.push({ distance: stations[current.station],
-      meshes: [...breakdown].sort((a, b) => b[1].triangles - a[1].triangles).slice(0, 15) })
+      meshes: [...breakdown].sort((a, b) => b[1].triangles - a[1].triangles).slice(0, 15),
+      draws: [...drawBreakdown].sort((a, b) => b[1].draws - a[1].draws).slice(0, 20) })
 
     const info = gl.info
     current.previous = { submit, calls: info.render.calls, triangles: info.render.triangles,
       geometries: info.memory.geometries, textures: info.memory.textures }
     current.lastTime = now
     current.frame += 1
-    if (current.samples.length < sampleFrames) return
+    if (hardware ? !current.sampleStart || now - current.sampleStart < nativeDuration : current.samples.length < sampleFrames) return
 
-    current.results.push({ distance: stations[current.station], metrics: summarize(current.samples) })
+    const gpuTimes = current.gpuSamples.sort((a, b) => a - b)
+    current.results.push({ distance: stations[current.station], metrics: { ...summarize(current.samples),
+      gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null } })
+    current.gpuTimer?.dispose()
+    current.gpuTimer = null
+    current.gpuSamples = []
+    current.sampleStart = 0
     current.station += 1
     current.frame = 0
     current.lastTime = 0
@@ -563,6 +599,7 @@ function RenderProbe() {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
+      native: nativeBench ? { renderer: current.renderer, hardware, sampleDurationMs: nativeDuration, repetitions: quickBench ? 1 : 3 } : null,
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
