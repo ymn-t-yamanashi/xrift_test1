@@ -13,6 +13,7 @@ type Caster = Object3D & {
 type Snapshot = {
   matrix: Matrix4; geometry: unknown; count: number | undefined; instanceVersion: number | undefined
   indexVersion: number | undefined; positionVersion: number; normalVersion: number
+  index: unknown; position: unknown; normal: unknown; layers: number; frustumCulled: boolean
   materialState: string; depthState: string | undefined; distanceState: string | undefined; seen: number
 }
 
@@ -25,7 +26,7 @@ const materialState = (material: Material) => {
     map?: { uuid: string; version: number } | null; alphaMap?: { uuid: string; version: number } | null
     displacementMap?: { uuid: string; version: number } | null; displacementScale?: number; displacementBias?: number
   }
-  return [m.uuid, m.version, m.side, m.alphaTest, m.opacity, m.map?.uuid, m.map?.version,
+  return [m.uuid, m.version, m.visible, m.side, m.shadowSide, m.alphaTest, m.alphaToCoverage, m.opacity, m.map?.uuid, m.map?.version,
     m.alphaMap?.uuid, m.alphaMap?.version, m.displacementMap?.uuid, m.displacementMap?.version,
     m.displacementScale, m.displacementBias].join(',')
 }
@@ -79,22 +80,28 @@ export const createSunShadowCache = (refreshMs = 1000) => {
       const depth = caster.customDepthMaterial && getMaterialState(caster.customDepthMaterial)
       const distance = caster.customDistanceMaterial && getMaterialState(caster.customDistanceMaterial)
       const instanceVersion = caster.instanceMatrix?.version, indexVersion = geometry.index?.version
-      const positionVersion = attributeVersion(geometry.getAttribute('position'))
-      const normalVersion = attributeVersion(geometry.getAttribute('normal'))
+      const index = geometry.index, position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
+      const positionVersion = attributeVersion(position)
+      const normalVersion = attributeVersion(normal)
       const old = casters.get(object)
       if (!old) {
         casters.set(object, { matrix: object.matrixWorld.clone(), geometry, count: caster.count,
           instanceVersion, indexVersion, positionVersion, normalVersion, materialState: surface,
-          depthState: depth, distanceState: distance, seen: frame })
+          depthState: depth, distanceState: distance, index, position, normal,
+          layers: object.layers.mask, frustumCulled: object.frustumCulled, seen: frame })
         changed = true
       } else {
         if (old.geometry !== geometry || old.count !== caster.count || old.instanceVersion !== instanceVersion
+          || old.index !== index || old.position !== position || old.normal !== normal
+          || old.layers !== object.layers.mask || old.frustumCulled !== object.frustumCulled
           || old.indexVersion !== indexVersion || old.positionVersion !== positionVersion || old.normalVersion !== normalVersion
           || old.materialState !== surface || old.depthState !== depth || old.distanceState !== distance
           || !sameCasterMatrix(old.matrix, object.matrixWorld)) {
           changed = true
           old.matrix.copy(object.matrixWorld)
           old.geometry = geometry; old.count = caster.count; old.instanceVersion = instanceVersion
+          old.index = index; old.position = position; old.normal = normal
+          old.layers = object.layers.mask; old.frustumCulled = object.frustumCulled
           old.indexVersion = indexVersion; old.positionVersion = positionVersion; old.normalVersion = normalVersion
           old.materialState = surface; old.depthState = depth; old.distanceState = distance
         }
