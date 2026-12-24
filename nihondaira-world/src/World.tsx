@@ -51,7 +51,7 @@ import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeM
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { compactGeometry, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
 import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
@@ -2478,8 +2478,9 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
   return <WoodlandInstances instances={instances} material={material} />
 }
 
-const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false }: {
+const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion }: {
   woodlandMaterial: Material; geometries: ReturnType<typeof createTerrainGeometry>; terrainCollision: CollisionMesh; mobile?: boolean
+  roadOcclusion?: RoadOcclusion
 }) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
@@ -2604,7 +2605,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       <TrimeshCollider args={terrainCollision} />
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
-        {mobile ? <BudgetTerrainBatches entries={budgetEntries} /> : <>
+        {mobile ? <BudgetTerrainBatches entries={budgetEntries} roadOcclusion={roadOcclusion} /> : <>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
         {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
         {surroundingCells.map(({ key, geometry }) => <mesh key={`surroundings-${key}`} name="surroundings" geometry={geometry} material={horizonMaterial} dispose={null} />)}
@@ -2896,13 +2897,11 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 // 道路周辺と林内の樹木を共有バッファで描く。
-const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: BufferGeometry }) => {
+const MobileForest = ({ points, roadOcclusion }: { points: readonly RoadPoint[]; roadOcclusion: RoadOcclusion }) => {
   const root = useRef<Group>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const localCamera = useMemo(() => new Vector3(), [])
   const surfaceTexture = useMemo(createNearWoodlandTexture, [])
-  const grid = useMemo(() => getTerrainPlacementGrid(points), [points])
-  const occluded = useMemo(() => createRoadOcclusion(terrain, points, grid), [terrain, points, grid])
   const trees = useMemo(() => {
     const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
     const utilities = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, route).height)
@@ -2975,7 +2974,7 @@ const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terra
       if (!batch.group.visible) continue
       for (const cell of batch.cells) {
         cell.update(local)
-        if (!xr && cell.group.visible && occluded(local, cell.bounds)) cell.group.visible = false
+        if (!xr && cell.group.visible && roadOcclusion(local, cell.bounds)) cell.group.visible = false
       }
     }
   }, -1)
@@ -3592,6 +3591,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   }, [])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
   const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true, budgetGraphics), [budgetGraphics])
+  const roadOcclusion = useMemo(() => budgetGraphics
+    ? createRoadOcclusion(terrain.terrain, ROAD_RENDER_POINTS, getTerrainPlacementGrid(ROAD_RENDER_POINTS))
+    : undefined, [budgetGraphics, terrain])
   const summitCollision = useMemo(() => splitSummitTerrainCollision(terrain.terrain, parking), [terrain, parking])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
@@ -3630,7 +3632,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
         <SunLight worldRootRef={worldRootRef} shadows={!budgetGraphics} />
 
         <group ref={sceneryRef} name="non-interactive-scenery">
-          <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside} mobile={budgetGraphics} />
+          <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside}
+            mobile={budgetGraphics} roadOcclusion={roadOcclusion} />
           {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
           <DistantLandscape />
           <FujiLandscape worldRootRef={worldRootRef} />
@@ -3651,7 +3654,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
           <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
           <UtilityPoles points={ROAD_RENDER_POINTS} />
           {budgetGraphics && <MobileRoadsideGrass points={ROAD_RENDER_POINTS} />}
-          {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} terrain={terrain.terrain} /> :
+          {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} roadOcclusion={roadOcclusion!} /> :
             <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />}
           {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}
           {!budgetGraphics && <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />}

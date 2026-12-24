@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Frustum, Matrix4, type Group, type Mesh } from 'three'
+import { Frustum, Matrix4, Vector3, type Group, type Mesh } from 'three'
 import { createStaticGeometryBatches, mergeStaticGeometryEntries, type StaticGeometryEntry } from '../staticGeometryBatches'
+import type { RoadOcclusion } from '../mobileGraphics'
 import { cacheStaticMeshGroup } from '../staticMeshGroup'
 import { addSceneBeforeRender, isSceneBeforeRenderActive } from '../sceneBeforeRender'
 
@@ -17,12 +18,17 @@ const StaticBatch = ({ batch, register }: { batch: Batch; register: (key: string
 }
 
 // 大区画が視野外なら、その中の地形・林冠メッシュを描画対象から外す。
-export const BudgetTerrainBatches = ({ entries }: { entries: readonly StaticGeometryEntry[] }) => {
+export const BudgetTerrainBatches = ({ entries, roadOcclusion }: {
+  entries: readonly StaticGeometryEntry[]; roadOcclusion?: RoadOcclusion
+}) => {
   const root = useRef<Group>(null), groups = useRef(new Map<string, Group>())
   const scene = useThree(state => state.scene)
+  const cameraPosition = useMemo(() => new Vector3(), [])
+  const occlusionByMesh = useMemo(() => new WeakMap<Mesh, { x: number; y: number; z: number; blocked: boolean }>(), [roadOcclusion])
   const batches = useMemo(() => createStaticGeometryBatches(entries).map(batch => ({
     ...batch, entries: mergeStaticGeometryEntries(batch.entries),
   })), [entries])
+  const gpuResident = useMemo(() => new WeakSet<Mesh['geometry']>(), [batches])
   useEffect(() => () => {
     const original = new Set(entries.map(entry => entry.geometry))
     for (const batch of batches) for (const entry of batch.entries)
@@ -50,17 +56,50 @@ export const BudgetTerrainBatches = ({ entries }: { entries: readonly StaticGeom
       if (!renderer.xr.isPresenting) {
         scratch.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(root.current.matrixWorld)
         scratch.frustum.setFromProjectionMatrix(scratch.projection)
+        camera.getWorldPosition(cameraPosition)
+        root.current.worldToLocal(cameraPosition)
       }
       for (const batch of batches) {
         const group = groups.current.get(batch.key)
         if (!group) continue
         group.visible = renderer.xr.isPresenting || scratch.frustum.intersectsBox(batch.bounds)
-        if (!group.visible) continue
+        if (!group.visible) {
+          for (const child of group.children) {
+            child.visible = false
+            const geometry = (child as Mesh).geometry
+            if (gpuResident.has(geometry)) { geometry.dispose(); gpuResident.delete(geometry) }
+          }
+          continue
+        }
         for (const child of group.children) {
-          const bounds = (child as Mesh).geometry.boundingBox
+          const mesh = child as Mesh
+          const bounds = mesh.geometry.boundingBox
           // 通常視点は区画の境界箱で判定済み。XRでは両眼の視錐台判定を Three.js に戻す。
           child.frustumCulled = renderer.xr.isPresenting
-          child.visible = renderer.xr.isPresenting || !bounds || scratch.frustum.intersectsBox(bounds)
+          const inFrustum = renderer.xr.isPresenting || !bounds || scratch.frustum.intersectsBox(bounds)
+          if (!inFrustum || renderer.xr.isPresenting) {
+            child.visible = inFrustum
+            if (!renderer.xr.isPresenting && gpuResident.has(mesh.geometry)) {
+              mesh.geometry.dispose(); gpuResident.delete(mesh.geometry)
+            } else if (renderer.xr.isPresenting && inFrustum) gpuResident.add(mesh.geometry)
+            continue
+          }
+          const distance = bounds?.distanceToPoint(cameraPosition) ?? Infinity
+          const cached = occlusionByMesh.get(mesh)
+          const moved = !cached || (cameraPosition.x - cached.x) ** 2
+            + (cameraPosition.y - cached.y) ** 2 + (cameraPosition.z - cached.z) ** 2 >= 0.25
+          let blocked = cached?.blocked ?? false
+          if (!roadOcclusion || distance < 65 || distance > 495) {
+            blocked = false
+            occlusionByMesh.set(mesh, { x: cameraPosition.x, y: cameraPosition.y, z: cameraPosition.z, blocked })
+          } else if (moved) {
+            blocked = roadOcclusion(cameraPosition, bounds!)
+            occlusionByMesh.set(mesh, { x: cameraPosition.x, y: cameraPosition.y, z: cameraPosition.z, blocked })
+          }
+          child.visible = !blocked
+          if (blocked) {
+            if (gpuResident.has(mesh.geometry)) { mesh.geometry.dispose(); gpuResident.delete(mesh.geometry) }
+          } else gpuResident.add(mesh.geometry)
         }
       }
     })
@@ -68,6 +107,6 @@ export const BudgetTerrainBatches = ({ entries }: { entries: readonly StaticGeom
       remove()
       restoreVisibility()
     }
-  }, [scene, batches, scratch, restoreVisibility])
+  }, [scene, batches, scratch, restoreVisibility, roadOcclusion, cameraPosition, occlusionByMesh, gpuResident])
   return <group ref={root}>{batches.map(batch => <StaticBatch key={batch.key} batch={batch} register={register} />)}</group>
 }

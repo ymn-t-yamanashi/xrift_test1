@@ -10,6 +10,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 const execute = promisify(execFile)
 const device = process.argv[2]
 const endurance = process.argv.includes('--endurance')
+const motion = process.argv.includes('--motion-walk') ? 'walk' : 'fly'
+if (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly')) {
+  throw new Error('徒歩・飛行の計測方式は1つだけ指定してください')
+}
 if (process.platform !== 'darwin' || !device || !/^[0-9a-f-]{36}$/i.test(device)) {
   throw new Error('使い方: node scripts/measure-ios-simulator.mjs <起動済みシミュレータのUUID>')
 }
@@ -67,7 +71,7 @@ try {
   }
   if (!ready) throw new Error('Viteを起動できません: ' + logs)
   const url = new URL(origin + '/bench/')
-  for (const [key, value] of Object.entries({ native: '1', quick: '1', memory: '1', motion: 'fly',
+  for (const [key, value] of Object.entries({ native: '1', quick: '1', memory: '1', motion,
     'guardrail-physics': '1', report: 'http://127.0.0.1:' + reportPort + '/report/' + token })) {
     url.searchParams.set(key, value)
   }
@@ -75,7 +79,7 @@ try {
   await execute('xcrun', ['simctl', 'openurl', device, url.href])
   timer = setTimeout(() => rejectReport(new Error('Safariの計測結果を受信できませんでした')), 300000)
   const report = await reportPromise
-  console.log(JSON.stringify({ device, scope: 'iOSシミュレータのSafari・実機の保証なし', endurance,
+  console.log(JSON.stringify({ device, scope: 'iOSシミュレータのSafari・実機の保証なし', endurance, motion,
     viewport: report.viewport, pixelRatio: report.pixelRatio, renderer: report.native?.renderer,
     gpuMemory: report.gpuMemory, mobileEstimate: report.mobileEstimate, shaderErrors: report.shaderErrors,
     guardrailChecks: report.guardrailChecks, results: report.results }, null, 2))

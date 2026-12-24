@@ -137,6 +137,8 @@ export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly Ro
   }
 }
 
+export type RoadOcclusion = ReturnType<typeof createRoadOcclusion>
+
 const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap',
   'emissiveMap', 'displacementMap', 'lightMap', 'specularMap'] as const
 
