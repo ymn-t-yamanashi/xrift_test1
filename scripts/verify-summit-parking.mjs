@@ -79,7 +79,7 @@ assert.ok(worldSource.includes('const SummitParking ='), '山頂駐車場コン�
 assert.ok(worldSource.includes('<SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />'), '山頂駐車場がワールドに配置されていません')
 assert.ok(worldSource.includes('<mesh geometry={parking.surface} material={surfaceMaterial} receiveShadow />')
   && worldSource.includes('createRoadParkingCollision(renderGeometry, parking, terrainPatch)')
-  && worldSource.includes('splitSummitTerrainCollision(terrain.terrain, parking)')
+  && /splitSummitTerrainCollision\(\s*budgetGraphics \? terrain\.distant \?\? terrain\.terrain : terrain\.terrain,\s*parking,\s*\)/.test(worldSource)
   && worldSource.includes('<TrimeshCollider args={roadCollider} />'), '駐車場と道路の衝突面が接続されていません')
 assert.ok(worldSource.includes("context.fillText('日本平ホテル'"), 'ホテル名の文字案内板がありません')
 assert.ok(worldSource.includes('<mesh geometry={parking.markings} material={paintMaterial} receiveShadow />')

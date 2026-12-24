@@ -3576,7 +3576,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   const roadOcclusion = useMemo(() => budgetGraphics
     ? createRoadOcclusion(terrain.terrain, ROAD_RENDER_POINTS, getTerrainPlacementGrid(ROAD_RENDER_POINTS))
     : undefined, [budgetGraphics, terrain])
-  const summitCollision = useMemo(() => splitSummitTerrainCollision(terrain.terrain, parking), [terrain, parking])
+  const summitCollision = useMemo(() => splitSummitTerrainCollision(
+    budgetGraphics ? terrain.distant ?? terrain.terrain : terrain.terrain, parking,
+  ), [budgetGraphics, terrain, parking])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])

@@ -18,8 +18,18 @@ export const splitSummitTerrainCollision = (
     minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z)
   }
   minX -= margin; maxX += margin; minZ -= margin; maxZ += margin
-  const outside: number[] = [], patchIndices: number[] = [], patchPositions: number[] = []
+  const outside: number[] = [], outsidePositions: number[] = [], patchIndices: number[] = [], patchPositions: number[] = []
+  const outsideVertices = new Map<number, number>()
   const vertices = new Map<number, number>()
+  const outsideVertex = (i: number) => {
+    let n = outsideVertices.get(i)
+    if (n === undefined) {
+      n = outsidePositions.length / 3
+      outsideVertices.set(i, n)
+      outsidePositions.push(position.getX(i), position.getY(i), position.getZ(i))
+    }
+    return n
+  }
   const patchVertex = (i: number) => {
     let n = vertices.get(i)
     if (n === undefined) {
@@ -36,10 +46,10 @@ export const splitSummitTerrainCollision = (
     if (Math.max(ax, bx, cx) >= minX && Math.min(ax, bx, cx) <= maxX
       && Math.max(az, bz, cz) >= minZ && Math.min(az, bz, cz) <= maxZ) {
       patchIndices.push(patchVertex(a), patchVertex(b), patchVertex(c))
-    } else outside.push(a, b, c)
+    } else outside.push(outsideVertex(a), outsideVertex(b), outsideVertex(c))
   }
   return {
-    outside: [Float32Array.from(position.array), Uint32Array.from(outside)] as CollisionMesh,
+    outside: [Float32Array.from(outsidePositions), Uint32Array.from(outside)] as CollisionMesh,
     patch: [Float32Array.from(patchPositions), Uint32Array.from(patchIndices)] as CollisionMesh,
   }
 }
