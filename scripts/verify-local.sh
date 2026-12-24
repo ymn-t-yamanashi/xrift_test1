@@ -302,10 +302,10 @@ if (!worldSource.includes("const Guardrails") || !worldSource.includes("createGu
 }
 const textureSource = fs.readFileSync("src/textures.ts", "utf8");
 if (!textureSource.includes("export const createTerrainTexture")
-  || !worldSource.includes("uvs.push(vertices[index] / TERRAIN_TEXTURE_METERS, vertices[index + 2] / TERRAIN_TEXTURE_METERS)")
-  || !worldSource.includes(`geometry.setAttribute(${String.fromCharCode(39)}uv${String.fromCharCode(39)}, new Float32BufferAttribute(uvs, 2))`)
-  || !worldSource.includes("getTerrainTint(vertices[index], vertices[index + 2])")
-  || !worldSource.includes("new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 })")) {
+  || !worldSource.includes("uvs[index * 2] = x / TERRAIN_TEXTURE_METERS")
+  || !worldSource.includes(`geometry.setAttribute(${String.fromCharCode(39)}uv${String.fromCharCode(39)}, new BufferAttribute(uvs, 2))`)
+  || !worldSource.includes("getTerrainTint(x, z)")
+  || !worldSource.includes("new MeshStandardMaterial({ map: terrainTexture, normalMap: terrainNormal, vertexColors: true, roughness: 1 })")) {
   throw new Error("地形のタイルテクスチャ接続がありません");
 }
 if (!worldSource.includes("createRoadEdgeGeometry") || !worldSource.includes("edgeCells.map(({ key, geometry }) => <mesh") || !worldSource.includes("const CenterLineMarkings") || !worldSource.includes("createWhiteCenterLineGeometry") || !roadSamplingSource.includes("OBSERVED_WHITE_DASHED_CENTERLINE") || textureSource.includes("COLORS.roadCenterLine") || worldSource.includes("centerMarks")) {

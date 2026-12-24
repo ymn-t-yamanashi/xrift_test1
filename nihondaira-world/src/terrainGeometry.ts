@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { BufferAttribute, BufferGeometry, Float32BufferAttribute } from 'three'
 import { WORLD_CONFIG } from './constants'
 import { getRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -18,11 +18,11 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
   const routeSegmentIndex = getRouteSegmentIndex(points)
   const grid = getTerrainPlacementGrid(points)
   const { cellsX, cellsZ } = grid
-  const vertices: number[] = []
-  const indices: number[] = []
+  let vertices: number[] = []
+  let indices: number[] = []
   const roadDistances: number[] = []
-  const roadClearances: number[] = []
-  const clippedEdgeVertices = new Map<string, number>()
+  let roadClearances: number[] = []
+  let clippedEdgeVertices = new Map<string, number>()
   const cellStarts = includeDistant ? new Uint32Array(cellsX * cellsZ + 1) : null
   for (let zIndex = 0; zIndex <= cellsZ; zIndex += 1) {
     for (let xIndex = 0; xIndex <= cellsX; xIndex += 1) {
@@ -120,21 +120,32 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
 
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  // setAttribute() has copied the source values. Drop the large staging arrays before
+  // allocating normals and the simplified terrain variants.
+  vertices = []
   geometry.setIndex(indices)
+  indices = []
+  roadClearances = []
+  clippedEdgeVertices = new Map()
   geometry.computeVertexNormals()
   const normals = geometry.getAttribute('normal')
-  const uvs: number[] = []
-  const colors: number[] = []
-  for (let index = 0; index < vertices.length; index += 3) {
-    uvs.push(vertices[index] / TERRAIN_TEXTURE_METERS, vertices[index + 2] / TERRAIN_TEXTURE_METERS)
-    const tint = getTerrainTint(vertices[index], vertices[index + 2])
-    const landUse = getLandUseTint(vertices[index], vertices[index + 2])
-    const vegetation = getVegetationGroundTint(vertices[index], vertices[index + 2])
-    const slope = getTerrainSlopeTint(vertices[index], vertices[index + 2], normals.getY(index / 3))
-    colors.push(tint[0] * landUse[0] * vegetation[0] * slope[0], tint[1] * landUse[1] * vegetation[1] * slope[1], tint[2] * landUse[2] * vegetation[2] * slope[2])
+  const position = geometry.getAttribute('position')
+  const uvs = new Float32Array(position.count * 2)
+  const colors = new Float32Array(position.count * 3)
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index), z = position.getZ(index)
+    uvs[index * 2] = x / TERRAIN_TEXTURE_METERS
+    uvs[index * 2 + 1] = z / TERRAIN_TEXTURE_METERS
+    const tint = getTerrainTint(x, z)
+    const landUse = getLandUseTint(x, z)
+    const vegetation = getVegetationGroundTint(x, z)
+    const slope = getTerrainSlopeTint(x, z, normals.getY(index))
+    colors[index * 3] = tint[0] * landUse[0] * vegetation[0] * slope[0]
+    colors[index * 3 + 1] = tint[1] * landUse[1] * vegetation[1] * slope[1]
+    colors[index * 3 + 2] = tint[2] * landUse[2] * vegetation[2] * slope[2]
   }
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new BufferAttribute(uvs, 2))
+  geometry.setAttribute('color', new BufferAttribute(colors, 3))
   const distant = cellStarts ? (budget ? createBudgetTerrainGeometry : createDistantTerrainGeometry)(geometry, cellsX, cellsZ, cellStarts, roadDistances) : null
   const canopySurface = cellStarts && budget ? createBudgetTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances, true) : null
   return { terrain: geometry, drainage: drainageGeometry, distant, canopySurface }
