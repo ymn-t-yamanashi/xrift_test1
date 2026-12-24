@@ -10,6 +10,15 @@ export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
 // 既定では端末を問わず同じメモリ予算を使う。高品質版は比較計測用。
 export const usesBudgetGraphics = (quality: 'auto' | 'mobile' | 'full' = 'auto') => quality !== 'full'
 
+// Mobile vertex colors are usually display-referred. Keep HDR values in half-float form.
+const fitsNormalizedColor = (attribute: { count: number; itemSize: number; getComponent(index: number, component: number): number }) => {
+  for (let i = 0; i < attribute.count; i++) for (let c = 0; c < attribute.itemSize; c++) {
+    const value = attribute.getComponent(i, c)
+    if (!Number.isFinite(value) || value < 0 || value > 1) return false
+  }
+  return true
+}
+
 // 区画が元の全頂点配列をGPUへ転送しないよう、参照する頂点だけを複製する。
 export const compactGeometry = (source: BufferGeometry) => {
   const index = source.getIndex()
@@ -21,13 +30,15 @@ export const compactGeometry = (source: BufferGeometry) => {
     const result = new BufferGeometry()
     for (const [name, attribute] of Object.entries(source.attributes)) {
       if (!packedNames.includes(name)) { result.setAttribute(name, attribute); continue }
-      const normal = name === 'normal', count = attribute.count * attribute.itemSize
-      const array = normal ? new Int8Array(count) : new Uint16Array(count)
+      const normal = name === 'normal', byteColor = name === 'color' && fitsNormalizedColor(attribute)
+      const count = attribute.count * attribute.itemSize
+      const array = normal ? new Int8Array(count) : byteColor ? new Uint8Array(count) : new Uint16Array(count)
       for (let i = 0; i < attribute.count; i++) for (let c = 0; c < attribute.itemSize; c++) {
         const value = attribute.getComponent(i, c)
-        array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127) : DataUtils.toHalfFloat(value)
+        array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
+          : byteColor ? Math.round(value * 255) : DataUtils.toHalfFloat(value)
       }
-      result.setAttribute(name, normal ? new BufferAttribute(array, attribute.itemSize, true)
+      result.setAttribute(name, normal || byteColor ? new BufferAttribute(array, attribute.itemSize, true)
         : new Float16BufferAttribute(array, attribute.itemSize))
     }
     result.morphAttributes = source.morphAttributes
@@ -51,13 +62,15 @@ export const compactGeometry = (source: BufferGeometry) => {
     const count = remap.size * attribute.itemSize
     const normal = name === 'normal' && attribute.array instanceof Float32Array
     const color = name === 'color' && attribute.array instanceof Float32Array
-    const array = normal ? new Int8Array(count) : color ? new Uint16Array(count) : new Float32Array(count)
+    const byteColor = color && fitsNormalizedColor(attribute)
+    const array = normal ? new Int8Array(count) : byteColor ? new Uint8Array(count)
+      : color ? new Uint16Array(count) : new Float32Array(count)
     for (const [old, next] of remap) for (let c = 0; c < attribute.itemSize; c++) {
       const value = attribute.getComponent(old, c)
       array[next * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
-        : color ? DataUtils.toHalfFloat(value) : value
+        : byteColor ? Math.round(value * 255) : color ? DataUtils.toHalfFloat(value) : value
     }
-    result.setAttribute(name, normal ? new BufferAttribute(array, attribute.itemSize, true)
+    result.setAttribute(name, normal || byteColor ? new BufferAttribute(array, attribute.itemSize, true)
       : color ? new Float16BufferAttribute(array, attribute.itemSize) : new BufferAttribute(array, attribute.itemSize, attribute.normalized))
   }
   // Growable JS index arrays would duplicate the index buffer during startup.
