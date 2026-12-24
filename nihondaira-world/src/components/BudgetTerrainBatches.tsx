@@ -18,16 +18,16 @@ const StaticBatch = ({ batch, register }: { batch: Batch; register: (key: string
 }
 
 // 大区画が視野外なら、その中の地形・林冠メッシュを描画対象から外す。
-export const BudgetTerrainBatches = ({ entries, roadOcclusion }: {
-  entries: readonly StaticGeometryEntry[]; roadOcclusion?: RoadOcclusion
+export const BudgetTerrainBatches = ({ entries, roadOcclusion, batchSize = 384 }: {
+  entries: readonly StaticGeometryEntry[]; roadOcclusion?: RoadOcclusion; batchSize?: 384 | 480
 }) => {
   const root = useRef<Group>(null), groups = useRef(new Map<string, Group>())
   const scene = useThree(state => state.scene)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const occlusionByMesh = useMemo(() => new WeakMap<Mesh, { x: number; y: number; z: number; blocked: boolean }>(), [roadOcclusion])
-  const batches = useMemo(() => createStaticGeometryBatches(entries).map(batch => ({
+  const batches = useMemo(() => createStaticGeometryBatches(entries, batchSize).map(batch => ({
     ...batch, entries: mergeStaticGeometryEntries(batch.entries),
-  })), [entries])
+  })), [entries, batchSize])
   const gpuResident = useMemo(() => new WeakSet<Mesh['geometry']>(), [batches])
   useEffect(() => () => {
     const original = new Set(entries.map(entry => entry.geometry))

@@ -84,6 +84,10 @@ const selectedForestCellSize = new URLSearchParams(location.search).get('forest-
 const forestCellSize: 64 | 96 = selectedForestCellSize === '64' ? 64 : 96
 if (selectedForestCellSize && selectedForestCellSize !== '64' && selectedForestCellSize !== '96')
   throw new Error('forest-cell-size は64または96を指定してください')
+const selectedTerrainBatchSize = new URLSearchParams(location.search).get('terrain-batch-size')
+const terrainBatchSize: 384 | 480 = selectedTerrainBatchSize === '480' ? 480 : 384
+if (selectedTerrainBatchSize && !['384', '480'].includes(selectedTerrainBatchSize))
+  throw new Error('terrain-batch-size は384または480を指定してください')
 const stationOverrideValue = new URLSearchParams(location.search).get('station')
 const selectedStation = stationOverrideValue === null ? undefined : Number(stationOverrideValue)
 if (selectedStation !== undefined && (!Number.isFinite(selectedStation) || selectedStation < 0 || selectedStation > COURSE_END_DISTANCE_METERS))
@@ -769,7 +773,7 @@ function RenderProbe() {
     const report = {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
       ...(memoryProbe ? { gpuMemory: gpuMemory?.snapshot(), mobileEstimate: getMobileGraphicsEstimate(), shaderErrors } : {}),
-      benchmark: { budgetGraphics: new URLSearchParams(location.search).get('full') !== '1', forestCellSize, selectedStation },
+      benchmark: { budgetGraphics: new URLSearchParams(location.search).get('full') !== '1', forestCellSize, terrainBatchSize, selectedStation },
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       native: nativeBench ? { renderer: current.renderer, hardware, unthrottledRequested: quickBench || throughputBench, motion: motionBench ?? 'fixed',
@@ -797,7 +801,7 @@ createRoot(document.getElementById('root')!).render(
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <GpuMemoryProbe />
       <World quality={new URLSearchParams(location.search).get('full') === '1' ? 'full' : 'auto'}
-        benchmarkForestCellSize={forestCellSize} />
+        benchmarkForestCellSize={forestCellSize} benchmarkTerrainBatchSize={terrainBatchSize} />
       {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || izuPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || windowPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || upperJunctionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,

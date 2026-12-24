@@ -14,6 +14,19 @@ assert.equal(batches.length, 3)
 for (const batch of batches) for (const entry of batch.entries)
   assert.ok(batch.bounds.containsBox(entry.geometry.boundingBox))
 assert.equal(batches.reduce((n, b) => n + b.entries.length, 0), entries.length)
+const sizeProbeEntries = [[239, 0], [240, 0], [-1, 0], [-240, 0], [0, 240]].map(([x, z], i) => {
+  const geometry = new d.BoxGeometry(4, 2, 4).translate(x, 0, z)
+  return { key: `size-${i}`, name: 'terrain', geometry, material }
+})
+for (const [size, expected] of [[240, 4], [384, 2], [480, 2]]) {
+  const grouped = d.createStaticGeometryBatches(sizeProbeEntries, size)
+  assert.equal(grouped.length, expected, `${size}m区画の境界・負座標を保持`)
+  assert.equal(grouped.reduce((n, batch) => n + batch.entries.length, 0), sizeProbeEntries.length,
+    `${size}m区画で各形状を一度だけ割り当てる`)
+  for (const batch of grouped) for (const entry of batch.entries)
+    assert.ok(batch.bounds.containsBox(entry.geometry.boundingBox), `${size}m区画の境界箱を包含`)
+}
+sizeProbeEntries.forEach(entry => entry.geometry.dispose())
 const position = new d.Float32BufferAttribute([0,0,0, 1,0,0, 0,0,1, 1,0,1], 3)
 const color = new d.Float32BufferAttribute([1,0,0, 0,1,0, 0,0,1, 1,1,1], 3)
 const make = (indices, colors = color) => {

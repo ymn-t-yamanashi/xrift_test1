@@ -3,7 +3,7 @@ import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndex
 import type { RoadPoint } from './route'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
-export const MOBILE_TEXTURE_MAX_SIZE = 128
+export const MOBILE_TEXTURE_MAX_SIZE = 96
 let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; geometryBreakdown: Record<string, number> } | undefined
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
 

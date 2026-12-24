@@ -128,6 +128,7 @@ export interface WorldProps {
   scale?: number
   quality?: 'auto' | 'mobile' | 'full'
   benchmarkForestCellSize?: 64 | 96
+  benchmarkTerrainBatchSize?: 384 | 480
 }
 
 interface SegmentDecoration {
@@ -2452,9 +2453,9 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
   return <WoodlandInstances instances={instances} material={material} />
 }
 
-const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion }: {
+const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion, batchSize = 384 }: {
   woodlandMaterial: Material; geometries: ReturnType<typeof createTerrainGeometry>; terrainCollision: CollisionMesh; mobile?: boolean
-  roadOcclusion?: RoadOcclusion
+  roadOcclusion?: RoadOcclusion; batchSize?: 384 | 480
 }) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
@@ -2579,7 +2580,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       <TrimeshCollider args={terrainCollision} />
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
-        {mobile ? <BudgetTerrainBatches entries={budgetEntries} roadOcclusion={roadOcclusion} /> : <>
+        {mobile ? <BudgetTerrainBatches entries={budgetEntries} roadOcclusion={roadOcclusion} batchSize={batchSize} /> : <>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
         {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
         {surroundingCells.map(({ key, geometry }) => <mesh key={`surroundings-${key}`} name="surroundings" geometry={geometry} material={horizonMaterial} dispose={null} />)}
@@ -3561,7 +3562,7 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96 }) => {
+export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384 }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
@@ -3612,7 +3613,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
 
         <group ref={sceneryRef} name="non-interactive-scenery">
           <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside}
-            mobile={budgetGraphics} roadOcclusion={roadOcclusion} />
+            mobile={budgetGraphics} roadOcclusion={roadOcclusion} batchSize={benchmarkTerrainBatchSize} />
           {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
           <DistantLandscape />
           <FujiLandscape worldRootRef={worldRootRef} />

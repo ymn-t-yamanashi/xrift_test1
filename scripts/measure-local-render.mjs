@@ -29,6 +29,10 @@ const forestCellSizeIndex = process.argv.indexOf('--forest-cell-size')
 const forestCellSize = forestCellSizeIndex < 0 ? undefined : Number(process.argv[forestCellSizeIndex + 1])
 if (forestCellSizeIndex >= 0 && ![64, 96].includes(forestCellSize))
   throw new Error('--forest-cell-size は64または96を指定してください')
+const terrainBatchSizeIndex = process.argv.indexOf('--terrain-batch-size')
+const terrainBatchSize = terrainBatchSizeIndex < 0 ? undefined : Number(process.argv[terrainBatchSizeIndex + 1])
+if (terrainBatchSizeIndex >= 0 && ![384, 480].includes(terrainBatchSize))
+  throw new Error('--terrain-batch-size は384または480を指定してください')
 const traceDiagnostic = !!traceFile || process.argv.includes('--frame-trace')
 if (traceFile) {
   try { await access(traceFile); throw new Error('トレース出力先が既に存在します') }
@@ -178,6 +182,7 @@ try {
     browserUrl.searchParams.set('single-station', '1')
   }
   if (forestCellSize !== undefined) browserUrl.searchParams.set('forest-cell-size', String(forestCellSize))
+  if (terrainBatchSize !== undefined) browserUrl.searchParams.set('terrain-batch-size', String(terrainBatchSize))
   if (process.argv.includes('--scene-tree')) browserUrl.searchParams.set('scene-tree', '1')
   if (process.argv.includes('--guardrail-physics')) browserUrl.searchParams.set('guardrail-physics', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')
