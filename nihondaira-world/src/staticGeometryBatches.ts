@@ -20,11 +20,12 @@ export const createStaticGeometryBatches = (entries: readonly StaticGeometryEntr
 }
 
 // 同じ材質・属性の固定メッシュを区画内で結合し、描画呼び出しを減らす。
-export const mergeStaticGeometryEntries = (entries: readonly StaticGeometryEntry[]) => {
+export const mergeStaticGeometryEntries = (entries: readonly StaticGeometryEntry[], keepSeparate?: (entry: StaticGeometryEntry) => boolean) => {
   const sets = new Map<Material, Map<string, StaticGeometryEntry[]>>()
   const result: StaticGeometryEntry[] = []
   for (const entry of entries) {
     const geometry = entry.geometry
+    if (keepSeparate?.(entry)) { result.push(entry); continue }
     // 材質グループや部分描画がある形状は、そのまま保持する。
     if (!geometry.index || geometry.groups.length || geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity
       || Object.keys(geometry.morphAttributes).length || Object.values(geometry.attributes).some(

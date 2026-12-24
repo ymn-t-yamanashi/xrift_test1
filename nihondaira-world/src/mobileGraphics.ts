@@ -4,8 +4,29 @@ import type { RoadPoint } from './route'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
 export const MOBILE_TEXTURE_MAX_SIZE = 96
-let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; geometryBreakdown: Record<string, number> } | undefined
+let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; sourceCpuBytesReleased: number; geometryBreakdown: Record<string, number> } | undefined
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
+
+// モバイル描画へ複製した後、地形構築だけに使った元バッファを解放する。
+export const releaseMobileTerrainSourceBuffers = (...sources: Array<BufferGeometry | null | undefined>) => {
+  const geometries = [...new Set(sources.filter((geometry): geometry is BufferGeometry => !!geometry))]
+  const previous = Math.max(0, ...geometries.map(geometry => Number(geometry.userData.mobileSourceCpuBytesReleased) || 0))
+  if (previous > 0) return previous
+  const buffers = new Set<ArrayBufferLike>()
+  let bytes = 0
+  for (const geometry of geometries) for (const attribute of [...Object.values(geometry.attributes), geometry.index]) {
+    if (attribute && !buffers.has(attribute.array.buffer)) {
+      buffers.add(attribute.array.buffer)
+      bytes += attribute.array.byteLength
+    }
+  }
+  for (const geometry of geometries) {
+    for (const name of Object.keys(geometry.attributes)) geometry.deleteAttribute(name)
+    geometry.setIndex(null)
+    geometry.userData.mobileSourceCpuBytesReleased = bytes
+  }
+  return bytes
+}
 
 // 既定では端末を問わず同じメモリ予算を使う。高品質版は比較計測用。
 export const usesBudgetGraphics = (quality: 'auto' | 'mobile' | 'full' = 'auto') => quality !== 'full'
@@ -85,33 +106,19 @@ export const compactGeometry = (source: BufferGeometry) => {
 }
 
 // 道路視点から地形の裏側に隠れる樹木区画を保守的に判定する。
-export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly RoadPoint[], grid: {
+const makeRoadOcclusion = (points: readonly RoadPoint[], route: RouteSegmentIndexNode, grid: {
   minX: number; minZ: number; stepX: number; stepZ: number; cellsX: number; cellsZ: number
-}) => {
-  const p = terrain.getAttribute('position'), route: RouteSegmentIndexNode = getRouteSegmentIndex(points)
+}, minima: Float32Array, gridHeights: Float32Array) => {
   const { cellsX, cellsZ, stepX, stepZ, minX, minZ } = grid
-  const minima = new Float32Array(cellsX * cellsZ)
   const vertex = (x: number, z: number) => z * (cellsX + 1) + x
-  for (let z = 0; z < cellsZ; z++) for (let x = 0; x < cellsX; x++) {
-    const a = vertex(x, z)
-    minima[z * cellsX + x] = Math.min(p.getY(a), p.getY(a + 1), p.getY(a + cellsX + 1), p.getY(a + cellsX + 2))
-  }
-  // 細分点や路肩の低い頂点も含め、格子の下限を求める。
-  for (let i = (cellsX + 1) * (cellsZ + 1); i < p.count; i++) {
-    const x = Math.floor((p.getX(i) - minX) / stepX), z = Math.floor((p.getZ(i) - minZ) / stepZ)
-    if (x >= 0 && z >= 0 && x < cellsX && z < cellsZ) {
-      const iCell = z * cellsX + x
-      minima[iCell] = Math.min(minima[iCell], p.getY(i))
-    }
-  }
   let lastX = Infinity, lastY = Infinity, lastZ = Infinity, roadView = false
   const height = (x: number, z: number) => {
     const fx = (x - minX) / stepX, fz = (z - minZ) / stepZ
     if (fx < 0 || fz < 0 || fx >= cellsX || fz >= cellsZ) return -Infinity
     const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, a = vertex(ix, iz)
     const b = a + 1, c = a + cellsX + 1, d = c + 1
-    return u + v <= 1 ? p.getY(a) * (1 - u - v) + p.getY(b) * u + p.getY(c) * v
-      : p.getY(d) * (u + v - 1) + p.getY(b) * (1 - v) + p.getY(c) * (1 - u)
+    return u + v <= 1 ? gridHeights[a] * (1 - u - v) + gridHeights[b] * u + gridHeights[c] * v
+      : gridHeights[d] * (u + v - 1) + gridHeights[b] * (1 - v) + gridHeights[c] * (1 - u)
   }
   return (camera: Vector3, bounds: { min: Vector3; max: Vector3 }) => {
     if (camera.x !== lastX || camera.y !== lastY || camera.z !== lastZ) {
@@ -150,13 +157,38 @@ export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly Ro
   }
 }
 
+// 遮蔽判定が必要とする高さだけを保持し、巨大な地形属性を描画後まで抱えない。
+export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly RoadPoint[], grid: {
+  minX: number; minZ: number; stepX: number; stepZ: number; cellsX: number; cellsZ: number
+}) => {
+  const p = terrain.getAttribute('position'), route = getRouteSegmentIndex(points)
+  const { cellsX, cellsZ, stepX, stepZ, minX, minZ } = grid
+  const minima = new Float32Array(cellsX * cellsZ)
+  const gridHeights = new Float32Array((cellsX + 1) * (cellsZ + 1))
+  const vertex = (x: number, z: number) => z * (cellsX + 1) + x
+  for (let z = 0; z <= cellsZ; z++) for (let x = 0; x <= cellsX; x++) gridHeights[vertex(x, z)] = p.getY(vertex(x, z))
+  for (let z = 0; z < cellsZ; z++) for (let x = 0; x < cellsX; x++) {
+    const a = vertex(x, z)
+    minima[z * cellsX + x] = Math.min(gridHeights[a], gridHeights[a + 1], gridHeights[a + cellsX + 1], gridHeights[a + cellsX + 2])
+  }
+  // 細分点や路肩の低い頂点も含め、格子の下限を求める。
+  for (let i = (cellsX + 1) * (cellsZ + 1); i < p.count; i++) {
+    const x = Math.floor((p.getX(i) - minX) / stepX), z = Math.floor((p.getZ(i) - minZ) / stepZ)
+    if (x >= 0 && z >= 0 && x < cellsX && z < cellsZ) {
+      const iCell = z * cellsX + x
+      minima[iCell] = Math.min(minima[iCell], p.getY(i))
+    }
+  }
+  return makeRoadOcclusion(points, route, grid, minima, gridHeights)
+}
+
 export type RoadOcclusion = ReturnType<typeof createRoadOcclusion>
 
 const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap',
   'emissiveMap', 'displacementMap', 'lightMap', 'specularMap'] as const
 
 // モバイル専用。描画前に世界所有のテクスチャを縮小し、補助マップと影を省く。
-export const prepareMobileGraphics = (root: Object3D) => {
+export const prepareMobileGraphics = (root: Object3D, sourceCpuBytesReleased = 0) => {
   const geometries = new Map<BufferGeometry, BufferGeometry>(), textures = new Set<Texture>(), materials = new Set<Material>()
   const meshes: Array<{ mesh: Mesh; original: BufferGeometry; compact: BufferGeometry; cast: boolean; receive: boolean }> = []
   const removed: Array<{ material: Material & Record<string, unknown>; key: string; texture: Texture }> = []
@@ -242,7 +274,7 @@ export const prepareMobileGraphics = (root: Object3D) => {
       }
     }
   }
-  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), geometryBreakdown }
+  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), sourceCpuBytesReleased, geometryBreakdown }
   mobileGraphicsEstimate = estimate
   return {
     estimatedStaticBytes: estimate.totalBytes,

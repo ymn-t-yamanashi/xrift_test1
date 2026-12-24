@@ -50,7 +50,7 @@ import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeM
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { compactGeometry, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, releaseMobileTerrainSourceBuffers, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
 import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
@@ -3590,9 +3590,12 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
     if (!budgetGraphics || !qualityRoot.current) return
-    const prepared = prepareMobileGraphics(qualityRoot.current)
+    const sourceCpuBytesReleased = releaseMobileTerrainSourceBuffers(
+      terrain.terrain, terrain.distant, terrain.canopySurface,
+    )
+    const prepared = prepareMobileGraphics(qualityRoot.current, sourceCpuBytesReleased)
     return () => prepared.dispose()
-  }, [budgetGraphics])
+  }, [budgetGraphics, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,

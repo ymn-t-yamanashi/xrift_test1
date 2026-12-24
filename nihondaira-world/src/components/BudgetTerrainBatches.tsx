@@ -26,7 +26,8 @@ export const BudgetTerrainBatches = ({ entries, roadOcclusion, batchSize = 384 }
   const cameraPosition = useMemo(() => new Vector3(), [])
   const occlusionByMesh = useMemo(() => new WeakMap<Mesh, { x: number; y: number; z: number; blocked: boolean }>(), [roadOcclusion])
   const batches = useMemo(() => createStaticGeometryBatches(entries, batchSize).map(batch => ({
-    ...batch, entries: mergeStaticGeometryEntries(batch.entries),
+    ...batch, entries: mergeStaticGeometryEntries(batch.entries,
+      entry => entry.name === 'terrain' || entry.name.startsWith('forest-canopy-')),
   })), [entries, batchSize])
   const gpuResident = useMemo(() => new WeakSet<Mesh['geometry']>(), [batches])
   useEffect(() => () => {

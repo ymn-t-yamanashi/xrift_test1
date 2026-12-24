@@ -47,6 +47,16 @@ for (const [i, original] of [first, second, different].entries()) for (let j = 0
   for (const name of ['position', 'color']) for (let c = 0; c < 3; c++)
     assert.equal(combined.getAttribute(name).getComponent(to, c), original.getAttribute(name).getComponent(from, c))
 }
+const cells = d.mergeStaticGeometryEntries([
+  { key: 'terrain-a', name: 'terrain', geometry: first, material },
+  { key: 'terrain-b', name: 'terrain', geometry: second, material },
+  { key: 'horizon-a', name: 'horizon', geometry: first, material },
+  { key: 'horizon-b', name: 'horizon', geometry: second, material },
+], entry => entry.name === 'terrain')
+assert.equal(cells.length, 3, '地形セルは別々にし、遠景は結合')
+assert.equal(cells[0].geometry, first); assert.equal(cells[1].geometry, second)
+assert.notEqual(cells[2].geometry, first); assert.notEqual(cells[2].geometry, second)
+cells[2].geometry.dispose()
 first.addGroup(0, 3, 0)
 assert.equal(d.mergeStaticGeometryEntries([{ key: 'grouped', name: 'terrain', geometry: first, material }])[0].geometry, first)
 const half = make([0, 1, 2])
