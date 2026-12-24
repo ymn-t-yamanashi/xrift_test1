@@ -18,6 +18,8 @@ const tracePath = traceIndex < 0 ? null : process.argv[traceIndex + 1]
 if (traceIndex >= 0 && (!native || !tracePath || tracePath.startsWith('--')))
   throw new Error('--chrome-trace にはネイティブ計測と出力先が必要です')
 const traceFile = tracePath ? resolve(tracePath) : null
+const traceGpuScheduler = process.argv.includes('--trace-gpu-scheduler')
+if (traceGpuScheduler && !traceFile) throw new Error('--trace-gpu-scheduler には --chrome-trace が必要です')
 const traceFirst = process.argv.includes('--trace-first')
 if (traceFirst && (!traceFile || !throughput || quick))
   throw new Error('--trace-first には --native-throughput と --chrome-trace が必要です')
@@ -25,6 +27,17 @@ const stationIndex = process.argv.indexOf('--station')
 const stationOverride = stationIndex < 0 ? undefined : Number(process.argv[stationIndex + 1])
 if (stationIndex >= 0 && (!native || !Number.isFinite(stationOverride) || stationOverride < 0 || stationOverride > 6985.531))
   throw new Error('--station にはネイティブ計測で0〜6985.531mを指定してください')
+const stationRepetitionsIndex = process.argv.indexOf('--station-repetitions')
+const stationRepetitions = stationRepetitionsIndex < 0 ? undefined : Number(process.argv[stationRepetitionsIndex + 1])
+if (stationRepetitionsIndex >= 0 && (!native || quick || stationOverride === undefined
+  || !Number.isInteger(stationRepetitions) || stationRepetitions < 1 || stationRepetitions > 12))
+  throw new Error('--station-repetitions は非予備ネイティブ計測の駅程指定とともに1〜12を指定してください')
+const routeWindowIndex = process.argv.indexOf('--route-window')
+const routeWindow = routeWindowIndex < 0 ? undefined : process.argv[routeWindowIndex + 1]?.split(':').map(Number)
+if (routeWindowIndex >= 0 && (!routeWindow || routeWindow.length !== 2 || !routeWindow.every(Number.isFinite)
+  || routeWindow[0] < 0 || routeWindow[1] > 6985.531 || routeWindow[0] >= routeWindow[1]
+  || stationRepetitions === undefined || stationOverride === undefined))
+  throw new Error('--route-window は--stationと--station-repetitionsとともに開始:終了駅程を指定してください')
 const forestCellSizeIndex = process.argv.indexOf('--forest-cell-size')
 const forestCellSize = forestCellSizeIndex < 0 ? undefined : Number(process.argv[forestCellSizeIndex + 1])
 if (forestCellSizeIndex >= 0 && ![64, 96].includes(forestCellSize))
@@ -38,6 +51,15 @@ const izuChunkSize = izuChunkSizeIndex < 0 ? undefined : Number(process.argv[izu
 if (izuChunkSizeIndex >= 0 && ![20, 40, 80].includes(izuChunkSize))
   throw new Error('--izu-chunk-size は20、40、80のいずれかを指定してください')
 const traceDiagnostic = !!traceFile || process.argv.includes('--frame-trace')
+const disableShaderErrorCheck = process.argv.includes('--disable-shader-error-check')
+if (disableShaderErrorCheck && !traceDiagnostic)
+  throw new Error('--disable-shader-error-check はフレーム診断と併用してください')
+const precompileScene = process.argv.includes('--precompile-scene')
+if (precompileScene && !traceDiagnostic)
+  throw new Error('--precompile-scene はフレーム診断と併用してください')
+const prewarmRoute = process.argv.includes('--prewarm-route')
+if (prewarmRoute && !native)
+  throw new Error('--prewarm-route はネイティブ計測と併用してください')
 if (traceFile) {
   try { await access(traceFile); throw new Error('トレース出力先が既に存在します') }
   catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -120,9 +142,20 @@ const receiver = createServer((request, response) => {
         acceptReport(report)
         return
       }
-      const stationCount = traceFirst || stationOverride !== undefined ? 1 : native && !quick ? 9 : 3
+      if (precompileScene && (!report.shaderPrecompile?.ready || report.shaderPrecompile.error
+        || !Number.isFinite(report.shaderPrecompile.durationMs)
+        || !Number.isInteger(report.shaderPrecompile.programCount) || report.shaderPrecompile.programCount <= 0)) {
+        throw new Error('シーンの事前コンパイル検証に失敗しました: ' + JSON.stringify(report.shaderPrecompile))
+      }
+      if (prewarmRoute && (!report.routePrewarm?.ready || !Number.isFinite(report.routePrewarm.durationMs)
+        || !Array.isArray(report.routePrewarm.distances) || report.routePrewarm.distances.length < 2)) {
+        throw new Error('経路の事前描画検証に失敗しました: ' + JSON.stringify(report.routePrewarm))
+      }
+      const stationCount = traceFirst ? 1 : stationRepetitions ?? (stationOverride !== undefined ? 1 : native && !quick ? 9 : 3)
       if (!Array.isArray(report.results) || report.results.length !== stationCount
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
+        || (routeWindow && report.results.some(({ routeWindow: measured }) => !Number.isInteger(measured?.frames)
+          || measured.frames <= 0 || !Number.isInteger(measured?.overBudgetCount) || measured.overBudgetCount < 0))
         || report.collisionChecks?.length !== stationCount || report.collisionChecks.some(({ roadError, terrainError }) =>
           roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)
         || report.shadowChecks?.length !== stationCount || report.shadowChecks.some(({ anchorError, directionAgreement, enabled, mapReady }) =>
@@ -181,10 +214,15 @@ try {
   if (process.argv.includes('--draw-breakdown')) browserUrl.searchParams.set('diagnose', '1')
   if (process.argv.includes('--frame-trace') || traceFile) browserUrl.searchParams.set('frame-trace', '1')
   if (traceFirst) browserUrl.searchParams.set('trace-first', '1')
+  if (disableShaderErrorCheck) browserUrl.searchParams.set('disable-shader-error-check', '1')
+  if (precompileScene) browserUrl.searchParams.set('precompile-scene', '1')
+  if (prewarmRoute) browserUrl.searchParams.set('prewarm-route', '1')
   if (stationOverride !== undefined) {
     browserUrl.searchParams.set('station', String(stationOverride))
-    browserUrl.searchParams.set('single-station', '1')
+    if (stationRepetitions === undefined) browserUrl.searchParams.set('single-station', '1')
   }
+  if (stationRepetitions !== undefined) browserUrl.searchParams.set('station-repetitions', String(stationRepetitions))
+  if (routeWindow !== undefined) browserUrl.searchParams.set('route-window', routeWindow.join(':'))
   if (forestCellSize !== undefined) browserUrl.searchParams.set('forest-cell-size', String(forestCellSize))
   if (terrainBatchSize !== undefined) browserUrl.searchParams.set('terrain-batch-size', String(terrainBatchSize))
   if (izuChunkSize !== undefined) browserUrl.searchParams.set('izu-chunk-size', String(izuChunkSize))
@@ -195,7 +233,9 @@ try {
   if (motion) browserUrl.searchParams.set('motion', motion)
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    ...(traceFile ? ['--trace-startup-format=json', '--trace-startup=v8,disabled-by-default-v8.gc,devtools.timeline,blink.user_timing',
+    ...(traceFile ? ['--trace-startup-format=json', `--trace-startup=${traceGpuScheduler
+      ? 'v8,disabled-by-default-v8.gc,devtools.timeline,blink.user_timing,toplevel,sequence_manager,renderer.scheduler,gpu,disabled-by-default-gpu.service,viz'
+      : 'v8,disabled-by-default-v8.gc,devtools.timeline,blink.user_timing'}`,
       `--trace-startup-duration=${quick ? 20 : 45}`, `--trace-startup-file=${traceFile}`] : []),
     ...(native ? ['--enable-gpu', ...(quick || throughput ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])]
       : ['--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
@@ -205,7 +245,7 @@ try {
   timer = setTimeout(() => rejectReport(new Error('描画計測が時間内に完了しませんでした')), native ? 900000 : 240000)
   const report = await reportPromise
   // 最初の地点の診断でも、Chromeがトレースを保存するまで待つ。
-  if (traceFirst) {
+  if (traceFile) {
     let saved = false
     for (let attempt = 0; attempt < 240; attempt++) {
       try { await access(traceFile); saved = true; break } catch {}
@@ -218,6 +258,7 @@ try {
     const assessment = traceDiagnostic ? 'hold' : assessNativeRender(report.results, { quick, hardware: report.native?.hardware })
     const scope = motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
     const sampleScope = traceFirst ? '・1地点・診断'
+      : stationRepetitions !== undefined ? `・1地点・${stationRepetitions}回`
       : stationOverride !== undefined ? (quick ? '・1地点・予備計測' : '・1地点・1回')
       : quick ? '・予備計測' : '・各3回'
     report.assessment = { budgetMs, scope: scope + sampleScope + (throughput ? '・制限解除指定' : '') + (traceDiagnostic ? '・トレース診断' : ''),

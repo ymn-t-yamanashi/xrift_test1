@@ -80,6 +80,16 @@ const enduranceBench = nativeBench && new URLSearchParams(location.search).get('
 const throughputBench = nativeBench && new URLSearchParams(location.search).get('throughput') === '1'
 const motionBench = nativeBench ? new URLSearchParams(location.search).get('motion') : null
 const traceBench = new URLSearchParams(location.search).get('frame-trace') === '1'
+const disableShaderErrorCheck = new URLSearchParams(location.search).get('disable-shader-error-check') === '1'
+if (disableShaderErrorCheck && !traceBench) throw new Error('シェーダー検証の切替にはフレーム診断が必要です')
+const precompileScene = new URLSearchParams(location.search).get('precompile-scene') === '1'
+if (precompileScene && !traceBench) throw new Error('シーンの事前コンパイルにはフレーム診断が必要です')
+const prewarmRoute = new URLSearchParams(location.search).get('prewarm-route') === '1'
+const shaderPrecompileState = { ready: !precompileScene, durationMs: null as number | null,
+  programCount: null as number | null, parallelCompile: false, error: null as string | null }
+const routePrewarmState = { ready: !prewarmRoute, distances: [] as number[], renderMs: [] as number[],
+  startedAt: null as number | null, durationMs: null as number | null }
+const routePrewarmSpacingMeters = 50
 const selectedForestCellSize = new URLSearchParams(location.search).get('forest-cell-size')
 const forestCellSize: 64 | 96 = selectedForestCellSize === '64' ? 64 : 96
 if (selectedForestCellSize && selectedForestCellSize !== '64' && selectedForestCellSize !== '96')
@@ -96,16 +106,94 @@ const stationOverrideValue = new URLSearchParams(location.search).get('station')
 const selectedStation = stationOverrideValue === null ? undefined : Number(stationOverrideValue)
 if (selectedStation !== undefined && (!Number.isFinite(selectedStation) || selectedStation < 0 || selectedStation > COURSE_END_DISTANCE_METERS))
   throw new Error('ベンチ駅程が道路の範囲外です')
+const stationRepetitionsValue = new URLSearchParams(location.search).get('station-repetitions')
+const stationRepetitions = stationRepetitionsValue === null ? undefined : Number(stationRepetitionsValue)
+if (stationRepetitionsValue !== null && (!Number.isInteger(stationRepetitions) || stationRepetitions! < 1 || stationRepetitions! > 12 || selectedStation === undefined))
+  throw new Error('station-repetitions は駅程指定とともに1〜12を指定してください')
+const routeWindowValue = new URLSearchParams(location.search).get('route-window')
+const routeWindow = routeWindowValue === null ? undefined : routeWindowValue.split(':').map(Number)
+if (routeWindowValue !== null && (!routeWindow || routeWindow.length !== 2 || !routeWindow.every(Number.isFinite)
+  || routeWindow[0] < 0 || routeWindow[1] > COURSE_END_DISTANCE_METERS || routeWindow[0] >= routeWindow[1]
+  || selectedStation === undefined || stationRepetitions === undefined))
+  throw new Error('route-window は駅程反復指定とともに有効な開始・終了駅程を指定してください')
 const singleStation = new URLSearchParams(location.search).get('single-station') === '1'
 const traceFirst = new URLSearchParams(location.search).get('trace-first') === '1'
 const sceneTreeBench = new URLSearchParams(location.search).get('scene-tree') === '1'
 const guardrailPhysicsBench = new URLSearchParams(location.search).get('guardrail-physics') === '1'
+
+function ProgramQueryProbe() {
+  const renderer = useThree(state => state.gl)
+  const scene = useThree(state => state.scene)
+  const camera = useThree(state => state.camera)
+  useLayoutEffect(() => {
+    if (!traceBench && !precompileScene) return
+    const context = renderer.getContext()
+    const parameterNames = new Map<number, string>([
+      [context.ACTIVE_ATTRIBUTES, 'ACTIVE_ATTRIBUTES'], [context.ACTIVE_UNIFORMS, 'ACTIVE_UNIFORMS'],
+      [context.LINK_STATUS, 'LINK_STATUS'], [context.VALIDATE_STATUS, 'VALIDATE_STATUS'],
+      [context.TRANSFORM_FEEDBACK_VARYINGS, 'TRANSFORM_FEEDBACK_VARYINGS'],
+      [context.ACTIVE_UNIFORM_BLOCKS, 'ACTIVE_UNIFORM_BLOCKS'],
+    ])
+    const parallelCompile = context.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR?: number } | null
+    if (parallelCompile?.COMPLETION_STATUS_KHR !== undefined)
+      parameterNames.set(parallelCompile.COMPLETION_STATUS_KHR, 'COMPLETION_STATUS_KHR')
+    const methods = ['getProgramParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'getShaderParameter'] as const
+    const bindings = context as unknown as Record<string, (...args: unknown[]) => unknown>
+    const originals = new Map<string, (...args: unknown[]) => unknown>()
+    for (const method of methods) {
+      const methodOriginal = bindings[method]
+      originals.set(method, methodOriginal)
+      const tracked = (...args: unknown[]) => {
+        const started = performance.now()
+        const result = Reflect.apply(methodOriginal, context, args)
+        const duration = performance.now() - started
+        if (duration >= 0.2) {
+          const detail = method === 'getProgramParameter' && typeof args[1] === 'number'
+            ? `-${parameterNames.get(args[1]) ?? `UNKNOWN_${args[1]}`}` : ''
+          performance.mark(`xrift-webgl-call-${method}${detail}-${duration.toFixed(2)}ms`)
+        }
+        return result
+      }
+      bindings[method] = tracked
+    }
+    const previousCheck = renderer.debug.checkShaderErrors
+    if (disableShaderErrorCheck) renderer.debug.checkShaderErrors = false
+    if (precompileScene) {
+      shaderPrecompileState.parallelCompile = renderer.extensions.has('KHR_parallel_shader_compile')
+      if (typeof renderer.compileAsync !== 'function') {
+        shaderPrecompileState.error = 'WebGLRenderer.compileAsync がありません'
+        shaderPrecompileState.ready = true
+      } else {
+        const started = performance.now()
+        void renderer.compileAsync(scene, camera).then(() => {
+          shaderPrecompileState.durationMs = performance.now() - started
+          shaderPrecompileState.programCount = renderer.info.programs?.length ?? null
+          performance.mark(`xrift-scene-precompile-${shaderPrecompileState.durationMs.toFixed(0)}ms`)
+          shaderPrecompileState.ready = true
+        }).catch(error => {
+          shaderPrecompileState.error = error instanceof Error ? error.message : String(error)
+          shaderPrecompileState.ready = true
+        })
+      }
+    }
+    return () => {
+      for (const method of methods) {
+        if (bindings[method] !== originals.get(method)) bindings[method] = originals.get(method)!
+      }
+      if (disableShaderErrorCheck) renderer.debug.checkShaderErrors = previousCheck
+    }
+  }, [renderer, scene, camera])
+  return null
+}
+
 const nativeDuration = enduranceBench ? 30000 : quickBench ? 5000 : 30000
 const baseStations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
   : thicketBench ? [1190, 3700, 4215] : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 if (selectedStation !== undefined) baseStations.splice(0, baseStations.length, selectedStation)
-const stations = traceFirst || singleStation ? [baseStations[0]]
+const stations = traceFirst ? [baseStations[0]]
+  : stationRepetitions !== undefined ? Array.from({ length: stationRepetitions }, () => baseStations[0])
+  : singleStation ? [baseStations[0]]
   : nativeBench && !quickBench ? [...baseStations, ...baseStations, ...baseStations] : baseStations
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
@@ -482,7 +570,9 @@ function RenderProbe() {
   const { teleport } = useTeleport()
   const frameStart = useRef(0)
   const previousFrameStart = useRef(0)
-  const slowFrames = useRef<Array<{ startStation: number; fromRouteDistance: number; toRouteDistance: number; direction: number | null; frame: number; interval: number; previousSubmit: number; beforeRender: number; previousUploads: ReturnType<ReturnType<typeof createGlSubmitTrace>['finish']> }>>([])
+  const slowFrames = useRef<Array<{ startStation: number; fromRouteDistance: number; toRouteDistance: number; direction: number | null;
+    frame: number; renderFrameId: number; interval: number; previousSubmit: number; beforeRender: number;
+    gpuTimeMs: number | null; previousUploads: ReturnType<ReturnType<typeof createGlSubmitTrace>['finish']> }>>([])
   type OverBudgetFrame = { frame: number; fromRouteDistance: number; toRouteDistance: number; direction: number | null; interval: number }
   const glTrace = useRef<ReturnType<typeof createGlSubmitTrace> | null>(null)
   const previousUploads = useRef<ReturnType<ReturnType<typeof createGlSubmitTrace>['finish']>>([])
@@ -491,7 +581,8 @@ function RenderProbe() {
   useFrame(() => {
     if (traceBench) { previousFrameStart.current = frameStart.current; frameStart.current = performance.now() }
   }, -1000)
-  const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as FrameCounters | null,
+  const state = useRef({ station: 0, frame: 0, lastTime: 0, lastRenderStart: 0, lastRenderEnd: 0,
+    previous: null as FrameCounters | null, gpuFrameResults: new Map<number, number>(),
     previousRouteDistance: stations[0],
     stationStart: 0, sampleStart: 0, renderer: null as string | null, gpuSamples: [] as number[],
     sun: null as DirectionalLight | null,
@@ -506,12 +597,41 @@ function RenderProbe() {
     shadowSamples: [] as Array<{ station: number; draws: number; triangles: number }>,
     shadowValidation: null as null | { staticDifference: number; movingDifference: number },
     breakdowns: [] as Array<{ distance: number; meshes: unknown; draws: unknown }>,
-    overBudgetCount: 0,
+    overBudgetCount: 0, routeWindowFrames: 0, routeWindowOverBudgetCount: 0,
     overBudgetFrames: [] as OverBudgetFrame[],
-    results: [] as Array<{ distance: number; overBudgetCount: number; overBudgetFrames?: OverBudgetFrame[]; metrics: ReturnType<FrameSamples['summarize']> }>, done: false })
+    results: [] as Array<{ distance: number; overBudgetCount: number; routeWindow?: { frames: number; overBudgetCount: number };
+      overBudgetFrames?: OverBudgetFrame[]; metrics: ReturnType<FrameSamples['summarize']> & {
+        gpuQueryPending: number; gpuQuerySkipped: number; gpuQueryDisjoint: number } }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
+    if (precompileScene && !shaderPrecompileState.ready) return
+    if (prewarmRoute && !routePrewarmState.ready) {
+      if (routePrewarmState.startedAt === null) routePrewarmState.startedAt = performance.now()
+      const start = stations[current.station]
+      const eyeHeight = motionBench === 'fly' ? 13.65 : 1.65
+      const distance = Math.min(COURSE_END_DISTANCE_METERS, routePrewarmState.distances.length * routePrewarmSpacingMeters)
+      const point = getRoadRenderPointAtDistance(distance)
+      const ahead = getRoadRenderPointAtDistance(Math.min(COURSE_END_DISTANCE_METERS, distance + 18))
+      camera.position.set(point.x, point.y + eyeHeight, point.z)
+      camera.lookAt(ahead.x, ahead.y + eyeHeight - 0.25, ahead.z)
+      camera.updateMatrixWorld()
+      const renderStart = performance.now()
+      gl.render(scene, camera)
+      routePrewarmState.distances.push(distance)
+      routePrewarmState.renderMs.push(performance.now() - renderStart)
+      const reset = getRoadRenderPointAtDistance(start)
+      const resetAhead = getRoadRenderPointAtDistance(Math.min(COURSE_END_DISTANCE_METERS, start + 18))
+      camera.position.set(reset.x, reset.y + eyeHeight, reset.z)
+      camera.lookAt(resetAhead.x, resetAhead.y + eyeHeight - 0.25, resetAhead.z)
+      camera.updateMatrixWorld()
+      if (distance === COURSE_END_DISTANCE_METERS) {
+        routePrewarmState.durationMs = performance.now() - routePrewarmState.startedAt
+        routePrewarmState.ready = true
+        performance.mark('xrift-route-prewarm-complete')
+      }
+      return
+    }
     if (sceneTreeBench && !sceneTree.current && current.frame >= warmupFrames) sceneTree.current = getSceneTreeStats(scene)
     if (traceBench && !glTrace.current) glTrace.current = createGlSubmitTrace(gl.getContext())
     if (current.frame === 0) current.stationStart = performance.now()
@@ -635,23 +755,38 @@ function RenderProbe() {
     const timedSampling = hardware || enduranceBench
     const sampling = current.frame > warmupFrames && (!timedSampling || now - current.stationStart >= 2000)
     if (sampling && !current.sampleStart) current.sampleStart = now
-    if (sampling && current.gpuTimer && current.samples.length % 30 === 0)
-      current.gpuSamples.push(...current.gpuTimer.poll())
+    if (sampling && current.gpuTimer && (traceBench || current.samples.length % 30 === 0)) {
+      for (const sample of current.gpuTimer.pollFrames()) {
+        current.gpuSamples.push(sample.milliseconds)
+        if (traceBench && sample.frame !== null) {
+          current.gpuFrameResults.set(sample.frame, sample.milliseconds)
+          for (const slow of slowFrames.current) if (slow.renderFrameId === sample.frame) slow.gpuTimeMs = sample.milliseconds
+        }
+      }
+    }
     if (current.previous && sampling && (!hardware || now > current.sampleStart)) {
       const interval = now - current.lastTime
+      const inRouteWindow = routeWindow !== undefined && current.previousRouteDistance >= routeWindow[0]
+        && current.previousRouteDistance <= routeWindow[1]
+      if (inRouteWindow) current.routeWindowFrames++
       if (interval > 1000 / 120) {
         current.overBudgetCount++
-        if (traceBench) current.overBudgetFrames.push({ frame: current.frame,
+        if (inRouteWindow) current.routeWindowOverBudgetCount++
+      if (traceBench || prewarmRoute) current.overBudgetFrames.push({ frame: current.frame,
           fromRouteDistance: current.previousRouteDistance, toRouteDistance: routeDistance,
           direction: routeDirection, interval })
       }
       if (traceBench && now - current.lastTime > 1000 / 120 && slowFrames.current.length < 100) {
         const id = slowFrames.current.length
+        const renderFrameId = current.station * 1_000_000 + current.frame - 1
         if (previousFrameStart.current > 0) performance.mark(`xrift-frame-start-${id}`, { startTime: previousFrameStart.current })
+        if (current.lastRenderStart > 0) performance.mark(`xrift-render-start-${id}`, { startTime: current.lastRenderStart })
+        if (current.lastRenderEnd > 0) performance.mark(`xrift-render-end-${id}`, { startTime: current.lastRenderEnd })
         performance.mark(`xrift-slow-${id}-${(now - current.lastTime).toFixed(1)}ms`)
         slowFrames.current.push({ startStation: stations[current.station], fromRouteDistance: current.previousRouteDistance,
           toRouteDistance: routeDistance, direction: routeDirection, frame: current.frame, interval,
-          previousSubmit: current.previous.submit, beforeRender: now - frameStart.current, previousUploads: previousUploads.current })
+          renderFrameId, previousSubmit: current.previous.submit, beforeRender: now - frameStart.current,
+          gpuTimeMs: current.gpuFrameResults.get(renderFrameId) ?? null, previousUploads: previousUploads.current })
       }
       current.samples.push(interval, current.previous)
     }
@@ -702,12 +837,15 @@ function RenderProbe() {
       })
     }
     const start = performance.now()
-    const timeGpu = sampling && !!current.gpuTimer && current.samples.length % 30 === 0
-    if (timeGpu) current.gpuTimer?.begin()
+    const timeGpu = sampling && !!current.gpuTimer && (traceBench || current.samples.length % 30 === 0)
+    if (timeGpu) current.gpuTimer?.begin(current.station * 1_000_000 + current.frame)
     gl.render(scene, camera)
+    const renderEnd = performance.now()
     if (glTrace.current) previousUploads.current = glTrace.current.finish()
     if (timeGpu) current.gpuTimer?.end()
     const submit = performance.now() - start
+    current.lastRenderStart = start
+    current.lastRenderEnd = renderEnd
     if (shadowProbe === 'validate' && current.station === 0 && current.frame === warmupFrames + 1 && sun?.shadow.map) {
       const map = sun.shadow.map
       const read = () => {
@@ -751,17 +889,32 @@ function RenderProbe() {
     current.frame += 1
     if (timedSampling ? !current.sampleStart || now - current.sampleStart < nativeDuration : current.samples.length < sampleFrames) return
 
-    if (current.gpuTimer) current.gpuSamples.push(...current.gpuTimer.poll())
+    if (current.gpuTimer) {
+      for (const sample of current.gpuTimer.pollFrames()) {
+        current.gpuSamples.push(sample.milliseconds)
+        if (traceBench && sample.frame !== null) {
+          current.gpuFrameResults.set(sample.frame, sample.milliseconds)
+          for (const slow of slowFrames.current) if (slow.renderFrameId === sample.frame) slow.gpuTimeMs = sample.milliseconds
+        }
+      }
+    }
     const gpuTimes = current.gpuSamples.sort((a, b) => a - b)
+    const gpuQueryStatus = current.gpuTimer?.status() ?? { pending: 0, skipped: 0, disjoint: 0 }
     current.results.push({ distance: stations[current.station], overBudgetCount: current.overBudgetCount,
-      ...(traceBench ? { overBudgetFrames: current.overBudgetFrames } : {}), metrics: { ...current.samples.summarize(),
+      ...(routeWindow ? { routeWindow: { frames: current.routeWindowFrames, overBudgetCount: current.routeWindowOverBudgetCount } } : {}),
+      ...(traceBench || prewarmRoute ? { overBudgetFrames: current.overBudgetFrames } : {}), metrics: { ...current.samples.summarize(),
       gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null,
-      gpuMaxMs: gpuTimes.length ? gpuTimes[gpuTimes.length - 1] : null, shadowUpdates: current.shadowUpdates } })
+      gpuMaxMs: gpuTimes.length ? gpuTimes[gpuTimes.length - 1] : null, shadowUpdates: current.shadowUpdates,
+      gpuQueryPending: gpuQueryStatus.pending, gpuQuerySkipped: gpuQueryStatus.skipped,
+      gpuQueryDisjoint: gpuQueryStatus.disjoint } })
     current.shadowUpdates = 0
     current.overBudgetCount = 0
+    current.routeWindowFrames = 0
+    current.routeWindowOverBudgetCount = 0
     current.gpuTimer?.dispose()
     current.gpuTimer = null
     current.gpuSamples = []
+    current.gpuFrameResults.clear()
     current.overBudgetFrames = []
     current.sampleStart = 0
     current.station += 1
@@ -776,12 +929,15 @@ function RenderProbe() {
     const context = gl.getContext()
     const report = {
       viewport: [size.width, size.height], pixelRatio: gl.getPixelRatio(),
+      ...(precompileScene ? { shaderPrecompile: { ...shaderPrecompileState } } : {}),
+      ...(prewarmRoute ? { routePrewarm: { ...routePrewarmState } } : {}),
       ...(memoryProbe ? { gpuMemory: gpuMemory?.snapshot(), mobileEstimate: getMobileGraphicsEstimate(), shaderErrors } : {}),
-      benchmark: { budgetGraphics: new URLSearchParams(location.search).get('full') !== '1', forestCellSize, terrainBatchSize, izuChunkSize, selectedStation },
+      benchmark: { budgetGraphics: new URLSearchParams(location.search).get('full') !== '1', forestCellSize, terrainBatchSize,
+        izuChunkSize, selectedStation, stationRepetitions, routeWindow },
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       native: nativeBench ? { renderer: current.renderer, hardware, unthrottledRequested: quickBench || throughputBench, motion: motionBench ?? 'fixed',
-        sampleDurationMs: nativeDuration, repetitions: traceFirst || singleStation ? 1 : stations.length / baseStations.length } : null,
+        sampleDurationMs: nativeDuration, repetitions: traceFirst ? 1 : stationRepetitions ?? (singleStation ? 1 : stations.length / baseStations.length) } : null,
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       ...(traceBench ? { slowFrames: slowFrames.current } : {}),
       ...(sceneTreeBench ? { sceneTree: sceneTree.current } : {}),
@@ -804,6 +960,7 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <GpuMemoryProbe />
+      <ProgramQueryProbe />
       <World quality={new URLSearchParams(location.search).get('full') === '1' ? 'full' : 'auto'}
         benchmarkForestCellSize={forestCellSize} benchmarkTerrainBatchSize={terrainBatchSize} benchmarkIzuChunkSize={izuChunkSize} />
       {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || izuPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || windowPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || upperJunctionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}

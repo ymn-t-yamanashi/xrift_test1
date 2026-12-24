@@ -1,16 +1,24 @@
 // GPU時間は拡張が使える場合だけ非同期で取得する。
 type TimerExtension = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
+type TimedQuery = { query: WebGLQuery; frame: number | null }
+type GpuFrameSample = { frame: number | null; milliseconds: number }
 
 export const createGpuFrameTimer = (gl: WebGL2RenderingContext) => {
   const extension = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null
-  const pending: WebGLQuery[] = []
-  let active: WebGLQuery | null = null
+  const pending: TimedQuery[] = []
+  let active: TimedQuery | null = null
+  let skipped = 0
+  let disjoint = 0
   return {
     supported: !!extension,
-    begin() {
-      if (!extension || active || pending.length >= 8) return
-      active = gl.createQuery()
-      if (active) gl.beginQuery(extension.TIME_ELAPSED_EXT, active)
+    begin(frame: number | null = null) {
+      if (!extension || active) return
+      if (pending.length >= 8) { skipped += 1; return }
+      const query = gl.createQuery()
+      if (query) {
+        active = { query, frame }
+        gl.beginQuery(extension.TIME_ELAPSED_EXT, query)
+      } else skipped += 1
     },
     end() {
       if (!extension || !active) return
@@ -18,25 +26,28 @@ export const createGpuFrameTimer = (gl: WebGL2RenderingContext) => {
       pending.push(active)
       active = null
     },
-    poll() {
+    pollFrames(): GpuFrameSample[] {
       if (!extension || pending.length === 0) return []
-      const values: number[] = []
+      const values: GpuFrameSample[] = []
       if (gl.getParameter(extension.GPU_DISJOINT_EXT)) {
-        for (const query of pending) gl.deleteQuery(query)
+        disjoint += pending.length
+        for (const item of pending) gl.deleteQuery(item.query)
         pending.length = 0
         return values
       }
-      while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) {
-        const query = pending.shift()!
-        values.push(Number(gl.getQueryParameter(query, gl.QUERY_RESULT)) / 1e6)
-        gl.deleteQuery(query)
+      while (pending.length && gl.getQueryParameter(pending[0].query, gl.QUERY_RESULT_AVAILABLE)) {
+        const item = pending.shift()!
+        values.push({ frame: item.frame, milliseconds: Number(gl.getQueryParameter(item.query, gl.QUERY_RESULT)) / 1e6 })
+        gl.deleteQuery(item.query)
       }
       return values
     },
+    poll() { return this.pollFrames().map(sample => sample.milliseconds) },
+    status() { return { pending: pending.length, skipped, disjoint } },
     dispose() {
       if (extension && active) gl.endQuery(extension.TIME_ELAPSED_EXT)
-      if (active) gl.deleteQuery(active)
-      for (const query of pending) gl.deleteQuery(query)
+      if (active) gl.deleteQuery(active.query)
+      for (const item of pending) gl.deleteQuery(item.query)
       active = null
       pending.length = 0
     },
