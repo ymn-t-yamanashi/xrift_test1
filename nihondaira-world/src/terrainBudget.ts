@@ -2,8 +2,9 @@ import { BufferGeometry, Uint32BufferAttribute } from 'three'
 import { TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 
 // 道路と起伏を保持し、平滑な地表だけを2×2または4×4格子にまとめる。
+export type BudgetTerrainMode = 'terrain' | 'canopy' | 'collision'
 export const createBudgetTerrainGeometry = (
-  source: BufferGeometry, cellsX: number, cellsZ: number, cellStarts: Uint32Array, roadDistances: readonly number[], canopy = false,
+  source: BufferGeometry, cellsX: number, cellsZ: number, cellStarts: Uint32Array, roadDistances: readonly number[], mode: BudgetTerrainMode = 'terrain',
 ) => {
   const p = source.getAttribute('position'), color = source.getAttribute('color'), normal = source.getAttribute('normal')
   const index = source.getIndex()!, stride = cellsX + 1
@@ -23,15 +24,16 @@ export const createBudgetTerrainGeometry = (
       if (spans[(z + j) * cellsX + x + i] !== 1 || !regular(x + i, z + j)) return false
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       const v = vertex(x + i, z + j)
-      if (roadDistances[v] <= (canopy ? 25 : 80)) return false
+      if (roadDistances[v] <= (mode === 'canopy' ? 25 : 80)) return false
       const u = i / n, w = j / n
       const interpolate = (attribute: typeof p, axis: number) => u + w <= 1
         ? attribute.getComponent(a, axis) * (1 - u - w) + attribute.getComponent(b, axis) * u + attribute.getComponent(c, axis) * w
         : attribute.getComponent(d, axis) * (u + w - 1) + attribute.getComponent(b, axis) * (1 - w) + attribute.getComponent(c, axis) * (1 - u)
-      // 接続時の扇形分割も含め、元地形との差を最大0.4mに抑える。
-      if (Math.abs(p.getY(v) - interpolate(p, 1)) > (canopy ? 1.5 : 0.2)) return false
-      // 林冠は独自の色と法線を生成するため、地表の色と法線は照合しない。
-      if (canopy) continue
+      // 表示地形・林冠・衝突面ごとの高さ誤差上限を適用する。
+      const maxHeightError = mode === 'collision' ? 2 : mode === 'canopy' ? 1.5 : 0.2
+      if (Math.abs(p.getY(v) - interpolate(p, 1)) > maxHeightError) return false
+      // 林冠と衝突面は地表の色・法線を使わない。
+      if (mode !== 'terrain') continue
       for (let k = 0; k < 3; k++) {
         if (color && Math.abs(color.getComponent(v, k) - interpolate(color, k)) > 0.035) return false
         if (normal && Math.abs(normal.getComponent(v, k) - interpolate(normal, k)) > 0.06) return false
@@ -39,7 +41,8 @@ export const createBudgetTerrainGeometry = (
     }
     return true
   }
-  for (const n of [4, 2]) for (let z = 0; z + n <= cellsZ; z += n) for (let x = 0; x + n <= cellsX; x += n) {
+  const mergeSpans = mode === 'collision' ? [16, 8, 4, 2] : [4, 2]
+  for (const n of mergeSpans) for (let z = 0; z + n <= cellsZ; z += n) for (let x = 0; x + n <= cellsX; x += n) {
     if (!canMerge(x, z, n)) continue
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) spans[(z + j) * cellsX + x + i] = n
   }
@@ -79,7 +82,8 @@ export const createBudgetTerrainGeometry = (
   }
   for (let i = cellStarts[cellsX * cellsZ]; i < index.count; i++) indices.push(index.getX(i))
   const result = new BufferGeometry()
-  for (const [name, attribute] of Object.entries(source.attributes)) result.setAttribute(name, attribute)
+  if (mode === 'collision') result.setAttribute('position', p)
+  else for (const [name, attribute] of Object.entries(source.attributes)) result.setAttribute(name, attribute)
   result.setIndex(new Uint32BufferAttribute(indices, 1))
   return result
 }

@@ -21,7 +21,7 @@ source.setAttribute('position', new d.Float32BufferAttribute(positions, 3))
 source.setAttribute('color', new d.Float32BufferAttribute(colors, 3))
 source.setIndex(indices); source.computeVertexNormals()
 const reduced = d.createBudgetTerrainGeometry(source, n, n, Uint32Array.from(starts), distances)
-const canopySurface = d.createBudgetTerrainGeometry(source, n, n, Uint32Array.from(starts), distances, true)
+const canopySurface = d.createBudgetTerrainGeometry(source, n, n, Uint32Array.from(starts), distances, 'canopy')
 assert.ok(canopySurface.index.count <= reduced.index.count, '林冠用の地表を簡略化')
 const canopyVertices = new Set(Array.from(canopySurface.index.array))
 assert.ok(canopyVertices.has(30 * stride + 30), '林冠でも急な起伏を保持')
@@ -29,6 +29,13 @@ for (let z = 0; z <= 5; z++) for (let x = 0; x <= n; x++)
   assert.ok(canopyVertices.has(z * stride + x), '林冠用地表の道路近傍を保持')
 canopySurface.dispose()
 assert.ok(reduced.index.count < source.index.count / 2)
+const collisionSurface = d.createBudgetTerrainGeometry(source, n, n, Uint32Array.from(starts), distances, 'collision')
+assert.ok(collisionSurface.index.count <= reduced.index.count, '衝突面で表示色・法線による過剰な分割が残っています')
+assert.deepEqual(Object.keys(collisionSurface.attributes), ['position'], '衝突面に不要な属性があります')
+const collisionVertices = new Set(Array.from(collisionSurface.index.array))
+assert.ok(collisionVertices.has(30 * stride + 30), '衝突面で急な起伏が消えています')
+for (let z = 0; z <= 5; z++) for (let x = 0; x <= n; x++)
+  assert.ok(collisionVertices.has(z * stride + x), '衝突面の道路近傍が簡略化されています')
 const p = source.getAttribute('position'), idx = reduced.index, edges = new Map(), vertices = new Set()
 for (let i = 0; i < idx.count; i += 3) {
   const tri = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)]
@@ -62,9 +69,40 @@ for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
     const u = ((b[2] - c[2]) * (px - c[0]) + (c[0] - b[0]) * (pz - c[2])) / den
     const v = ((c[2] - a[2]) * (px - c[0]) + (a[0] - c[0]) * (pz - c[2])) / den, w = 1 - u - v
     if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue
-    assert.ok(Math.abs(u * a[1] + v * b[1] + w * c[1] - expected) <= 0.401)
+    assert.ok(Math.abs(u * a[1] + v * b[1] + w * c[1] - expected) <= 0.201)
     found = true; break
   }
   assert.ok(found, '地表に穴がない')
 }
-console.log('省メモリ地形検証成功: 起伏・道路・全境界・高さ誤差')
+const collisionTriangles = []
+for (let i = 0; i < collisionSurface.index.count; i += 3) {
+  collisionTriangles.push([collisionSurface.index.getX(i), collisionSurface.index.getX(i + 1), collisionSurface.index.getX(i + 2)]
+    .map(v => [p.getX(v), p.getY(v), p.getZ(v)]))
+}
+const sampleSourceHeight = (x, z) => {
+  const ix = Math.min(n - 1, Math.floor(x)), iz = Math.min(n - 1, Math.floor(z))
+  const u = x - ix, v = z - iz, a = iz * stride + ix, b = a + 1, c = a + stride, e = c + 1
+  return u + v <= 1
+    ? p.getY(a) * (1 - u - v) + p.getY(b) * u + p.getY(c) * v
+    : p.getY(e) * (u + v - 1) + p.getY(b) * (1 - v) + p.getY(c) * (1 - u)
+}
+let collisionMaxError = 0
+for (let z2 = 0; z2 <= n * 2; z2++) for (let x2 = 0; x2 <= n * 2; x2++) {
+  const x = x2 / 2, z = z2 / 2, px = 10 + x * 5, pz = 10 + z * 5
+  const expected = sampleSourceHeight(x, z)
+  let found = false
+  for (const [a, b, c] of collisionTriangles) {
+    if (px < Math.min(a[0], b[0], c[0]) || px > Math.max(a[0], b[0], c[0])
+      || pz < Math.min(a[2], b[2], c[2]) || pz > Math.max(a[2], b[2], c[2])) continue
+    const den = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2])
+    const u = ((b[2] - c[2]) * (px - c[0]) + (c[0] - b[0]) * (pz - c[2])) / den
+    const v = ((c[2] - a[2]) * (px - c[0]) + (a[0] - c[0]) * (pz - c[2])) / den, w = 1 - u - v
+    if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue
+    collisionMaxError = Math.max(collisionMaxError, Math.abs(u * a[1] + v * b[1] + w * c[1] - expected))
+    found = true; break
+  }
+  assert.ok(found, '衝突面に穴があります')
+}
+assert.ok(collisionMaxError <= 2.001, `衝突面の高さ誤差が上限を超えます: ${collisionMaxError}`)
+console.log(`省メモリ地形検証成功: 起伏・道路・全境界 / 衝突面${collisionSurface.index.count / 3}三角形・格子間を含む最大差${collisionMaxError.toFixed(3)}m`)
+collisionSurface.dispose()

@@ -12,7 +12,7 @@ const bundle = await build({ stdin: {
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const geometries = d.createTerrainGeometry(d.ROAD_RENDER_POINTS, true, true)
 const terrain = geometries.terrain
-const mobileTerrain = geometries.distant
+const mobileTerrain = geometries.collisionSurface
 assert.ok(mobileTerrain, 'モバイル簡略地形がありません')
 const parking = d.createSummitParkingSurface(d.ROAD_RENDER_POINTS)
 const verifySplit = source => {

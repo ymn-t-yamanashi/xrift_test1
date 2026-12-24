@@ -147,6 +147,7 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
   geometry.setAttribute('uv', new BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new BufferAttribute(colors, 3))
   const distant = cellStarts ? (budget ? createBudgetTerrainGeometry : createDistantTerrainGeometry)(geometry, cellsX, cellsZ, cellStarts, roadDistances) : null
-  const canopySurface = cellStarts && budget ? createBudgetTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances, true) : null
-  return { terrain: geometry, drainage: drainageGeometry, distant, canopySurface }
+  const canopySurface = cellStarts && budget ? createBudgetTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances, 'canopy') : null
+  const collisionSurface = cellStarts && budget ? createBudgetTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances, 'collision') : null
+  return { terrain: geometry, drainage: drainageGeometry, distant, canopySurface, collisionSurface }
 }

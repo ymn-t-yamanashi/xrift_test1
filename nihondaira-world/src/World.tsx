@@ -2565,6 +2565,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     geometries.terrain.dispose()
     geometries.distant?.dispose()
     geometries.canopySurface?.dispose()
+    geometries.collisionSurface?.dispose()
     geometries.drainage.dispose()
     terrainMaterial.dispose()
     horizonMaterial.dispose()
@@ -3576,9 +3577,14 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   const roadOcclusion = useMemo(() => budgetGraphics
     ? createRoadOcclusion(terrain.terrain, ROAD_RENDER_POINTS, getTerrainPlacementGrid(ROAD_RENDER_POINTS))
     : undefined, [budgetGraphics, terrain])
-  const summitCollision = useMemo(() => splitSummitTerrainCollision(
-    budgetGraphics ? terrain.distant ?? terrain.terrain : terrain.terrain, parking,
-  ), [budgetGraphics, terrain, parking])
+  const summitCollision = useMemo(() => {
+    const result = splitSummitTerrainCollision(
+      budgetGraphics ? terrain.collisionSurface ?? terrain.distant ?? terrain.terrain : terrain.terrain, parking,
+    )
+    // Collision arrays now own their compact copy; release the temporary, much larger index.
+    if (budgetGraphics && terrain.collisionSurface) terrain.collisionSurface.setIndex(null)
+    return result
+  }, [budgetGraphics, terrain, parking])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
@@ -3593,7 +3599,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   useLayoutEffect(() => {
     if (!budgetGraphics || !qualityRoot.current) return
     const sourceCpuBytesReleased = releaseMobileTerrainSourceBuffers(
-      terrain.terrain, terrain.distant, terrain.canopySurface,
+      terrain.terrain, terrain.distant, terrain.canopySurface, terrain.collisionSurface,
     )
     const prepared = prepareMobileGraphics(qualityRoot.current, sourceCpuBytesReleased)
     return () => prepared.dispose()
