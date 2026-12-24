@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Frustum, Matrix4, Vector3, type Group, type Mesh } from 'three'
+import { Frustum, Matrix4, Vector3, type BufferGeometry, type Group, type Mesh } from 'three'
 import { createStaticGeometryBatches, mergeStaticGeometryEntries, type StaticGeometryEntry } from '../staticGeometryBatches'
 import type { RoadOcclusion } from '../mobileGraphics'
 import { cacheStaticMeshGroup } from '../staticMeshGroup'
@@ -18,8 +18,9 @@ const StaticBatch = ({ batch, register }: { batch: Batch; register: (key: string
 }
 
 // 大区画が視野外なら、その中の地形・林冠メッシュを描画対象から外す。
-export const BudgetTerrainBatches = ({ entries, roadOcclusion, batchSize = 384 }: {
+export const BudgetTerrainBatches = ({ entries, roadOcclusion, batchSize = 384, sourceGeometries = [] }: {
   entries: readonly StaticGeometryEntry[]; roadOcclusion?: RoadOcclusion; batchSize?: 384 | 480
+  sourceGeometries?: readonly BufferGeometry[]
 }) => {
   const root = useRef<Group>(null), groups = useRef(new Map<string, Group>())
   const scene = useThree(state => state.scene)
@@ -109,5 +110,7 @@ export const BudgetTerrainBatches = ({ entries, roadOcclusion, batchSize = 384 }
       restoreVisibility()
     }
   }, [scene, batches, scratch, restoreVisibility, roadOcclusion, cameraPosition, occlusionByMesh, gpuResident])
-  return <group ref={root}>{batches.map(batch => <StaticBatch key={batch.key} batch={batch} register={register} />)}</group>
+  return <group ref={root} userData={{ mobileSourceGeometries: sourceGeometries }}>
+    {batches.map(batch => <StaticBatch key={batch.key} batch={batch} register={register} />)}
+  </group>
 }

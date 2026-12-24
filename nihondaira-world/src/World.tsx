@@ -50,7 +50,7 @@ import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeM
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { compactGeometry, createRoadOcclusion, releaseMobileTerrainSourceBuffers, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
 import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
@@ -2546,6 +2546,9 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     ...surroundingCells.map(({ key, geometry }) => ({ key: `surroundings-${key}`, name: 'surroundings', geometry, material: horizonMaterial })),
     ...forestCanopyCells.map(({ key, geometry, layer }) => ({ key: `canopy-${layer}-${key}`, name: `forest-canopy-${layer}`, geometry, material: forestCanopyMaterial })),
   ], [mobile, terrainCells, horizonCells, surroundingCells, forestCanopyCells, terrainMaterial, horizonMaterial, forestCanopyMaterial])
+  const mobileSourceGeometries = useMemo(() => mobile ? [
+    geometries.terrain, geometries.distant, geometries.canopySurface, geometries.collisionSurface, ...forestCanopies,
+  ].filter((geometry): geometry is BufferGeometry => !!geometry) : [], [geometries, forestCanopies, mobile])
   const colliders = useMemo(() => [geometries.drainage, horizon, surroundings].flatMap((geometry) => {
     const position = geometry.getAttribute('position')
     const index = geometry.getIndex()
@@ -2581,7 +2584,8 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       <TrimeshCollider args={terrainCollision} />
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
-        {mobile ? <BudgetTerrainBatches entries={budgetEntries} roadOcclusion={roadOcclusion} batchSize={batchSize} /> : <>
+        {mobile ? <BudgetTerrainBatches entries={budgetEntries} roadOcclusion={roadOcclusion}
+          sourceGeometries={mobileSourceGeometries} batchSize={batchSize} /> : <>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
         {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
         {surroundingCells.map(({ key, geometry }) => <mesh key={`surroundings-${key}`} name="surroundings" geometry={geometry} material={horizonMaterial} dispose={null} />)}
@@ -3598,10 +3602,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
     if (!budgetGraphics || !qualityRoot.current) return
-    const sourceCpuBytesReleased = releaseMobileTerrainSourceBuffers(
-      terrain.terrain, terrain.distant, terrain.canopySurface, terrain.collisionSurface,
-    )
-    const prepared = prepareMobileGraphics(qualityRoot.current, sourceCpuBytesReleased)
+    const prepared = prepareMobileGraphics(qualityRoot.current)
     return () => prepared.dispose()
   }, [budgetGraphics, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])

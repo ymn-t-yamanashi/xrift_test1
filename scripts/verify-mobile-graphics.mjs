@@ -172,6 +172,32 @@ assert.equal(material.normalMap, auxiliary); assert.equal(texture.image.width, 2
 const preparedAgain = d.prepareMobileGraphics(root)
 assert.equal(texture.image.width, 96)
 preparedAgain.dispose(); assert.equal(mesh.geometry, sparse); assert.equal(material.normalMap, auxiliary)
+const sharedTerrainSource = new d.BufferGeometry()
+sharedTerrainSource.setAttribute('position', new d.Float32BufferAttribute([0,0,0, 1,0,0, 1,0,1, 0,0,1], 3))
+sharedTerrainSource.setAttribute('color', new d.Float32BufferAttribute([1,0,0, 0,1,0, 0,0,1, 1,1,1], 3))
+sharedTerrainSource.setIndex([0, 1, 2, 0, 2, 3])
+const terrainCell = new d.BufferGeometry()
+terrainCell.setAttribute('position', sharedTerrainSource.getAttribute('position'))
+terrainCell.setAttribute('color', sharedTerrainSource.getAttribute('color'))
+terrainCell.setIndex([0, 1, 2]); terrainCell.computeBoundingBox()
+const terrainRoot = new d.Group()
+terrainRoot.userData.mobileSourceGeometries = [sharedTerrainSource]
+const terrainMesh = new d.Mesh(terrainCell, new d.MeshBasicMaterial())
+terrainMesh.name = 'terrain'; terrainRoot.add(terrainMesh)
+const expectedReleasedBytes = sharedTerrainSource.getAttribute('position').array.byteLength
+  + sharedTerrainSource.getAttribute('color').array.byteLength
+  + sharedTerrainSource.index.array.byteLength + terrainCell.index.array.byteLength
+const terrainPrepared = d.prepareMobileGraphics(terrainRoot)
+assert.equal(sharedTerrainSource.getAttribute('position'), undefined, '地形生成元の位置バッファが残っています')
+assert.equal(terrainCell.getAttribute('position'), undefined, '分割セルが共有元バッファを保持しています')
+assert.equal(terrainCell.index, null, '分割セルの一時インデックスが残っています')
+assert.equal(terrainMesh.geometry.getAttribute('position').count, 3, '描画用の複製形状がありません')
+assert.equal(d.getMobileGraphicsEstimate().sourceCpuBytesReleased, expectedReleasedBytes, '共有バッファを一度だけ集計')
+const compactTerrainMesh = terrainMesh.geometry
+terrainPrepared.dispose()
+assert.equal(terrainMesh.geometry, compactTerrainMesh, '解放済みの元形状へ戻していません')
+assert.equal(terrainMesh.geometry.getAttribute('position').count, 3)
+terrainMesh.material.dispose(); terrainMesh.geometry.dispose()
 const nearGeometry = new d.BoxGeometry(1, 2, 1), farGeometry = new d.BoxGeometry(1, 1, 1)
 const treeMaterial = new d.MeshBasicMaterial()
 const cell = d.createBudgetTreeCell([{ matrix: new d.Matrix4().makeTranslation(10, 0, 10), color: new d.Color(0xffffff) }],

@@ -6,26 +6,24 @@ export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
 export const MOBILE_TEXTURE_MAX_SIZE = 96
 let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; sourceCpuBytesReleased: number; geometryBreakdown: Record<string, number> } | undefined
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
+const releasedMobileCpuBuffers = new WeakSet<object>()
 
 // モバイル描画へ複製した後、地形構築だけに使った元バッファを解放する。
 export const releaseMobileTerrainSourceBuffers = (...sources: Array<BufferGeometry | null | undefined>) => {
   const geometries = [...new Set(sources.filter((geometry): geometry is BufferGeometry => !!geometry))]
-  const previous = Math.max(0, ...geometries.map(geometry => Number(geometry.userData.mobileSourceCpuBytesReleased) || 0))
-  if (previous > 0) return previous
-  const buffers = new Set<ArrayBufferLike>()
-  let bytes = 0
+  let total = Math.max(0, ...geometries.map(geometry => Number(geometry.userData.mobileSourceCpuBytesReleased) || 0))
   for (const geometry of geometries) for (const attribute of [...Object.values(geometry.attributes), geometry.index]) {
-    if (attribute && !buffers.has(attribute.array.buffer)) {
-      buffers.add(attribute.array.buffer)
-      bytes += attribute.array.byteLength
+    if (attribute && !releasedMobileCpuBuffers.has(attribute.array.buffer)) {
+      releasedMobileCpuBuffers.add(attribute.array.buffer)
+      total += attribute.array.byteLength
     }
   }
   for (const geometry of geometries) {
     for (const name of Object.keys(geometry.attributes)) geometry.deleteAttribute(name)
     geometry.setIndex(null)
-    geometry.userData.mobileSourceCpuBytesReleased = bytes
+    geometry.userData.mobileSourceCpuBytesReleased = total
   }
-  return bytes
+  return total
 }
 
 // 既定では端末を問わず同じメモリ予算を使う。高品質版は比較計測用。
@@ -188,15 +186,19 @@ const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMa
   'emissiveMap', 'displacementMap', 'lightMap', 'specularMap'] as const
 
 // モバイル専用。描画前に世界所有のテクスチャを縮小し、補助マップと影を省く。
-export const prepareMobileGraphics = (root: Object3D, sourceCpuBytesReleased = 0) => {
+export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesReleased = 0) => {
   const geometries = new Map<BufferGeometry, BufferGeometry>(), textures = new Set<Texture>(), materials = new Set<Material>()
   const meshes: Array<{ mesh: Mesh; original: BufferGeometry; compact: BufferGeometry; cast: boolean; receive: boolean }> = []
+  const releasableSources = new Set<BufferGeometry>()
   const removed: Array<{ material: Material & Record<string, unknown>; key: string; texture: Texture }> = []
   const images = new Map<Texture, { original: Texture['image']; resized: Texture['image'] }>()
   const names = new Map<BufferGeometry, string>()
   let instanceBytes = 0
   const instanceAttributes = new Set<unknown>()
   root.traverse(object => {
+    const sourceGeometries = object.userData.mobileSourceGeometries
+    if (Array.isArray(sourceGeometries)) for (const geometry of sourceGeometries)
+      if (geometry?.isBufferGeometry) releasableSources.add(geometry)
     const mesh = object as Mesh
     if (!mesh.isMesh) return
     const instanced = mesh as Mesh & { isInstancedMesh?: boolean; instanceMatrix?: BufferAttribute; instanceColor?: BufferAttribute | null }
@@ -209,6 +211,8 @@ export const prepareMobileGraphics = (root: Object3D, sourceCpuBytesReleased = 0
       geometries.set(mesh.geometry, compact)
     }
     meshes.push({ mesh, original: mesh.geometry, compact, cast: mesh.castShadow, receive: mesh.receiveShadow })
+    if (compact !== mesh.geometry && (mesh.name === 'terrain' || mesh.name.startsWith('forest-canopy-')))
+      releasableSources.add(mesh.geometry)
     mesh.castShadow = false; mesh.receiveShadow = false
     mesh.geometry = compact
     if (!names.has(compact)) names.set(compact, mesh.name || mesh.parent?.name || 'その他')
@@ -263,6 +267,8 @@ export const prepareMobileGraphics = (root: Object3D, sourceCpuBytesReleased = 0
     }
     textureBytes += w * h * 4 * (texture.generateMipmaps ? 4 / 3 : 1)
   }
+  const sourceCpuBytesReleased = Math.max(initialSourceCpuBytesReleased,
+    releaseMobileTerrainSourceBuffers(...releasableSources))
   const attributes = new Set<unknown>()
   const geometryBreakdown: Record<string, number> = {}
   for (const geometry of new Set(geometries.values())) {
@@ -281,7 +287,8 @@ export const prepareMobileGraphics = (root: Object3D, sourceCpuBytesReleased = 0
     dispose: () => {
       if (mobileGraphicsEstimate === estimate) mobileGraphicsEstimate = undefined
       for (const { mesh, original, compact, cast, receive } of meshes) {
-        if (mesh.geometry === compact || mesh.geometry === mesh.userData.mobileLodGeometry) mesh.geometry = original
+        if (!releasableSources.has(original)
+          && (mesh.geometry === compact || mesh.geometry === mesh.userData.mobileLodGeometry)) mesh.geometry = original
         mesh.castShadow = cast; mesh.receiveShadow = receive
       }
       for (const { material, key, texture } of removed) if (material[key] === null) {
