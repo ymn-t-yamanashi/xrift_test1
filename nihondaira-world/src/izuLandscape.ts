@@ -66,9 +66,10 @@ export const createIzuGeometry = () => {
 }
 
 // 頂点を共有し、元の三角形をそのまま地理格子の区画へ振り分ける。
-export const createIzuChunks = (source: BufferGeometry) => {
+export const createIzuChunks = (source: BufferGeometry, chunkSize = 40) => {
+  if (!Number.isInteger(chunkSize) || chunkSize < 1) throw new Error('伊豆遠景の区画サイズが不正です')
   const positions = source.getAttribute('position'), index = source.getIndex()!
-  const chunkSize = 40, columns = Math.ceil((grid.width - 1) / chunkSize)
+  const columns = Math.ceil((grid.width - 1) / chunkSize)
   const entries = new Map<number, { indices: number[]; bounds: Box3 }>()
   const point = new Vector3()
   for (let i = 0; i < index.count; i += 3) {

@@ -44,43 +44,53 @@ for (let z = 24; z < grid.height - 24; z++) for (let x = 24; x < grid.width - 24
 }
 const index = geometry.index
 assert.ok(index && index.count / 3 > 30000 && index.count / 3 < 100000)
-const chunks = d.createIzuChunks(geometry)
-assert.ok(chunks.length > 10)
 const faces = new Set()
 for (let i = 0; i < index.count; i += 3) faces.add([index.getX(i), index.getX(i + 1), index.getX(i + 2)].join(','))
-for (const chunk of chunks) {
-  assert.equal(chunk.geometry.getAttribute('position'), p)
-  const ci = chunk.geometry.index
-  for (let i = 0; i < ci.count; i += 3) {
-    const vertices = [ci.getX(i), ci.getX(i + 1), ci.getX(i + 2)]
-    assert.ok(faces.delete(vertices.join(',')), '重複または追加された面があります')
-    for (const v of vertices) assert.ok(chunk.bounds.containsPoint(new d.Vector3().fromBufferAttribute(p, v)))
-  }
-}
-assert.equal(faces.size, 0, '区画化で面が失われました')
-let culled = 0, visible = 0
-for (let i = 0; i < 16; i++) {
-  const camera = new d.PerspectiveCamera(65, 16 / 9, 0.1, 4000)
-  camera.position.set(i * 550, (i % 4) * 100 + 2, -i * 100)
-  camera.rotation.order = 'YXZ'
-  camera.rotation.set((i % 3 - 1) * 0.3, i * Math.PI / 8, (i % 2) * 0.1)
-  camera.updateMatrixWorld()
-  const frustum = new d.Frustum().setFromProjectionMatrix(new d.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-  for (const chunk of chunks) {
-    if (d.isIzuChunkVisible(chunk.bounds, camera.position, frustum)) { visible++; continue }
-    culled++
+let chunks
+const chunksBySize = new Map()
+for (const chunkSize of [20, 40, 80]) {
+  const candidateChunks = d.createIzuChunks(geometry, chunkSize)
+  chunksBySize.set(chunkSize, candidateChunks)
+  assert.ok(candidateChunks.length > 0)
+  const remainingFaces = new Set(faces)
+  for (const chunk of candidateChunks) {
+    assert.equal(chunk.geometry.getAttribute('position'), p)
     const ci = chunk.geometry.index
-    const outside = frustum.planes.slice(0, 4).some(plane => {
-      for (let j = 0; j < ci.count; j++) {
-        const v = ci.getX(j), q = d.getIzuProjection(p.getX(v), p.getY(v), p.getZ(v), camera.position)
-        if (plane.distanceToPoint(new d.Vector3(...q)) >= 0) return false
-      }
-      return true
-    })
-    assert.ok(outside, '投影後に見える可能性がある区画を除外しました')
+    for (let i = 0; i < ci.count; i += 3) {
+      const vertices = [ci.getX(i), ci.getX(i + 1), ci.getX(i + 2)]
+      assert.ok(remainingFaces.delete(vertices.join(',')), '重複または追加された面があります')
+      for (const v of vertices) assert.ok(chunk.bounds.containsPoint(new d.Vector3().fromBufferAttribute(p, v)))
+    }
   }
+  assert.equal(remainingFaces.size, 0, `${chunkSize}セル区画で面が失われました`)
+  if (chunkSize === 40) chunks = candidateChunks
 }
-assert.ok(culled > 0 && visible > 0)
+assert.ok(chunks.length > 10)
+for (const chunkSize of [20, 40, 80]) {
+  let culled = 0, visible = 0
+  for (let i = 0; i < 16; i++) {
+    const camera = new d.PerspectiveCamera(65, 16 / 9, 0.1, 4000)
+    camera.position.set(i * 550, (i % 4) * 100 + 2, -i * 100)
+    camera.rotation.order = 'YXZ'
+    camera.rotation.set((i % 3 - 1) * 0.3, i * Math.PI / 8, (i % 2) * 0.1)
+    camera.updateMatrixWorld()
+    const frustum = new d.Frustum().setFromProjectionMatrix(new d.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    for (const chunk of chunksBySize.get(chunkSize)) {
+      if (d.isIzuChunkVisible(chunk.bounds, camera.position, frustum)) { visible++; continue }
+      culled++
+      const ci = chunk.geometry.index
+      const outside = frustum.planes.slice(0, 4).some(plane => {
+        for (let j = 0; j < ci.count; j++) {
+          const v = ci.getX(j), q = d.getIzuProjection(p.getX(v), p.getY(v), p.getZ(v), camera.position)
+          if (plane.distanceToPoint(new d.Vector3(...q)) >= 0) return false
+        }
+        return true
+      })
+      assert.ok(outside, `${chunkSize}セル区画で投影後に見える地形を除外しました`)
+    }
+  }
+  assert.ok(culled > 0 && visible > 0)
+}
 for (let i = 0; i < index.count; i += 3) {
   const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2)
   assert.ok([a, b, c].every(n => heights[n] !== -32768), '欠測を海面として接続しています')

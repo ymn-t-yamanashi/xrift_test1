@@ -33,6 +33,10 @@ const terrainBatchSizeIndex = process.argv.indexOf('--terrain-batch-size')
 const terrainBatchSize = terrainBatchSizeIndex < 0 ? undefined : Number(process.argv[terrainBatchSizeIndex + 1])
 if (terrainBatchSizeIndex >= 0 && ![384, 480].includes(terrainBatchSize))
   throw new Error('--terrain-batch-size は384または480を指定してください')
+const izuChunkSizeIndex = process.argv.indexOf('--izu-chunk-size')
+const izuChunkSize = izuChunkSizeIndex < 0 ? undefined : Number(process.argv[izuChunkSizeIndex + 1])
+if (izuChunkSizeIndex >= 0 && ![20, 40, 80].includes(izuChunkSize))
+  throw new Error('--izu-chunk-size は20、40、80のいずれかを指定してください')
 const traceDiagnostic = !!traceFile || process.argv.includes('--frame-trace')
 if (traceFile) {
   try { await access(traceFile); throw new Error('トレース出力先が既に存在します') }
@@ -183,6 +187,7 @@ try {
   }
   if (forestCellSize !== undefined) browserUrl.searchParams.set('forest-cell-size', String(forestCellSize))
   if (terrainBatchSize !== undefined) browserUrl.searchParams.set('terrain-batch-size', String(terrainBatchSize))
+  if (izuChunkSize !== undefined) browserUrl.searchParams.set('izu-chunk-size', String(izuChunkSize))
   if (process.argv.includes('--scene-tree')) browserUrl.searchParams.set('scene-tree', '1')
   if (process.argv.includes('--guardrail-physics')) browserUrl.searchParams.set('guardrail-physics', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')

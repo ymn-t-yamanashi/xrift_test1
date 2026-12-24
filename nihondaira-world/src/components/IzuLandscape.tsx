@@ -4,13 +4,13 @@ import { Frustum, Matrix4, Vector3, type Group, type Mesh, type PerspectiveCamer
 import { createIzuChunks, createIzuGeometry, createIzuMaterial, createIzuSeaHorizon, getIzuMaxDistance, isIzuChunkVisible } from '../izuLandscape'
 import { addSceneBeforeRender, isSceneBeforeRenderActive } from '../sceneBeforeRender'
 
-export const IzuLandscape = ({ worldRootRef }: { worldRootRef: RefObject<Group | null> }) => {
+export const IzuLandscape = ({ worldRootRef, chunkSize = 40 }: { worldRootRef: RefObject<Group | null>; chunkSize?: 20 | 40 | 80 }) => {
   const scene = useThree(state => state.scene)
   const chunksRef = useRef<Group>(null), fullRef = useRef<Mesh>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const maxDistance = useMemo(() => ({ value: 3920 }), [])
   const geometry = useMemo(createIzuGeometry, [])
-  const chunks = useMemo(() => createIzuChunks(geometry), [geometry])
+  const chunks = useMemo(() => createIzuChunks(geometry, chunkSize), [geometry, chunkSize])
   const material = useMemo(() => createIzuMaterial(cameraPosition, maxDistance), [cameraPosition, maxDistance])
   const sea = useMemo(() => createIzuSeaHorizon(cameraPosition, maxDistance), [cameraPosition, maxDistance])
   const scratch = useMemo(() => ({ projection: new Matrix4(), inverse: new Matrix4(), frustum: new Frustum() }), [])

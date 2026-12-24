@@ -129,6 +129,7 @@ export interface WorldProps {
   quality?: 'auto' | 'mobile' | 'full'
   benchmarkForestCellSize?: 64 | 96
   benchmarkTerrainBatchSize?: 384 | 480
+  benchmarkIzuChunkSize?: 20 | 40 | 80
 }
 
 interface SegmentDecoration {
@@ -3582,7 +3583,7 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384 }) => {
+const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40 }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
@@ -3644,7 +3645,7 @@ const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, qua
           {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
           <DistantLandscape />
           <FujiLandscape worldRootRef={worldRootRef} />
-          <IzuLandscape worldRootRef={worldRootRef} />
+          <IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} />
           <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} mobile={budgetGraphics} />
           <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
           <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
