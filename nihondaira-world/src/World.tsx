@@ -80,7 +80,7 @@ import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
-import { partitionIndexedGeometry, RENDER_CELL_SIZE_METERS, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
+import { MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS, partitionIndexedGeometry, RENDER_CELL_SIZE_METERS, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createGeometryVisibility } from './geometryVisibility'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances, createRoadsideShrubGeometry, createDistantRoadsideShrubGeometry, createDistantThicketGeometry } from './roadsideThicket'
@@ -2461,7 +2461,8 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
   const renderCells = useRef<Group>(null)
   const terrainCells = useMemo(() => {
     const cells = partitionIndexedGeometry(
-      mobile ? geometries.distant ?? geometries.terrain : geometries.terrain, mobile ? 192 : TERRAIN_RENDER_CELL_SIZE_METERS)
+      mobile ? geometries.distant ?? geometries.terrain : geometries.terrain,
+      mobile ? MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS : TERRAIN_RENDER_CELL_SIZE_METERS)
     // 省メモリ版の地形UVはシェーダーで位置から算出する。
     if (mobile) for (const { geometry } of cells) geometry.deleteAttribute('uv')
     return cells

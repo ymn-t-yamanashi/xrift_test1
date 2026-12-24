@@ -2,6 +2,7 @@ import { Box3, BufferGeometry, Sphere, Uint32BufferAttribute, Vector3 } from 'th
 
 export const RENDER_CELL_SIZE_METERS = 320
 export const TERRAIN_RENDER_CELL_SIZE_METERS = 400
+export const MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS = 160
 
 // 頂点と法線を共有し、三角形のインデックスと境界だけを区画ごとに分ける。
 export const partitionIndexedGeometry = (source: BufferGeometry, cellSize = RENDER_CELL_SIZE_METERS) => {

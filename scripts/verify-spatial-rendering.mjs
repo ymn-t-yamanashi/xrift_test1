@@ -76,7 +76,7 @@ for (let z = 0; z <= 40; z++) for (let x = 0; x <= 40; x++) {
 terrain.setAttribute('position', new data.Float32BufferAttribute(terrainPositions, 3))
 terrain.setIndex(terrainIndices)
 terrain.computeVertexNormals()
-for (const size of [data.TERRAIN_RENDER_CELL_SIZE_METERS, data.RENDER_CELL_SIZE_METERS]) {
+for (const size of [data.MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS, data.TERRAIN_RENDER_CELL_SIZE_METERS, data.RENDER_CELL_SIZE_METERS]) {
   const cells = data.partitionIndexedGeometry(terrain, size)
   const triangles = cells.flatMap(({ geometry }) => {
     assert.equal(geometry.getAttribute('position'), terrain.getAttribute('position'))
