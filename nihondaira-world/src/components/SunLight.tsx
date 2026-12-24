@@ -19,6 +19,7 @@ export const SunLight = ({ worldRootRef, shadows = true }: { worldRootRef: RefOb
     light.shadow.autoUpdate = false
     light.shadow.needsUpdate = true
     const remove = addSceneBeforeRender(scene, (...args) => {
+      if (scene.userData.xriftRouteWarmupSkipShadowUpdate) return
       if (needsUpdate(scene, light, performance.now(), args[2].layers.mask)) light.shadow.needsUpdate = true
     })
     return () => {

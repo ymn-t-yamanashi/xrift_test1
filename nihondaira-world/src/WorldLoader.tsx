@@ -1,15 +1,172 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
 import type { WorldProps } from './World'
 
-type Stage = 'starting' | 'loading' | 'building' | 'ready' | 'error'
+type Stage = 'starting' | 'loading' | 'building' | 'prewarming' | 'ready' | 'error'
+const DEFAULT_WORLD_POSITION: [number, number, number] = [0, 0, 0]
 const stages: Record<Stage, { percent: number; label: string }> = {
   starting: { percent: 0, label: '読み込みを準備しています' },
   loading: { percent: 35, label: 'ワールドデータを読み込んでいます' },
   building: { percent: 75, label: '地形と景観を配置しています' },
+  prewarming: { percent: 90, label: '道路と飛行の描画を準備しています' },
   ready: { percent: 100, label: '準備ができました' },
   error: { percent: 0, label: 'ワールドを読み込めませんでした' },
+}
+
+type RouteWarmupSample = { position: Vector3; target: Vector3 }
+
+function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onComplete, onError }: {
+  root: { current: Group | null }; position?: [number, number, number]; scale?: number
+  onComplete: () => void; onError: () => void
+}) {
+  const samples = useRef<RouteWarmupSample[] | null>(null)
+  const sampleIndex = useRef(0)
+  const active = useRef(true)
+  const initialViewReady = useRef(false)
+  const initialPose = useRef<{ position: Vector3; quaternion: Quaternion } | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [offsetX, offsetY, offsetZ] = position
+
+  useLayoutEffect(() => {
+    if (root.current) root.current.visible = false
+  }, [root])
+
+  useEffect(() => {
+    let current = true
+    void Promise.all([import('./roadGeometry'), import('./route')]).then(([road, route]) => {
+      if (!current) return
+      const samplesAtHeight = (step: number, height: number) => {
+        const distances: number[] = []
+        for (let distance = route.COURSE_START_DISTANCE_METERS;
+          distance < route.COURSE_END_DISTANCE_METERS; distance += step) distances.push(distance)
+        distances.push(route.COURSE_END_DISTANCE_METERS)
+        return distances.map(distance => {
+          const point = road.getRoadRenderPointAtDistance(distance)
+          const ahead = road.getRoadRenderPointAtDistance(
+            Math.min(route.COURSE_END_DISTANCE_METERS, distance + 18),
+          )
+          return {
+            position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + height) * scale,
+              offsetZ + point.z * scale),
+            target: new Vector3(offsetX + ahead.x * scale,
+              offsetY + (ahead.y + height - 0.25) * scale, offsetZ + ahead.z * scale),
+          }
+        })
+      }
+      samples.current = [
+        ...samplesAtHeight(50, 1.65),
+        ...samplesAtHeight(100, 13.65),
+        ...[1.65, 13.65].map(height => {
+          const point = road.getRoadRenderPointAtDistance(route.SPAWN_DISTANCE_METERS)
+          const ahead = road.getRoadRenderPointAtDistance(route.SPAWN_DISTANCE_METERS + 18)
+          return {
+            position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + height) * scale,
+              offsetZ + point.z * scale),
+            target: new Vector3(offsetX + ahead.x * scale,
+              offsetY + (ahead.y + height - 0.25) * scale, offsetZ + ahead.z * scale),
+          }
+        }),
+      ]
+      setLoaded(true)
+    }).catch(() => {
+      if (!current) return
+      active.current = false
+      if (root.current) root.current.visible = false
+      onError()
+    })
+    return () => { current = false }
+  }, [offsetX, offsetY, offsetZ, onError, root, scale])
+
+  const restoreCamera = useCallback((camera: Camera) => {
+    if (!initialPose.current) return
+    camera.position.copy(initialPose.current.position)
+    camera.quaternion.copy(initialPose.current.quaternion)
+    camera.updateMatrixWorld()
+  }, [])
+  const finish = useCallback((camera: Camera) => {
+    if (!active.current) return
+    restoreCamera(camera)
+    if (root.current) root.current.visible = true
+    active.current = false
+    onComplete()
+  }, [onComplete, restoreCamera, root])
+
+  // LOD判定より前に視点を移す。通常描画の優先度は奪わない。
+  useFrame(({ camera, gl, scene }) => {
+    scene.userData.xriftRouteWarmupSkipShadowUpdate = false
+    if (!active.current) return
+    if (gl.xr.isPresenting) { finish(camera); return }
+    if (!loaded || !samples.current) return
+    if (!initialPose.current) initialPose.current = {
+      position: camera.position.clone(), quaternion: camera.quaternion.clone(),
+    }
+    const sample = samples.current[sampleIndex.current]
+    if (!sample) {
+      restoreCamera(camera)
+      initialViewReady.current = true
+      if (root.current) root.current.visible = true
+      return
+    }
+    const localPosition = sample.position.clone()
+    if (camera.parent) {
+      camera.parent.updateWorldMatrix(true, false)
+      camera.parent.worldToLocal(localPosition)
+    }
+    camera.position.copy(localPosition)
+    camera.lookAt(sample.target)
+    camera.updateMatrixWorld()
+    if (root.current) root.current.visible = true
+  }, -101)
+
+  // 既定framebufferを1px scissorで描き、本番と同じ出力設定を保ちながらピクセル処理を絞る。
+  useFrame(({ camera, gl, scene }) => {
+    if (!active.current || !loaded || !samples.current) return
+    if (gl.xr.isPresenting) { finish(camera); return }
+    const finalInitialView = initialViewReady.current && sampleIndex.current >= samples.current.length
+    if (sampleIndex.current >= samples.current.length && !finalInitialView) return
+    if (sampleIndex.current > 0 && !finalInitialView) {
+      scene.userData.xriftRouteWarmupSkipShadowUpdate = true
+    }
+    const viewport = gl.getViewport(new Vector4())
+    const scissor = gl.getScissor(new Vector4())
+    const scissorTest = gl.getScissorTest()
+    const renderTarget = gl.getRenderTarget()
+    let failed = false
+    try {
+      gl.setRenderTarget(null)
+      gl.setScissor(0, 0, 1, 1)
+      gl.setScissorTest(true)
+      gl.render(scene, camera)
+    } catch {
+      failed = true
+    } finally {
+      gl.setRenderTarget(renderTarget)
+      gl.setViewport(viewport)
+      gl.setScissor(scissor)
+      gl.setScissorTest(scissorTest)
+    }
+    if (failed) {
+      scene.userData.xriftRouteWarmupSkipShadowUpdate = false
+      restoreCamera(camera)
+      if (root.current) root.current.visible = false
+      active.current = false
+      onError()
+      return
+    }
+    // 同フレームのローディング画面描画で、影mapを重複更新しない。
+    scene.userData.xriftRouteWarmupSkipShadowUpdate = true
+    queueMicrotask(() => { scene.userData.xriftRouteWarmupSkipShadowUpdate = false })
+    if (finalInitialView) {
+      active.current = false
+      onComplete()
+    } else {
+      sampleIndex.current += 1
+      if (root.current) root.current.visible = false
+    }
+  }, 0)
+
+  return null
 }
 
 // 視点に追従する板を使い、PCとXRの両方で表示する。
@@ -84,6 +241,7 @@ function MountedWorld({ world: Scene, onReady, ...props }: WorldProps & {
 export function World(props: WorldProps) {
   const [stage, setStage] = useState<Stage>('starting')
   const [scene, setScene] = useState<React.ComponentType<WorldProps> | null>(null)
+  const worldRoot = useRef<Group>(null)
   const [dismissed, setDismissed] = useState(false)
   const pendingScene = useRef<React.ComponentType<WorldProps> | null>(null)
   const frames = useRef(0)
@@ -95,7 +253,7 @@ export function World(props: WorldProps) {
   }, [])
   const ready = useCallback(() => {
     readyTime.current = 0
-    setStage('ready')
+    setStage('prewarming')
   }, [])
   const fail = useCallback(() => setStage('error'), [])
   useFrame((_, delta) => {
@@ -123,8 +281,12 @@ export function World(props: WorldProps) {
   }, [stage, fail])
   return (
     <>
-      {scene && <WorldLoadBoundary onError={fail}><MountedWorld world={scene} onReady={ready} {...props} /></WorldLoadBoundary>}
+      {scene && <group ref={worldRoot}>
+        <WorldLoadBoundary onError={fail}><MountedWorld world={scene} onReady={ready} {...props} /></WorldLoadBoundary>
+      </group>}
       {!dismissed && <LoadingDisplay stage={stage} />}
+      {scene && stage === 'prewarming' && <RouteWarmup root={worldRoot} position={props.position} scale={props.scale}
+        onComplete={() => setStage('ready')} onError={fail} />}
     </>
   )
 }

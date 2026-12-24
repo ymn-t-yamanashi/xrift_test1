@@ -772,7 +772,7 @@ function RenderProbe() {
       if (interval > 1000 / 120) {
         current.overBudgetCount++
         if (inRouteWindow) current.routeWindowOverBudgetCount++
-      if (traceBench || prewarmRoute) current.overBudgetFrames.push({ frame: current.frame,
+        if (traceBench) current.overBudgetFrames.push({ frame: current.frame,
           fromRouteDistance: current.previousRouteDistance, toRouteDistance: routeDistance,
           direction: routeDirection, interval })
       }
@@ -902,7 +902,7 @@ function RenderProbe() {
     const gpuQueryStatus = current.gpuTimer?.status() ?? { pending: 0, skipped: 0, disjoint: 0 }
     current.results.push({ distance: stations[current.station], overBudgetCount: current.overBudgetCount,
       ...(routeWindow ? { routeWindow: { frames: current.routeWindowFrames, overBudgetCount: current.routeWindowOverBudgetCount } } : {}),
-      ...(traceBench || prewarmRoute ? { overBudgetFrames: current.overBudgetFrames } : {}), metrics: { ...current.samples.summarize(),
+      ...(traceBench ? { overBudgetFrames: current.overBudgetFrames } : {}), metrics: { ...current.samples.summarize(),
       gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null,
       gpuMaxMs: gpuTimes.length ? gpuTimes[gpuTimes.length - 1] : null, shadowUpdates: current.shadowUpdates,
       gpuQueryPending: gpuQueryStatus.pending, gpuQuerySkipped: gpuQueryStatus.skipped,
