@@ -19,7 +19,7 @@
 ## 出典と利用条件
 
 - 静岡県 [VIRTUAL SHIZUOKA](https://www.pref.shizuoka.jp/machizukuri/1049255/index.html)。[静岡県中・西部点群データの説明](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)では、グラウンドデータから内挿した0.5m格子の標高データを公開し、CC BY 4.0とODbLのデュアルライセンスとしている。
-- 今回はCC BY 4.0を選択した。産業技術総合研究所の[シームレス標高タイル仕様](https://tiles.gsj.jp/tiles/elev2/index.html)にある `shizuoka` を取得した。[産総研の利用条件](https://gbank.gsj.jp/seamless/elev/)も適用される。
+- 今回はCC BY 4.0を選択した。産業技術総合研究所の[シームレス標高タイル仕様](https://tiles.gsj.jp/tiles/elev2/index.html)にある `shizuoka` を取得した。産総研の[利用条件](https://www.gsj.jp/license/license.html)に従い、出典と加工内容を表示する。
 - 出典表示は「静岡県 VIRTUAL SHIZUOKA、産総研 シームレス標高タイル（CC BY 4.0）」とし、上記の出典と[ライセンス](https://creativecommons.org/licenses/by/4.0/deed.ja)へリンクする。タイルは2025年4月の標高改定対応済みと産総研が記載している。
 
 ## 照合結果
@@ -51,7 +51,7 @@ python3 scripts/survey-shizuoka-elevations.py --output /tmp/shizuoka-ground-prof
 
 ## 道路周辺地形への反映
 
-静岡県の [VIRTUAL SHIZUOKA](https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html) は、公開データをCC BY 4.0で提供している。産総研の[標高タイル仕様](https://tiles.gsj.jp/tiles/elev2/index.html#静岡県)にも静岡県の出典と条件が記載されている。[産総研の利用条件](https://gbank.gsj.jp/seamless/elev/)と[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)に従い、出典と加工内容を表示する。
+静岡県の [VIRTUAL SHIZUOKA](https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html) は、公開データをCC BY 4.0で提供している。産総研の[標高タイル仕様](https://tiles.gsj.jp/tiles/elev2/index.html#静岡県)にも静岡県の出典と条件が記載されている。産総研の[利用条件](https://www.gsj.jp/license/license.html)と[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)に従い、出典と加工内容を表示する。
 
 道路の縦断と路肩を維持するため、公開地表をそのまま路面高に置換していない。10m格子へ抽出・0.1m単位に丸めた地表から、道路沿いの地表基準を滑らかに補間した値を差し引き、横断方向の起伏を既存地形に加えた。基本補正は道路表面端から12mまでは加算せず、55mで全量を反映する。既存の山側斜面は維持する。地表には橋・トンネルの路面が表れない場合があり、生成地形の絶対標高と道路縦断は現地測量値を保証しない。
 
