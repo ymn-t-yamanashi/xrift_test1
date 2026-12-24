@@ -44,7 +44,7 @@ for (const post of posts) {
   const center = d.getRoadRenderPointAtDistance(post.station, points)
   const progress = d.getRouteProgress(center.x, center.z)
   assert.ok(Math.abs(progress.horizontalDistanceMeters - post.distance) < 0.02,
-    `距離標とミニマップの水平距離が一致しません ${post.distance}m`)
+    `距離標とモデル距離計算の水平距離が一致しません ${post.distance}m`)
   assert.equal(progress.kilometerPostMeters, post.distance)
   if (post.mounted) {
     assert.ok(post.station >= d.TUNNEL.fromMeters && post.station <= d.TUNNEL.toMeters)

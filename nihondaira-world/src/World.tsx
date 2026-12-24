@@ -9,7 +9,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
 import type { ArrayCamera, InstancedMesh, Material, PointLight, Texture } from 'three'
 import type { Group } from 'three'
-import { RouteMinimap } from './components/RouteMinimap'
 import { BudgetTerrainBatches } from './components/BudgetTerrainBatches'
 import { addSceneBeforeRender, isSceneBeforeRenderActive } from './sceneBeforeRender'
 import { cacheStaticSubtree } from './staticMeshGroup'
@@ -95,12 +94,11 @@ import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurrounding
 import { createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
-import { HISTORIC_PEDESTRIAN_BRIDGE, HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
+import { HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
 import { getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
 import { createGuardrailGeometry, createGuardrailLapGeometry, createWeatheredGuardrailLapGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LAP_LENGTH_METERS, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
 import { GUARDRAIL_POST_SPACING_METERS, isWeatheredGuardrailAt } from './roadFixtures'
-import { BRIDGE_STAIR_END, createHistoricBridgeParts } from './historicBridge'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
 import { getSignPostBottom } from './signGrounding'
 import { getHistoricTollMarkerPlacement, HISTORIC_TOLL_MARKER } from './historicTollMarker'
@@ -2362,31 +2360,6 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
   </group>
 }
 
-const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) => {
-  const frame = useMemo(() => getRouteFrame(points, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters), [points])
-  const parts = useMemo(() => {
-    const routeSegmentIndex = getRouteSegmentIndex(points)
-    const rotation = frame.heading + Math.PI / 2
-    const groundAt = (localZ: number) => {
-      const x = frame.point.x + Math.sin(rotation) * localZ
-      const z = frame.point.z + Math.cos(rotation) * localZ
-      return getTerrainHeight(x, z, points, routeSegmentIndex).height - frame.point.y
-    }
-    return createHistoricBridgeParts({
-      stairs: [groundAt(-BRIDGE_STAIR_END), groundAt(BRIDGE_STAIR_END)],
-      piers: [groundAt(-5.2), groundAt(5.2)],
-    })
-  }, [frame, points])
-
-  return (
-    <group position={[frame.point.x, frame.point.y, frame.point.z]} rotation={[0, frame.heading + Math.PI / 2, 0]}>
-      <InstancedBoxes instances={parts.steel} dimensions={[1, 1, 1]} color="#705342" metalness={0.4} roughness={0.82} />
-      <InstancedBoxes instances={parts.deck} dimensions={[1, 1, 1]} color="#62564c" metalness={0.28} roughness={0.86} />
-      <InstancedBoxes instances={parts.concrete} dimensions={[1, 1, 1]} color="#8a867d" roughness={0.95} />
-    </group>
-  )
-}
-
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
 const MappedBuildings = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: ReturnType<typeof createTerrainGeometry> }) => {
   const geometry = useMemo(() => createMappedBuildingGeometry(points, getRouteSegmentIndex(points),
@@ -3614,13 +3587,11 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   useEffect(() => () => { roadNormalTexture.dispose() }, [roadNormalTexture])
   useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
-  // 現況を初期表示にし、2018年の旧歩道橋は希望時に表示する。
-  const [showHistoricBridge, setShowHistoricBridge] = useState(false)
   useLayoutEffect(() => {
     if (!budgetGraphics || !qualityRoot.current) return
     const prepared = prepareMobileGraphics(qualityRoot.current)
     return () => prepared.dispose()
-  }, [budgetGraphics, showHistoricBridge])
+  }, [budgetGraphics])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
@@ -3669,13 +3640,10 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
           <KilometerPosts points={ROAD_RENDER_POINTS} />
           <Tunnel points={ROAD_RENDER_POINTS} />
           <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
-          {showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />}
         </group>
 
         <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />
       </group>
-      <RouteMinimap worldRootRef={worldRootRef} showHistoricBridge={showHistoricBridge}
-        onToggleHistoricBridge={() => setShowHistoricBridge((visible) => !visible)} />
       </group>
     </>
   )

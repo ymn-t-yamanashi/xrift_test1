@@ -6,7 +6,6 @@ import path from 'node:path'
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceDirectory = path.join(repositoryRoot, 'nihondaira-world', 'src')
-const minimapSource = fs.readFileSync(path.join(sourceDirectory, 'components', 'RouteMinimap.tsx'), 'utf8')
 const worldSource = ['World.tsx', 'guardrailGeometry.ts', 'terrainGeometry.ts']
   .map(file => fs.readFileSync(path.join(sourceDirectory, file), 'utf8')).join('\n')
 const roadGeometrySource = fs.readFileSync(path.join(sourceDirectory, 'roadGeometry.ts'), 'utf8')
@@ -55,8 +54,6 @@ assert.equal(getViewHeightFromRouteStart(135.5, 120), 15.5)
 assert.equal(getViewHeightFromRouteStart(110, 120), -10)
 assert.equal(getEstimatedRoadElevationMeters(0), 73.09)
 assert.ok(Math.abs(getEstimatedRoadElevationMeters(207.70) - 280.79) < 1e-9)
-assert.ok(minimapSource.includes('道路標高（推定）') && minimapSource.includes('getEstimatedRoadElevationMeters'))
-assert.ok(minimapSource.includes('viewHeightRef') && minimapSource.includes('getViewHeightFromRouteStart'))
 const tracker = createSpatialMovementTracker()
 for (let i = 0; i < 60; i++) assert.equal(tracker.update({ x: 0, y: i % 2 ? 0.12 : 0, z: 0 }, 1 / 60, true), 0)
 tracker.reset()
@@ -138,7 +135,7 @@ assert.ok(HISTORIC_TOLL_SITES.some(site => site.distanceMeters === 4569.858 && s
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_START_DISTANCE_METERS)?.distanceMeters, COURSE_START_DISTANCE_METERS, 'コース起点が描画点に含まれていません')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === COURSE_END_DISTANCE_METERS)?.distanceMeters, COURSE_END_DISTANCE_METERS, 'コース終点が描画点に含まれていません')
 assert.equal(ROAD_RENDER_POINTS.find((point) => point.distanceMeters === HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters)?.distanceMeters, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters, '歩道橋位置が描画点に含まれていません')
-assert.ok(getRoadRenderSlice(COURSE_START_DISTANCE_METERS, COURSE_END_DISTANCE_METERS).length >= Math.floor(COURSE_END_DISTANCE_METERS - COURSE_START_DISTANCE_METERS) + 2, 'ミニマップのコース範囲')
+assert.ok(getRoadRenderSlice(COURSE_START_DISTANCE_METERS, COURSE_END_DISTANCE_METERS).length >= Math.floor(COURSE_END_DISTANCE_METERS - COURSE_START_DISTANCE_METERS) + 2, '徒歩コースの範囲')
 assert.equal(ROUTE_POINTS.length, 71, '100mアンカーの点数')
 assert.equal(ROUTE_POINTS[0].distanceMeters, 0, '起点距離')
 assert.equal(ROUTE_POINTS.at(-1).distanceMeters, ROUTE_LENGTH_METERS, '終点距離')
@@ -427,11 +424,11 @@ let testedLaneOffsets = 0
 let maximumLaneDistanceError = 0
 const mapPositions = ROAD_CENTERLINE_POINTS.map((point) => getRouteMapPosition(point.x, point.z))
 for (const [index, position] of mapPositions.entries()) {
-  assert.ok(position.x >= 12 - 1e-6 && position.x <= ROUTE_MAP_VIEW_WIDTH - 12 + 1e-6, `ミニマップX範囲 ${index}`)
-  assert.ok(position.y >= 12 - 1e-6 && position.y <= ROUTE_MAP_VIEW_HEIGHT - 12 + 1e-6, `ミニマップY範囲 ${index}`)
+  assert.ok(position.x >= 12 - 1e-6 && position.x <= ROUTE_MAP_VIEW_WIDTH - 12 + 1e-6, `地図X範囲 ${index}`)
+  assert.ok(position.y >= 12 - 1e-6 && position.y <= ROUTE_MAP_VIEW_HEIGHT - 12 + 1e-6, `地図Y範囲 ${index}`)
   if (index > 0) {
     const previous = mapPositions[index - 1]
-    assert.ok(Math.hypot(position.x - previous.x, position.y - previous.y) > 0, `ミニマップ経路の連続点 ${index}`)
+    assert.ok(Math.hypot(position.x - previous.x, position.y - previous.y) > 0, `地図経路の連続点 ${index}`)
   }
 }
 
@@ -491,11 +488,8 @@ assertNear(endpointProgress.distanceMeters, ROUTE_LENGTH_METERS, 0.01, '終点�
 assert.equal(endpointProgress.kilometerPostMeters, 6900, '終点は最後の距離標を表示する')
 const startMapPosition = getRouteMapPosition(ROUTE_POINTS[0].x, ROUTE_POINTS[0].z)
 const endMapPosition = getRouteMapPosition(ROUTE_POINTS.at(-1).x, ROUTE_POINTS.at(-1).z)
-assert.ok(Math.hypot(endMapPosition.x - startMapPosition.x, endMapPosition.y - startMapPosition.y) > 20, '起点と終点のミニマップ位置')
-assert.ok(minimapSource.includes('calculatePosition={(_element, _camera, size) => [size.width / 2, size.height / 2]}'), 'ミニマップが画面中央基準で固定されていません')
-assert.ok(minimapSource.includes('zIndexRange={[2147483647, 2147483647]}'), 'ミニマップの前面表示が十分な優先度ではありません')
-assert.ok(minimapSource.includes("style={{ pointerEvents: 'none' }}"), 'ミニマップの全画面HTMLラッパーがタッチ入力を遮ります')
-assert.ok(minimapSource.includes("top: 'max(64px, calc(env(safe-area-inset-top) + 52px))'"), 'ミニマップが画面右上の操作ボタンと重なります')
-assert.ok(minimapSource.includes('createSpatialMovementTracker') && minimapSource.includes('getLocalMovement') && minimapSource.includes('movementSpeedRef') && minimapSource.includes('m/s'), 'ミニマップ下の移動速度表示がありません')
+assert.ok(Math.hypot(endMapPosition.x - startMapPosition.x, endMapPosition.y - startMapPosition.y) > 20, '起点と終点の地図座標')
+assert.equal(fs.existsSync(path.join(sourceDirectory, 'components', 'RouteMinimap.tsx')), false, '削除した画面固定パネルが残っています')
+assert.ok(!worldSource.includes('RouteMinimap') && !worldSource.includes('showHistoricBridge'), '削除した画面固定パネルの参照がWorldに残っています')
 
-console.log(`位置・表示検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / 樹木候補${forestCandidateStations}地点・8m間隔 / 低い擁壁${OBSERVED_LOW_RETAINING_WALLS.length}区間・${lowRetainingWallBlockCount}ブロック・最小道路余裕${minimumLowRetainingWallRoadClearanceMeters.toFixed(2)}m / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 未確認通称プローブ${nicknameProbeDistances.length}点 / 画面固定 / 前面表示`)
+console.log(`位置・経路検証成功: 原線${ROAD_CENTERLINE_POINTS.length}点 / 平滑描画線${ROAD_RENDER_POINTS.length}点・最大${Math.max(...renderSteps).toFixed(3)}m間隔 / 最大偏差${maximumSmoothingDeviation.toFixed(2)}m / 全線角度最大${(rawMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderMaximumTurn * 180 / Math.PI).toFixed(1)}° / コース内角度最大${(rawPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}°→${(renderPlayableCourseMaximumTurn * 180 / Math.PI).toFixed(1)}° / 水平長変化${(renderHorizontalLength - rawHorizontalLength).toFixed(2)}m / コース${COURSE_START_DISTANCE_METERS}〜${COURSE_END_DISTANCE_METERS}m / 距離アンカー${ROUTE_POINTS.length}点 / 距離標${kilometerPostDistances.length}本・100m間隔 / 樹木候補${forestCandidateStations}地点・8m間隔 / 低い擁壁${OBSERVED_LOW_RETAINING_WALLS.length}区間・${lowRetainingWallBlockCount}ブロック・最小道路余裕${minimumLowRetainingWallRoadClearanceMeters.toFixed(2)}m / ガードレール支柱${guardrailPostDistances.length}地点・4m間隔 / 仮想ガードレール道路端余裕${virtualGuardrailClearanceSamples}検証点・最大誤差${maximumVirtualGuardrailClearanceError.toExponential(1)}m / 道路端オフセット${testedLaneOffsets}方向（最大距離差${maximumLaneDistanceError.toFixed(2)}m） / 未確認通称プローブ${nicknameProbeDistances.length}点 / 画面固定パネル削除済み`)

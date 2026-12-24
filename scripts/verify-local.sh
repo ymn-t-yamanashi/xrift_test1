@@ -192,7 +192,6 @@ if (!fs.readFileSync("src/constants.ts", "utf8").includes("worldUnitsPerMeter: 1
   throw new Error("1ワールド単位=1mの設定がありません");
 }
 const worldSource = ["src/World.tsx", "src/guardrailGeometry.ts", "src/roadMesh.ts", "src/terrainGeometry.ts"].map((file) => fs.readFileSync(file, "utf8")).join("\n");
-const minimapSource = fs.readFileSync("src/components/RouteMinimap.tsx", "utf8");
 if (widthProfile.length !== 2 || widthProfile[0].distance !== 0 || widthProfile[0].width !== 6
   || widthProfile[1].distance !== 5719.113 || widthProfile[1].width !== 7
   || shoulderWidthPerSide !== 0.5
@@ -336,10 +335,9 @@ if (!textureSource.includes("image.data.set(createRoadSurfacePixels())")
   || !textureSource.includes("createTexture(ROAD_SURFACE_TEXTURE_SIZE, ROAD_SURFACE_TEXTURE_SIZE")) {
   throw new Error("中立的な灰色の舗装テクスチャがありません");
 }
-if (!worldSource.includes("useState(false)") || !worldSource.includes("showHistoricBridge && <HistoricPedestrianBridge points={ROAD_RENDER_POINTS} />")
-  || !worldSource.includes("onToggleHistoricBridge=") || !minimapSource.includes("aria-pressed={showHistoricBridge}")
-  || !minimapSource.includes("旧歩道橋を表示（2018年）") || !routeSource.includes("HISTORIC_PEDESTRIAN_BRIDGE")) {
-  throw new Error("旧歩道橋の現況表示と任意切替がありません");
+if (worldSource.includes("RouteMinimap") || worldSource.includes("showHistoricBridge")
+  || fs.existsSync("src/components/RouteMinimap.tsx")) {
+  throw new Error("削除対象の画面固定パネルが残っています");
 }
 if (/StartGate|RouteSign|GuidanceBoard|FinishMarker/.test(worldSource)) {
   throw new Error("現地にない開始ゲートまたは案内看板が残っています");
@@ -355,20 +353,10 @@ if (!worldSource.includes("<KilometerPosts points={ROAD_RENDER_POINTS} />") || w
 }
 const routeProgressSource = fs.readFileSync("src/routeProgress.ts", "utf8");
 const routeMapSource = fs.readFileSync("src/routeMap.ts", "utf8");
-const singleQuote = String.fromCharCode(39);
-const markerXAttribute = `marker.setAttribute(${singleQuote}cx${singleQuote}, mapPoint.x.toFixed(2))`;
-const markerYAttribute = `marker.setAttribute(${singleQuote}cy${singleQuote}, mapPoint.y.toFixed(2))`;
-if (!routeProgressSource.includes("export const getRouteDistance") || !routeProgressSource.includes("kilometerPostMeters: Math.min(Math.floor(getRouteHorizontalLength") || !minimapSource.includes("getRouteProgress(playerPosition.x, playerPosition.z)")) {
-  throw new Error("ミニマップの100m単位の起点距離計算がありません");
-}
-if (!routeMapSource.includes("export const getRouteMapPosition") || !minimapSource.includes("getRouteMapPosition(playerPosition.x, playerPosition.z)") || !minimapSource.includes(markerXAttribute) || !minimapSource.includes(markerYAttribute)) {
-  throw new Error("ミニマップの現在位置座標更新がありません");
-}
-if (!minimapSource.includes("aria-label=\"現在位置、キロポスト、移動速度\"") || !minimapSource.includes("Kポスト") || !minimapSource.includes("100m単位の暫定表示") || !minimapSource.includes("movementSpeedRef") || !minimapSource.includes("m/s") || minimapSource.includes("区間通称") || minimapSource.includes("routeProgress.nickname") || !routeProgressSource.includes("kilometerPostMeters: Math.min(Math.floor(getRouteHorizontalLength")) {
-  throw new Error("ミニマップ下の距離・速度表示または暫定表示の説明がありません");
-}
-if (!minimapSource.includes("useTeleport()") || !minimapSource.includes("起点へ戻る") || !minimapSource.includes("起点へ移動") || !minimapSource.includes("キャンセル")) {
-  throw new Error("確認操作付きの起点再配置がありません");
+if (!routeProgressSource.includes("export const getRouteDistance")
+  || !routeProgressSource.includes("kilometerPostMeters: Math.min(Math.floor(getRouteHorizontalLength")
+  || !routeMapSource.includes("export const getRouteMapPosition")) {
+  throw new Error("ルート距離と地図座標の計算関数がありません");
 }
 for (const nickname of ["アンデス直線", "S字", "小おでん", "おでん屋コーナー", "Z2コーナー", "ヘアピン", "２輪スリップ", "料金所跡最終コーナー"]) {
   if (routeProgressSource.includes(nickname)) throw new Error(`未確認の通称が進捗データに残っています: ${nickname}`);
