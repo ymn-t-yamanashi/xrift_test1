@@ -137,7 +137,13 @@ python3 scripts/extract-shizuoka-summit-profile.py --cache /path/to/grid-cache -
 node scripts/verify-shizuoka-summit-profile.mjs
 ```
 
-[静岡県のMMS点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)も調査した。[AWS公開カタログ](https://registry.opendata.aws/virtual_shizuoka/)の2021年MMS地表ファイル一覧と暫定中心線の図郭を照合した範囲では、中心線を含む図郭の一致はなかった。位置のずれや別年度の測量を含めた網羅的な不存在は確認していない。
+[静岡県のMMS点群](https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)も調査した。2026-12-24に、[AWS公開カタログ](https://registry.opendata.aws/virtual_shizuoka/)の公開S3索引を暫定中心線と照合した。既存のローカル座標換算式で経緯度化した中心線をEPSG:6676へ投影し、国土基本図の地図情報レベル500（300m×400m）で1m間隔に標本化した。中心線から半径20mまでを5m間隔で確認し、中心線は22図郭、候補範囲は24図郭だった。公開ファイル名の照合では、2021年の系VIII・ND図郭614件に候補24図郭との一致はなく、2019・2020・2022・2025年も同じルート図郭の掲載はなかった。確認はS3のオブジェクト一覧だけで行い、LAS点群は取得していない。
+
+これは現行の暫定中心線と公開S3索引で確認できる範囲の結果で、MMS点群が他の索引・場所・位置ずれで存在しないことを証明しない。道路面の実測値として利用できるデータは確認できていないため、道路縦断は従来どおり地表格子に基づく推定値として扱う。図郭の定義は[GSJの国土基本図図郭コード解説](https://gsj-seamless.jp/labs/tools/zukakuCodeNote.html)と[国土地理院の公共測量標準図式・付録7](https://psgsv2.gsi.go.jp/koukyou/jyunsoku/pdf/R5/R5_junsoku_furoku7.pdf)に基づく。再照合は次のコマンドで行う。
+
+```sh
+uv run --no-project --with pyproj python scripts/audit-shizuoka-mms-coverage.py --fetch
+```
 
 ### LPグリッド原典との全線照合
 
