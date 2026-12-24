@@ -6,7 +6,7 @@ const bundle = await build({
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
-const { createGeometryVisibility, ArrayCamera, BoxGeometry, Group, Mesh, PerspectiveCamera, Box3, Vector3 } =
+const { createGeometryVisibility, createMultiViewFrustum, ArrayCamera, BoxGeometry, Group, Mesh, PerspectiveCamera, Box3, Vector3, Matrix4 } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const group = new Group()
 const cell = (x, z) => {
@@ -26,6 +26,20 @@ visibility.update(group, camera, false)
 assert.equal(ahead.visible, true)
 assert.equal(behind.visible, false)
 assert.equal(side.visible, false)
+const stereoFrustum = createMultiViewFrustum()
+const leftView = new PerspectiveCamera(40, 1, 0.1, 100), rightView = new PerspectiveCamera(40, 1, 0.1, 100)
+leftView.lookAt(-10, 0, -10); rightView.lookAt(10, 0, -10)
+leftView.updateMatrixWorld(); rightView.updateMatrixWorld()
+stereoFrustum.update(new ArrayCamera([leftView, rightView]), new Matrix4())
+assert.equal(stereoFrustum.intersects(new Box3(new Vector3(-11, -1, -11), new Vector3(-9, 1, -9))), true,
+  '左目に見えるセルをGPU常駐対象にする')
+assert.equal(stereoFrustum.intersects(new Box3(new Vector3(9, -1, -11), new Vector3(11, 1, -9))), true,
+  '右目に見えるセルをGPU常駐対象にする')
+assert.equal(stereoFrustum.intersects(new Box3(new Vector3(-1, -1, -11), new Vector3(1, 1, -9))), false,
+  '両目から見えないセルを除外する')
+stereoFrustum.update(new ArrayCamera([]), new Matrix4())
+assert.equal(stereoFrustum.intersects(new Box3(new Vector3(-1, -1, -11), new Vector3(1, 1, -9))), true,
+  'XRの視点が未準備ならセルを安全に残す')
 camera.rotation.y = Math.PI
 camera.updateMatrixWorld()
 visibility.update(group, camera, false)

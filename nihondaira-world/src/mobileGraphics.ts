@@ -182,6 +182,18 @@ export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly Ro
 
 export type RoadOcclusion = ReturnType<typeof createRoadOcclusion>
 
+export const isOccludedFromAllViews = (
+  cameraPositions: readonly Vector3[],
+  bounds: { min: Vector3; max: Vector3 },
+  roadOcclusion: RoadOcclusion,
+  viewCount = cameraPositions.length,
+) => {
+  const count = Math.min(cameraPositions.length, Math.floor(viewCount))
+  if (count <= 0) return false
+  for (let i = 0; i < count; i++) if (!roadOcclusion(cameraPositions[i], bounds)) return false
+  return true
+}
+
 const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap',
   'emissiveMap', 'displacementMap', 'lightMap', 'specularMap'] as const
 

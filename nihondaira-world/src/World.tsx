@@ -50,7 +50,7 @@ import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeM
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { compactGeometry, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, isOccludedFromAllViews, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
 import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
@@ -2884,6 +2884,7 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   const root = useRef<Group>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const localCamera = useMemo(() => new Vector3(), [])
+  const localEyePositions = useMemo(() => [new Vector3(), new Vector3()], [])
   const surfaceTexture = useMemo(createNearWoodlandTexture, [])
   const trees = useMemo(() => {
     const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
@@ -2947,8 +2948,19 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   useFrame(({ camera, gl }) => {
     if (!root.current) return
     camera.getWorldPosition(cameraPosition)
-    const local = root.current.worldToLocal(localCamera.copy(cameraPosition))
     const xr = gl.xr.isPresenting
+    const eyes = xr ? gl.xr.getCamera().cameras : []
+    const eyeCount = Math.min(eyes.length, localEyePositions.length)
+    if (eyeCount > 0) {
+      localCamera.set(0, 0, 0)
+      for (let index = 0; index < eyeCount; index++) {
+        localEyePositions[index].setFromMatrixPosition(eyes[index].matrixWorld)
+        root.current.worldToLocal(localEyePositions[index])
+        localCamera.add(localEyePositions[index])
+      }
+      localCamera.multiplyScalar(1 / eyeCount)
+    } else root.current.worldToLocal(localCamera.copy(cameraPosition))
+    const local = localCamera
     if (lastCamera.distanceToSquared(local) < 25 && lastXr.current === xr) return
     lastXr.current = xr
     lastCamera.copy(local)
@@ -2960,7 +2972,9 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
       }
       for (const cell of batch.cells) {
         cell.update(local)
-        if (!xr && cell.group.visible && roadOcclusion(local, cell.bounds)) cell.group.visible = false
+        if (cell.group.visible && (xr
+          ? isOccludedFromAllViews(localEyePositions, cell.bounds, roadOcclusion, eyeCount)
+          : roadOcclusion(local, cell.bounds))) cell.group.visible = false
         if (cell.group.visible) cell.markGpuUsed()
         else cell.releaseGpu()
       }

@@ -51,6 +51,12 @@ const terrain = (height) => {
 const flat = terrain(() => 0), ridge = terrain((_, z) => z >= 26 && z <= 70 ? 30 : 0)
 const bounds = { min: new d.Vector3(-3, 0, 96), max: new d.Vector3(3, 2, 99) }
 const camera = new d.Vector3(0, 2, 0), occlusion = d.createRoadOcclusion(ridge, route, grid)
+const stereoPositions = [new d.Vector3(-0.03, 2, 0), new d.Vector3(0.03, 2, 0)]
+assert.equal(d.isOccludedFromAllViews(stereoPositions, bounds, () => true), true)
+assert.equal(d.isOccludedFromAllViews(stereoPositions, bounds, position => position.x < 0), false,
+  '片目に見えるセルを遮蔽扱いしない')
+assert.equal(d.isOccludedFromAllViews([], bounds, () => true), false,
+  '視点が未準備なら遮蔽しない')
 assert.equal(d.createRoadOcclusion(flat, route, grid)(camera, bounds), false)
 assert.equal(occlusion(camera, bounds), true)
 const releasedTerrainBytes = d.releaseMobileTerrainSourceBuffers(ridge)

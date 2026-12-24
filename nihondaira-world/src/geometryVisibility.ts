@@ -1,5 +1,25 @@
-import { Frustum, Matrix4, Vector3, type ArrayCamera, type BufferGeometry, type Camera, type Group, type Mesh } from 'three'
+import { Frustum, Matrix4, Vector3, type ArrayCamera, type Box3, type BufferGeometry, type Camera, type Group, type Mesh } from 'three'
 import { TERRAIN_LOD_DISTANCE_METERS } from './terrainSimplification'
+
+// XRでは両目のいずれかに入る区画だけを描画・GPU常駐対象にする。
+export const createMultiViewFrustum = () => {
+  const frustums: Frustum[] = []
+  const projections: Matrix4[] = []
+  return {
+    update: (camera: Camera, world: Matrix4) => {
+      const views = (camera as ArrayCamera).isArrayCamera ? (camera as ArrayCamera).cameras : [camera]
+      frustums.length = views.length
+      for (let index = 0; index < views.length; index++) {
+        const view = views[index]
+        const projection = projections[index] ??= new Matrix4()
+        const frustum = frustums[index] ??= new Frustum()
+        projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse).multiply(world)
+        frustum.setFromProjectionMatrix(projection)
+      }
+    },
+    intersects: (bounds: Box3) => frustums.length === 0 || frustums.some(frustum => frustum.intersectsBox(bounds)),
+  }
+}
 
 // 親座標系の境界箱で視野と距離を判定する。
 export const createGeometryVisibility = (
