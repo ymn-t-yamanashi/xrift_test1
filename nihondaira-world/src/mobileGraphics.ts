@@ -4,7 +4,7 @@ import type { RoadPoint } from './route'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
 export const MOBILE_TEXTURE_MAX_SIZE = 96
-let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; sourceCpuBytesReleased: number; geometryBreakdown: Record<string, number> } | undefined
+let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; sourceCpuBytesReleased: number; sourceTextureCpuBytesRetainedEstimate: number; sourceTextureCpuBytesReleasedEstimate: number; geometryBreakdown: Record<string, number> } | undefined
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
 const releasedMobileCpuBuffers = new WeakSet<object>()
 
@@ -198,11 +198,14 @@ const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMa
   'emissiveMap', 'displacementMap', 'lightMap', 'specularMap'] as const
 
 // モバイル専用。描画前に世界所有のテクスチャを縮小し、補助マップと影を省く。
-export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesReleased = 0) => {
+export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesReleased = 0, options: { restoreFullQualityOnDispose?: boolean } = {}) => {
+  const restoreFullQualityOnDispose = options.restoreFullQualityOnDispose ?? true
   const geometries = new Map<BufferGeometry, BufferGeometry>(), textures = new Set<Texture>(), materials = new Set<Material>()
   const meshes: Array<{ mesh: Mesh; original: BufferGeometry; compact: BufferGeometry; cast: boolean; receive: boolean }> = []
   const releasableSources = new Set<BufferGeometry>()
   const removed: Array<{ material: Material & Record<string, unknown>; key: string; texture: Texture }> = []
+  const discardedAuxiliaryTextures = new Set<Texture>(), protectedTextures = new Set<Texture>()
+  const sourceTextures = new Set<Texture>(), sourceImageBytes = new Map<object, number>()
   const images = new Map<Texture, { original: Texture['image']; resized: Texture['image'] }>()
   const names = new Map<BufferGeometry, string>()
   let instanceBytes = 0
@@ -236,16 +239,41 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
     }
     for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material)
   })
+  const recordSourceImage = (texture: Texture) => {
+    sourceTextures.add(texture)
+    const image = texture.image as { width?: number; height?: number; data?: ArrayBufferView } | null
+    if (!image || typeof image !== 'object' || sourceImageBytes.has(image)) return
+    const data = image.data
+    const byteLength = data && ArrayBuffer.isView(data) ? data.byteLength
+      : (Number(image.width) || 0) * (Number(image.height) || 0) * 4
+    sourceImageBytes.set(image, byteLength)
+  }
   for (const material of materials) {
     const m = material as Material & Record<string, unknown>
+    for (const [key, value] of Object.entries(m)) if ((value as Texture | null)?.isTexture) {
+      recordSourceImage(value as Texture)
+      if (!(textureKeys as readonly string[]).includes(key)) protectedTextures.add(value as Texture)
+    }
+    const uniforms = m.uniforms as Record<string, { value?: unknown }> | undefined
+    for (const uniform of Object.values(uniforms ?? {})) {
+      const texture = uniform?.value as Texture | undefined
+      if (texture?.isTexture) { recordSourceImage(texture); protectedTextures.add(texture) }
+    }
     for (const key of textureKeys) {
       const texture = m[key] as Texture | null | undefined
       if (!texture?.isTexture) continue
       if (key !== 'map' && key !== 'alphaMap') {
-        removed.push({ material: m, key, texture }); m[key] = null; material.needsUpdate = true; continue
+        if (restoreFullQualityOnDispose) removed.push({ material: m, key, texture })
+        else discardedAuxiliaryTextures.add(texture)
+        m[key] = null; material.needsUpdate = true; continue
       }
       textures.add(texture)
     }
+  }
+  if (!restoreFullQualityOnDispose) for (const texture of discardedAuxiliaryTextures) {
+    if (textures.has(texture) || protectedTextures.has(texture)) continue
+    texture.dispose()
+    texture.image = null
   }
   let textureBytes = 0, geometryBytes = 0
   for (const texture of textures) {
@@ -274,13 +302,25 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
         const ctx = canvas.getContext('2d')
         if (ctx) { ctx.drawImage(image as CanvasImageSource, 0, 0, w, h); texture.image = canvas }
       }
-      if (texture.image !== original) images.set(texture, { original, resized: texture.image })
+      if (texture.image !== original) {
+        if (restoreFullQualityOnDispose) images.set(texture, { original, resized: texture.image })
+      }
       texture.needsUpdate = true
     }
     textureBytes += w * h * 4 * (texture.generateMipmaps ? 4 / 3 : 1)
   }
   const sourceCpuBytesReleased = Math.max(initialSourceCpuBytesReleased,
     releaseMobileTerrainSourceBuffers(...releasableSources))
+  const retainedSourceImages = new Set<object>()
+  for (const texture of sourceTextures) {
+    const image = texture.image
+    if (image && typeof image === 'object') retainedSourceImages.add(image)
+  }
+  for (const { original } of images.values()) if (original && typeof original === 'object') retainedSourceImages.add(original)
+  const sourceTextureCpuBytesRetainedEstimate = [...sourceImageBytes].reduce((total, [image, bytes]) =>
+    total + (retainedSourceImages.has(image) ? bytes : 0), 0)
+  const sourceTextureCpuBytesReleasedEstimate = [...sourceImageBytes].reduce((total, [image, bytes]) =>
+    total + (retainedSourceImages.has(image) ? 0 : bytes), 0)
   const attributes = new Set<unknown>()
   const geometryBreakdown: Record<string, number> = {}
   for (const geometry of new Set(geometries.values())) {
@@ -292,7 +332,8 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       }
     }
   }
-  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), sourceCpuBytesReleased, geometryBreakdown }
+  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), sourceCpuBytesReleased,
+    sourceTextureCpuBytesRetainedEstimate, sourceTextureCpuBytesReleasedEstimate, geometryBreakdown }
   mobileGraphicsEstimate = estimate
   return {
     estimatedStaticBytes: estimate.totalBytes,

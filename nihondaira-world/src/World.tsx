@@ -3582,7 +3582,7 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384 }) => {
+const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384 }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
@@ -3617,7 +3617,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
     if (!budgetGraphics || !qualityRoot.current) return
-    const prepared = prepareMobileGraphics(qualityRoot.current)
+    const prepared = prepareMobileGraphics(qualityRoot.current, 0, { restoreFullQualityOnDispose: false })
     return () => prepared.dispose()
   }, [budgetGraphics, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
@@ -3676,3 +3676,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
     </>
   )
 }
+
+// 高品質へ戻すときは、破棄済みのモバイル用テクスチャを再利用せず世界を作り直す。
+export const World: React.FC<WorldProps> = (props) => (
+  <WorldScene key={props.quality === 'full' ? 'full-quality' : 'budget-quality'} {...props} />
+)
