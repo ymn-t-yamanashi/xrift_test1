@@ -1,12 +1,12 @@
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import type { RoadPoint } from './route'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
 // 実景で擁壁が見える側にだけ設ける斜面。幅・高さ・端部は測量値ではない。
 export const STONE_WALL_HILLSIDE = { fromMeters: 6040, toMeters: 6380, side: 1, endBlendMeters: 35, riseMeters: 12, bankRiseMeters: 1.8 } as const
 
 export const ESTIMATED_HILLSIDES = [
-  { fromMeters: 3160, toMeters: 3250, side: -1, endBlendMeters: 15, riseMeters: 9, bankRiseMeters: 0 },
+  { fromMeters: 3160, toMeters: 3250, side: -1, endBlendMeters: 15, riseMeters: 9, bankRiseMeters: 0, backfillRiseMeters: 1.8 },
   STONE_WALL_HILLSIDE,
   { fromMeters: 4180, toMeters: 4250, side: 1, endBlendMeters: 10, riseMeters: 3, bankRiseMeters: 0.55 },
 ] as const
@@ -55,9 +55,12 @@ export const getEstimatedHillsideRise = (
   const edgeDistance = Math.abs(signedLateralDistance) - roadHalfWidth
   // 路肩と側溝を保ち、斜面の奥で緩やかに起伏を収束させる。
   const bank = hillside.bankRiseMeters * smoothStep((edgeDistance - 0.65) / 0.75)
-  const slope = (hillside.riseMeters - hillside.bankRiseMeters) * smoothStep((edgeDistance - 3) / 29)
+  // 3.2kmの石積み背面を路肩外端へつなぐ。高さは壁寸法に基づく推定値。
+  const backfillRise = 'backfillRiseMeters' in hillside ? hillside.backfillRiseMeters : 0
+  const backfill = backfillRise * smoothStep((edgeDistance - 0.8) / 2.2)
+  const slope = (hillside.riseMeters - hillside.bankRiseMeters - backfillRise) * smoothStep((edgeDistance - 3) / 29)
   const fade = 1 - smoothStep((edgeDistance - 48) / 42)
-  return (bank + slope) * along * fade
+  return (bank + backfill + slope) * along * fade
 }
 
 interface HillsideIndex {
@@ -81,7 +84,7 @@ const getHillsideIndices = (points: readonly RoadPoint[]) => {
     if (sectionPoints.length < 2) continue
     indices.push({
       points: sectionPoints,
-      index: createRouteSegmentIndex(sectionPoints),
+      index: getRouteSegmentIndex(sectionPoints),
       minX: Math.min(...sectionPoints.map((point) => point.x)) - 100,
       maxX: Math.max(...sectionPoints.map((point) => point.x)) + 100,
       minZ: Math.min(...sectionPoints.map((point) => point.z)) - 100,

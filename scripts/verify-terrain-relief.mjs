@@ -34,11 +34,23 @@ const legacyBundle = await build({ ...bundleOptions, plugins: [{
     builder.onLoad({ filter: /observedRoadLocalProfiles\.ts$/ }, () => ({
       contents: 'export const LOCAL_ROAD_SPANS = []; export const LOCAL_ROAD_CENTERS = []', loader: 'ts',
     }))
+    // 保存基準は擁壁背面の補正前。補正自体は専用の断面検証で確認する。
+    builder.onLoad({ filter: /[/\\]terrainHillside\.ts$/ }, async ({ path }) => {
+      const source = await readFile(path, 'utf8')
+      assert.ok(source.includes('backfillRiseMeters: 1.8'))
+      return { contents: source.replace('backfillRiseMeters: 1.8', 'backfillRiseMeters: 0'), loader: 'ts' }
+    })
   },
 }] })
 const loadBundle = bundle => import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const d = await loadBundle(legacyBundle)
-const currentData = await loadBundle(await build(bundleOptions))
+// 線形だけの比較では両側に同じ背面土条件を使う。
+const currentData = await loadBundle(await build({ ...bundleOptions, plugins: [{ name: 'same-backfill', setup(builder) {
+  builder.onLoad({ filter: /[/\\]terrainHillside\.ts$/ }, async ({ path }) => {
+    const source = await readFile(path, 'utf8')
+    return { contents: source.replace('backfillRiseMeters: 1.8', 'backfillRiseMeters: 0'), loader: 'ts' }
+  })
+} }] }))
 // 保存済みの固定座標は旧接続距離を使った記録なので、同じ条件で照合する。
 const priorData = await loadBundle(await build({ ...bundleOptions, plugins: [{ name: 'prior-distance', setup(builder) {
   builder.onLoad({ filter: /distantTerrain\.ts$/ }, async ({ path }) => {
@@ -46,6 +58,10 @@ const priorData = await loadBundle(await build({ ...bundleOptions, plugins: [{ n
     assert.ok(source.includes('DISTANT_TERRAIN_START_METERS = 80') && source.includes('DISTANT_TERRAIN_FULL_METERS = 200'))
     return { contents: source.replace('DISTANT_TERRAIN_START_METERS = 80', 'DISTANT_TERRAIN_START_METERS = 120')
       .replace('DISTANT_TERRAIN_FULL_METERS = 200', 'DISTANT_TERRAIN_FULL_METERS = 240'), loader: 'ts' }
+  })
+  builder.onLoad({ filter: /[/\\]terrainHillside\.ts$/ }, async ({ path }) => {
+    const source = await readFile(path, 'utf8')
+    return { contents: source.replace('backfillRiseMeters: 1.8', 'backfillRiseMeters: 0'), loader: 'ts' }
   })
 } }] }))
 const spatialReference = JSON.parse(await readFile(new URL('./fixtures/terrain-alignment-reference.json', import.meta.url), 'utf8'))

@@ -5,7 +5,7 @@ import { getRoadSurfaceWidthAtDistance } from './constants'
 import { DIGITAL_TOWER_POSITION, DIGITAL_TOWER_SITE_RADIUS } from './digitalTower'
 import { ROAD_CENTERLINE_POINTS, type RoadPoint } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getSummitParkingLayout, isInsideSummitParkingFootprint } from './summitFacilities'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
@@ -16,6 +16,8 @@ import { BUILDING_SURFACE_PERIOD_METERS } from './buildingSurface'
 import { BUILDING_FACADE_SURFACE_PERIOD_METERS } from './buildingFacadeSurface'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 import { getBuildingEntrance, getBuildingStairRailSegments } from './buildingEntrance'
+import { BUILDING_WINDOW_DETAIL_ROAD_DISTANCE, createWindowTerrainIndex, getBuildingWindowRecess,
+  getRenderedWindowTerrainMaximum, getWindowTerrainMaximum, isBuildingWindowClear } from './buildingWindowClearance'
 
 type XY = readonly [number, number]
 interface BuildingSite {
@@ -60,7 +62,7 @@ const CELL = 64
 // 道路、山頂駐車場、塔と重なる外形は既存設備を優先する。
 export const getMappedBuildingSites = () => {
   if (sites) return sites
-  const index = createRouteSegmentIndex(ROAD_CENTERLINE_POINTS)
+  const index = getRouteSegmentIndex(ROAD_CENTERLINE_POINTS)
   const parking = getSummitParkingLayout(ROAD_RENDER_POINTS)
   sites = []
   const entries = [
@@ -146,7 +148,9 @@ export const getMappedBuildingBaseHeight = (
 }
 
 // PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
-export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
+export const createMappedBuildingGeometry = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, terrainSurfaces?: readonly BufferGeometry[],
+) => {
   const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const facadeIndices: number[] = []
@@ -175,14 +179,46 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
   const skyReflection = new Color('#a4b4b7')
   const foundationColor = new Color('#858176'), foundationJoint = new Color('#77736a')
   const stairRailColor = new Color('#818783')
+  const windowRevealColor = frameColor.clone().multiplyScalar(0.8)
   const equipmentWall = new Color('#a6a599'), equipmentBase = new Color('#696b65')
   const grille = new Color('#515958'), grilleSlat = new Color('#848b86')
-  for (const site of getMappedBuildingSites()) {
-    const { outline } = site
-    const ground = (x: number, z: number) => {
-      const h = getTerrainHeight(x, z, points, index)
-      return getTerrainPlacementHeight(x, z, points, index, h)
+  const sites = getMappedBuildingSites()
+  const terrainIndex = terrainSurfaces ? createWindowTerrainIndex(terrainSurfaces, sites.map(site => site.bounds)) : null
+  const ground = (x: number, z: number) => {
+    const h = getTerrainHeight(x, z, points, index)
+    return getTerrainPlacementHeight(x, z, points, index, h)
+  }
+  const bases = new Map<BuildingSite, number>()
+  const getBase = (site: BuildingSite, knownHighest?: number) => {
+    const cached = bases.get(site)
+    if (cached !== undefined) return cached
+    let highest = knownHighest ?? -Infinity
+    if (knownHighest === undefined) for (let i = 0; i < site.outline.length; i++) {
+      const a = site.outline[i], b = site.outline[(i + 1) % site.outline.length]
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4))
+      for (let j = 0; j <= steps; j++)
+        highest = Math.max(highest, ground(a[0] + (b[0] - a[0]) * j / steps, a[1] + (b[1] - a[1]) * j / steps))
     }
+    const base = getMappedBuildingBaseHeight(site, highest, points, index)
+    bases.set(site, base)
+    return base
+  }
+  const windowBlocked = (strip: readonly XY[], site: BuildingSite, sill: number, head: number) => {
+    const xs = strip.map(p => p[0]), zs = strip.map(p => p[1]), checked = new Set<BuildingSite>()
+    for (let x = Math.floor(Math.min(...xs) / CELL); x <= Math.floor(Math.max(...xs) / CELL); x++)
+      for (let z = Math.floor(Math.min(...zs) / CELL); z <= Math.floor(Math.max(...zs) / CELL); z++)
+        for (const neighbor of cells.get(`${x}:${z}`) ?? []) {
+          if (neighbor === site || checked.has(neighbor)) continue
+          checked.add(neighbor)
+          if (!outlinesOverlap(strip, neighbor.outline)) continue
+          const base = getBase(neighbor)
+          // 屋根の推定勾配を含め、上下に離れている窓は残す。
+          if (base <= head + 0.1 && base + neighbor.heightMeters + 2 >= sill - 0.1) return true
+        }
+    return false
+  }
+  for (const site of sites) {
+    const { outline } = site
     const edges: { a: XY; b: XY; length: number; bottom: number[] }[] = []
     let highest = -Infinity
     for (let i = 0; i < outline.length; i += 1) {
@@ -194,7 +230,7 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       }
       edges.push({ a, b, length, bottom })
     }
-    const base = getMappedBuildingBaseHeight(site, highest, points, index), top = base + site.heightMeters
+    const base = getBase(site, highest), top = base + site.heightMeters
     const observedRoof = site.source === 'plateau' ? SHIZUOKA_BUILDING_ROOFS[site.id] : undefined
     const layout = observedRoof ? null : getBuildingRoofLayout(outline, site.usages, site.heightMeters, site.floors, site.id)
     const roofAt = (x: number, z: number) => observedRoof ? getObservedBuildingRoofHeight(observedRoof, top, x, z) : top
@@ -358,10 +394,15 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
       for (let floor = 0; floor < site.floors; floor += 1) for (let j = 1; j <= count; j += 1) {
         const mid = length * j / (count + 1), low = base + floor * floorHeight + Math.min(1.05, floorHeight * 0.32)
         if (edgeIndex === entrance?.edge && floor === 0 && Math.abs(mid - entrance.along) < width / 2 + 0.55) continue
+        const left = mid - width / 2, right = mid + width / 2
+        const at = (t: number): XY => [a[0] + dx * t, a[1] + dz * t]
+        if (!isBuildingWindowClear(at(left - 0.06), at(right + 0.06), [nx, nz], low - 0.07,
+          (left, right, outward) => terrainIndex ? getRenderedWindowTerrainMaximum(terrainIndex, left, right, outward)
+            : getWindowTerrainMaximum(left, right, outward, points, index),
+          strip => windowBlocked(strip, site, low - 0.07, low + 1.205))) continue
         const rectangle = (left: number, right: number, bottomY: number, topY: number, offset: number, color: Color) =>
           quad(glass, [edge(left, bottomY, offset), edge(right, bottomY, offset),
             edge(right, topY, offset), edge(left, topY, offset)], color)
-        const left = mid - width / 2, right = mid + width / 2
         rectangle(left - 0.055, right + 0.055, low - 0.055, low + 1.205, -0.025, frameColor)
         const pane = windowColor.clone().multiplyScalar(0.82 + ((site.id + floor * 7 + j * 13) % 11) / 40)
         rectangle(left, right, low, low + 1.15, -0.04, pane)
@@ -371,6 +412,17 @@ export const createMappedBuildingGeometry = (points: readonly RoadPoint[], index
           glass.colors[k] = reflected.r; glass.colors[k + 1] = reflected.g; glass.colors[k + 2] = reflected.b
         }
         rectangle(mid - 0.022, mid + 0.022, low, low + 1.15, -0.05, frameColor)
+        const [windowX, windowZ] = at(mid)
+        if (roadProjection(windowX, windowZ).nearestDistance <= BUILDING_WINDOW_DETAIL_ROAD_DISTANCE) {
+          const recess = getBuildingWindowRecess(left, right, low)
+          const ring = (points: typeof recess.wall) => points.map(([t, y, inset]) => edge(t, y, inset))
+          const wall = ring(recess.wall), rim = ring(recess.rim), pane = ring(recess.pane)
+          for (let k = 0; k < 4; k++) {
+            const next = (k + 1) % 4
+            quad(glass, [wall[k], wall[next], rim[next], rim[k]], frameColor)
+            quad(glass, [rim[k], rim[next], pane[next], pane[k]], windowRevealColor)
+          }
+        }
         quad(body, [edge(left - 0.06, low - 0.07, 0), edge(right + 0.06, low - 0.07, 0),
           edge(right + 0.06, low - 0.07, -0.12), edge(left - 0.06, low - 0.07, -0.12)], wall)
         quad(body, [edge(left - 0.06, low - 0.07, -0.12), edge(right + 0.06, low - 0.07, -0.12),

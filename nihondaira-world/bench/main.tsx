@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
-import { BoxGeometry, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
+import { BoxGeometry, Color, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
 import { LAYERS, XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import { World } from '../src/World'
@@ -11,10 +11,16 @@ import { createRouteSegmentIndex, getNearestRouteProjection } from '../src/route
 import { getTerrainHeight } from '../src/terrainHeight'
 import { getTerrainPlacementHeight } from '../src/terrainPlacement'
 import { getRoadSurfaceWidthAtDistance } from '../src/constants'
+import { getGuardrailCenter, getGuardrailSampleIndices } from '../src/guardrailGeometry'
+import { GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS,
+  VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailCollisionAt, hasVirtualGuardrailAt } from '../src/roadFixtures'
+import { isSummitVirtualFenceStation } from '../src/summitVirtualFence'
 import { createRoadCrackFaces, createRoadRepairFaces } from '../src/roadRepairs'
 import { OBSERVED_PAVEMENT_NUMBER_MARKINGS } from '../src/roadFixtures'
 import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHorizon'
 import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
+import { getIzuProjection } from '../src/izuLandscape'
+import { addSceneBeforeRender } from '../src/sceneBeforeRender'
 import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import { createDistancePostPlacements } from '../src/distancePosts'
@@ -31,6 +37,9 @@ import config from '../xrift.json'
 import { WalkingProbe } from './walking'
 import { createGpuFrameTimer, getWebGlRenderer, isHardwareRenderer } from './gpuFrameTimer'
 import { trackGpuMemory } from './gpuMemory'
+import { createGlSubmitTrace } from './glSubmitTrace'
+import { getSceneTreeStats } from './sceneTreeStats'
+import { FrameSamples, type FrameCounters } from './frameSamples'
 import { getMobileGraphicsEstimate } from '../src/mobileGraphics'
 
 let gpuMemory: ReturnType<typeof trackGpuMemory> | undefined
@@ -42,13 +51,18 @@ function GpuMemoryProbe() {
     if (!memoryProbe) return
     const context = gl.getContext()
     if (!(context instanceof WebGL2RenderingContext)) return
+    const onContextLost = () => window.dispatchEvent(new ErrorEvent('error', { message: 'WebGLコンテキストが失われました' }))
+    gl.domElement.addEventListener('webglcontextlost', onContextLost)
     gpuMemory = trackGpuMemory(context)
     const previous = gl.debug.onShaderError
     gl.debug.onShaderError = (context, program, vertex, fragment) => {
       shaderErrors.push([context.getProgramInfoLog(program), context.getShaderInfoLog(vertex), context.getShaderInfoLog(fragment)].filter(Boolean).join('\n'))
       previous?.(context, program, vertex, fragment)
     }
-    return () => { gl.debug.onShaderError = previous; gpuMemory?.dispose(); gpuMemory = undefined }
+    return () => {
+      gl.domElement.removeEventListener('webglcontextlost', onContextLost)
+      gl.debug.onShaderError = previous; gpuMemory?.dispose(); gpuMemory = undefined
+    }
   }, [gl])
   return null
 }
@@ -61,13 +75,18 @@ const thicketBench = new URLSearchParams(location.search).get('thicket') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
 const nativeBench = new URLSearchParams(location.search).get('native') === '1'
 const quickBench = nativeBench && new URLSearchParams(location.search).get('quick') === '1'
+const enduranceBench = nativeBench && new URLSearchParams(location.search).get('endurance') === '1'
 const throughputBench = nativeBench && new URLSearchParams(location.search).get('throughput') === '1'
 const motionBench = nativeBench ? new URLSearchParams(location.search).get('motion') : null
-const nativeDuration = quickBench ? 5000 : 30000
+const traceBench = new URLSearchParams(location.search).get('frame-trace') === '1'
+const sceneTreeBench = new URLSearchParams(location.search).get('scene-tree') === '1'
+const guardrailPhysicsBench = new URLSearchParams(location.search).get('guardrail-physics') === '1'
+const nativeDuration = enduranceBench ? 30000 : quickBench ? 5000 : 30000
 const baseStations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
   : thicketBench ? [1190, 3700, 4215] : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
-const stations = nativeBench && !quickBench ? [...baseStations, ...baseStations, ...baseStations] : baseStations
+const stations = new URLSearchParams(location.search).get('trace-first') === '1' ? [baseStations[0]]
+  : nativeBench && !quickBench ? [...baseStations, ...baseStations, ...baseStations] : baseStations
 const preview = new URLSearchParams(location.search).get('preview-vegetation')
 const horizonPreview = new URLSearchParams(location.search).get('preview-horizon') === '1'
 const woodlandFlightPreview = new URLSearchParams(location.search).get('preview-woodland-flight') === '1'
@@ -75,6 +94,7 @@ const pinePreview = new URLSearchParams(location.search).get('preview-pine') ===
 const surroundingsPreview = new URLSearchParams(location.search).get('preview-surroundings')
 const coastPreview = new URLSearchParams(location.search).get('preview-coast') === '1'
 const fujiPreview = new URLSearchParams(location.search).get('preview-fuji') === '1'
+const izuPreview = new URLSearchParams(location.search).get('preview-izu') === '1'
 const tunnelPreview = new URLSearchParams(location.search).get('preview-tunnel')
 const roadsidePreview = new URLSearchParams(location.search).get('preview-roadside') === '1'
 const thicketPreview = new URLSearchParams(location.search).get('preview-thicket')
@@ -85,10 +105,12 @@ const parkingPreview = new URLSearchParams(location.search).get('preview-roadsid
 const summitParkingPreview = new URLSearchParams(location.search).get('preview-summit-parking') === '1'
 const terrainEndPreview = new URLSearchParams(location.search).get('preview-terrain-end')
 const buildingPreview = new URLSearchParams(location.search).get('preview-building') === '1'
+const windowPreview = new URLSearchParams(location.search).get('preview-window') === '1'
 const entrancePreview = new URLSearchParams(location.search).get('preview-entrance') === '1'
 const rooftopPreview = new URLSearchParams(location.search).get('preview-rooftop')
 const junctionPreview = new URLSearchParams(location.search).get('preview-junction') === '1'
 const intersectionPreview = new URLSearchParams(location.search).get('preview-intersection')
+const upperJunctionPreview = new URLSearchParams(location.search).get('preview-upper-junction')
 const distancePostPreview = new URLSearchParams(location.search).get('preview-distance-post')
 const aerialMarkPreview = new URLSearchParams(location.search).get('preview-aerial-marks')
 const pulloutPreview = new URLSearchParams(location.search).get('preview-pullout')
@@ -179,31 +201,25 @@ const views = stations.map((distance) => {
   }
 })
 
-type Sample = { interval: number; submit: number; calls: number; triangles: number; geometries: number; textures: number }
-
-const summarize = (samples: Sample[]) => {
-  const values = (key: keyof Sample) => samples.map((sample) => sample[key]).sort((a, b) => a - b)
-  const mean = (key: keyof Sample) => samples.reduce((sum, sample) => sum + sample[key], 0) / samples.length
-  const percentile = (key: keyof Sample, fraction: number) => values(key)[Math.ceil(samples.length * fraction) - 1]
-  return {
-    frames: samples.length,
-    frameMeanMs: mean('interval'),
-    frameP95Ms: percentile('interval', 0.95),
-    frameP99Ms: percentile('interval', 0.99),
-    frameMaxMs: percentile('interval', 1),
-    overBudgetFraction: samples.filter(sample => sample.interval > 1000 / 120).length / samples.length,
-    fpsFromMean: 1000 / mean('interval'),
-    renderSubmitMeanMs: mean('submit'),
-    drawCalls: mean('calls'),
-    triangles: mean('triangles'),
-    geometries: mean('geometries'),
-    textures: mean('textures'),
-  }
-}
-
 function VegetationPreview() {
   const { teleport } = useTeleport()
+  const scene = useThree(state => state.scene)
   const movedToCourseEnd = useRef(false)
+  useLayoutEffect(() => {
+    if (!izuPreview || new URLSearchParams(location.search).get('izu-isolated') !== '1') return
+    const background = scene.background
+    const visibility = new Map<Mesh, boolean>()
+    scene.background = new Color('#d8e4e9')
+    const remove = addSceneBeforeRender(scene, () => {
+      scene.traverse(object => {
+        const mesh = object as Mesh
+        if (!mesh.isMesh || mesh.name === 'izu-landscape' || mesh.name === 'izu-landscape-chunk' || mesh.name === 'izu-sea-horizon') return
+        if (!visibility.has(mesh)) visibility.set(mesh, mesh.visible)
+        mesh.visible = false
+      })
+    })
+    return () => { remove(); scene.background = background; visibility.forEach((visible, mesh) => { mesh.visible = visible }) }
+  }, [scene])
   useFrame(({ camera, gl, scene }) => {
     const distance = preview?.startsWith('orchard') ? 2294 : preview === 'bamboo' ? 6641.735 : 696
     const point = getRoadRenderPointAtDistance(distance)
@@ -288,6 +304,11 @@ function VegetationPreview() {
       const frame = getRoadRenderPointAtDistance(Math.max(0, previewPost.station - 8))
       position.set(frame.x, frame.y + 1.65, frame.z)
       target.set(previewPost.x, previewPost.y + 1.18, previewPost.z)
+    } else if (upperJunctionPreview) {
+      const frame = getRoadRenderPointAtDistance(6530), ahead = getRoadRenderPointAtDistance(6552)
+      position.set(frame.x, frame.y + 1.65, frame.z)
+      target.set(ahead.x + Math.cos(ahead.heading) * 4, ahead.y + 1, ahead.z - Math.sin(ahead.heading) * 4)
+      if (upperJunctionPreview === 'top') position.set(2390, target.y + 65, 550)
     } else if (intersectionPreview) {
       const frame = getRoadRenderPointAtDistance(4310)
       position.set(frame.x, frame.y + 1.65, frame.z)
@@ -307,6 +328,10 @@ function VegetationPreview() {
     } else if (rooftopTarget) {
       target.copy(rooftopTarget).y += 0.7
       position.copy(rooftopTarget).add(new Vector3(9, 10, 9))
+    } else if (windowPreview) {
+      // 道路近くの建物外壁を斜めから確認する固定視点。
+      position.set(2391.4304, 213.3226, 696.1079)
+      target.set(2390.0588, 213.3226, 693.4397)
     } else if (buildingPreview) {
       const frame = getRoadRenderPointAtDistance(6452)
       position.set(frame.x, frame.y + 1.65, frame.z)
@@ -378,6 +403,12 @@ function VegetationPreview() {
       const ahead = getRoadRenderPointAtDistance(distance + 15)
       position.set(frame.x, frame.y + 1.65, frame.z)
       target.set(ahead.x, ahead.y + 1.65, ahead.z)
+    } else if (izuPreview) {
+      const frame = getRoadRenderPointAtDistance(3400)
+      position.set(frame.x, frame.y + 250, frame.z)
+      // 天城山付近の方角を、実際の距離を使って投影する。
+      const projected = getIzuProjection(45700, 1406 - 73.09, 13500, position)
+      target.set(...projected)
     } else if (fujiPreview) {
       const frame = getRoadRenderPointAtDistance(3400)
       // 周囲の樹木に隠れる山体の形状も確認できるよう、検証視点を上げる。
@@ -429,21 +460,35 @@ function VegetationPreview() {
 function RenderProbe() {
   const { world, rapier } = useRapier()
   const { teleport } = useTeleport()
-  const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as Omit<Sample, 'interval'> | null,
+  const frameStart = useRef(0)
+  const previousFrameStart = useRef(0)
+  const slowFrames = useRef<Array<{ distance: number; interval: number; previousSubmit: number; beforeRender: number; previousUploads: ReturnType<ReturnType<typeof createGlSubmitTrace>['finish']> }>>([])
+  const glTrace = useRef<ReturnType<typeof createGlSubmitTrace> | null>(null)
+  const previousUploads = useRef<ReturnType<ReturnType<typeof createGlSubmitTrace>['finish']>>([])
+  const sceneTree = useRef<ReturnType<typeof getSceneTreeStats> | null>(null)
+  const sunScratch = useRef({ anchor: new Vector3(), offset: new Vector3(...SUN_OFFSET) })
+  useFrame(() => {
+    if (traceBench) { previousFrameStart.current = frameStart.current; frameStart.current = performance.now() }
+  }, -1000)
+  const state = useRef({ station: 0, frame: 0, lastTime: 0, previous: null as FrameCounters | null,
     stationStart: 0, sampleStart: 0, renderer: null as string | null, gpuSamples: [] as number[],
+    sun: null as DirectionalLight | null,
     shadowUpdates: 0, shadowHook: null as null | (() => void),
     gpuTimer: null as ReturnType<typeof createGpuFrameTimer> | null,
-    samples: [] as Sample[],
+    samples: new FrameSamples(),
     collisions: [] as Array<{ distance: number; roadError: number | null; terrainError: number | null }>,
     shadows: [] as Array<{ distance: number; anchorError: number; directionAgreement: number; enabled: boolean; mapReady: boolean }>,
     horizonChecks: [] as Array<{ x: number; z: number; error: number | null }>,
     roadsideChecks: [] as Array<{ distance: number; offset: number; error: number | null }>,
+    guardrailChecks: [] as Array<{ distance: number; side: number; hitDistance: number | null }>,
     shadowSamples: [] as Array<{ station: number; draws: number; triangles: number }>,
     shadowValidation: null as null | { staticDifference: number; movingDifference: number },
-    breakdowns: [] as Array<{ distance: number; meshes: unknown; draws: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<typeof summarize> }>, done: false })
+    breakdowns: [] as Array<{ distance: number; meshes: unknown; draws: unknown }>, results: [] as Array<{ distance: number; metrics: ReturnType<FrameSamples['summarize']> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
+    if (sceneTreeBench && !sceneTree.current && current.frame >= warmupFrames) sceneTree.current = getSceneTreeStats(scene)
+    if (traceBench && !glTrace.current) glTrace.current = createGlSubmitTrace(gl.getContext())
     if (current.frame === 0) current.stationStart = performance.now()
     if (nativeBench && current.renderer === null) current.renderer = getWebGlRenderer(gl.getContext())
     const hardware = nativeBench && isHardwareRenderer(current.renderer ?? '')
@@ -465,7 +510,7 @@ function RenderProbe() {
       camera.lookAt(view.target)
     }
     camera.updateMatrixWorld()
-    const sun = scene.getObjectByName('WorldSun') as DirectionalLight | undefined
+    const sun = current.sun ??= (scene.getObjectByName('WorldSun') as DirectionalLight | undefined) ?? null
     if (sun?.isDirectionalLight) {
       if (nativeBench && !current.shadowHook) {
         const original = sun.shadow.updateMatrices
@@ -475,12 +520,35 @@ function RenderProbe() {
         }
         current.shadowHook = () => { sun.shadow.updateMatrices = original }
       }
-      const anchor = getSunShadowAnchor(camera.position, new Vector3())
-      sun.target.position.copy(anchor)
-      sun.position.copy(anchor).add(new Vector3(...SUN_OFFSET))
+      if (sun.castShadow) {
+        const anchor = getSunShadowAnchor(camera.position, sunScratch.current.anchor)
+        sun.target.position.copy(anchor)
+        sun.position.copy(anchor).add(sunScratch.current.offset)
+      }
     }
     if (current.frame === warmupFrames) {
       if (current.station === 0) {
+        if (guardrailPhysicsBench) {
+          for (const side of [-1, 1]) {
+            const samples = getGuardrailSampleIndices(ROAD_RENDER_POINTS, side, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, hasGuardrailCollisionAt)
+            for (const target of [500, 2500, 4500]) {
+              for (let i = 0; i < samples.length - 1; i++) {
+                const a = samples[i], b = samples[i + 1]
+                const distance = (ROAD_RENDER_POINTS[a].distanceMeters + ROAD_RENDER_POINTS[b].distanceMeters) / 2
+                if (distance < target || !hasGuardrailCollisionAt(distance, side) || isSummitVirtualFenceStation(distance, side)) continue
+                const clearance = hasVirtualGuardrailAt(distance, side) ? VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+                const start = getGuardrailCenter(ROAD_RENDER_POINTS, a, side, clearance), end = getGuardrailCenter(ROAD_RENDER_POINTS, b, side, clearance)
+                const x = (start.x + end.x) / 2, y = (start.y + end.y) / 2, z = (start.z + end.z) / 2
+                const angle = Math.atan2(end.x - start.x, end.z - start.z), nx = Math.cos(angle), nz = -Math.sin(angle)
+                const hit = world.castRay(new rapier.Ray({ x: x + nx * 0.6, y, z: z + nz * 0.6 }, { x: -nx, y: 0, z: -nz }), 1.2, true,
+                  undefined, undefined, undefined, undefined, collider => collider.parent()?.isFixed() === true
+                    && collider.shapeType() === rapier.ShapeType.Cuboid && Math.abs(collider.halfExtents().x - 0.08) < 0.001)
+                current.guardrailChecks.push({ distance, side, hitDistance: hit?.timeOfImpact ?? null })
+                break
+              }
+            }
+          }
+        }
         const scenery = scene.getObjectByName('non-interactive-scenery')
         if (!scenery) throw new Error('景観の探索区画がありません')
         const interactionMask = (1 << LAYERS.INTERACTABLE) | (1 << LAYERS.GRABBABLE)
@@ -535,15 +603,24 @@ function RenderProbe() {
         enabled: gl.shadowMap.enabled && sun.castShadow, mapReady: sun.shadow.map !== null })
     }
     const now = performance.now()
-    const sampling = current.frame > warmupFrames && (!hardware || now - current.stationStart >= 2000)
+    const timedSampling = hardware || enduranceBench
+    const sampling = current.frame > warmupFrames && (!timedSampling || now - current.stationStart >= 2000)
     if (sampling && !current.sampleStart) current.sampleStart = now
-    if (sampling && current.gpuTimer) current.gpuSamples.push(...current.gpuTimer.poll())
+    if (sampling && current.gpuTimer && current.samples.length % 30 === 0)
+      current.gpuSamples.push(...current.gpuTimer.poll())
     if (current.previous && sampling && (!hardware || now > current.sampleStart)) {
-      current.samples.push({ ...current.previous, interval: now - current.lastTime })
+      if (traceBench && now - current.lastTime > 1000 / 120 && slowFrames.current.length < 100) {
+        const id = slowFrames.current.length
+        if (previousFrameStart.current > 0) performance.mark(`xrift-frame-start-${id}`, { startTime: previousFrameStart.current })
+        performance.mark(`xrift-slow-${id}-${(now - current.lastTime).toFixed(1)}ms`)
+        slowFrames.current.push({ distance: stations[current.station], interval: now - current.lastTime,
+          previousSubmit: current.previous.submit, beforeRender: now - frameStart.current, previousUploads: previousUploads.current })
+      }
+      current.samples.push(now - current.lastTime, current.previous)
     }
-    const breakdown = new Map<string, { triangles: number; draws: number }>()
-    const drawBreakdown = new Map<string, { triangles: number; draws: number; example: string }>()
-    const restore: Array<() => void> = []
+    const breakdown = diagnostic ? new Map<string, { triangles: number; draws: number }>() : null
+    const drawBreakdown = diagnostic ? new Map<string, { triangles: number; draws: number; example: string }>() : null
+    const restore: Array<() => void> | null = shadowProbe || diagnostic ? [] : null
     let shadowDraws = 0, shadowTriangles = 0
     if (shadowProbe && current.frame > warmupFrames) {
       if (shadowProbe === 'always' && sun) sun.shadow.autoUpdate = true
@@ -558,7 +635,7 @@ function RenderProbe() {
           shadowTriangles += (group?.count ?? geometry.index?.count ?? geometry.getAttribute('position')?.count ?? 0)
             / 3 * (mesh.isInstancedMesh ? mesh.count ?? 0 : 1)
         }
-        restore.push(() => { object.onBeforeShadow = original })
+        restore!.push(() => { object.onBeforeShadow = original })
       })
     }
     if (diagnostic && current.samples.length === sampleFrames - 1) {
@@ -571,26 +648,27 @@ function RenderProbe() {
           const count = group?.count ?? geometry.index?.count ?? geometry.getAttribute('position')?.count ?? 0
           const instances = mesh.isInstancedMesh ? mesh.count ?? 0 : 1
           const key = `${mesh.name || geometry.type} vertices=${geometry.getAttribute('position')?.count} instances=${instances} ${material.type}`
-          const entry = breakdown.get(key) ?? { triangles: 0, draws: 0 }
+          const entry = breakdown!.get(key) ?? { triangles: 0, draws: 0 }
           entry.triangles += count / 3 * instances
           entry.draws += 1
-          breakdown.set(key, entry)
+          breakdown!.set(key, entry)
           const materialKey = `material ${material.name || material.type} / ${mesh.name || mesh.parent?.name || geometry.type} / ${material.uuid.slice(0, 8)}`
-          const materialEntry = drawBreakdown.get(materialKey) ?? {
+          const materialEntry = drawBreakdown!.get(materialKey) ?? {
             triangles: 0, draws: 0,
             example: `type=${mesh.type} parent=${mesh.parent?.type} count=${instances} vertices=${geometry.getAttribute('position')?.count} world=${mesh.getWorldPosition(new Vector3()).toArray().map(n => n.toFixed(1)).join(',')}`,
           }
           materialEntry.triangles += count / 3 * instances
           materialEntry.draws += 1
-          drawBreakdown.set(materialKey, materialEntry)
+          drawBreakdown!.set(materialKey, materialEntry)
         }
-        restore.push(() => { mesh.onBeforeRender = original })
+        restore!.push(() => { mesh.onBeforeRender = original })
       })
     }
     const start = performance.now()
     const timeGpu = sampling && !!current.gpuTimer && current.samples.length % 30 === 0
     if (timeGpu) current.gpuTimer?.begin()
     gl.render(scene, camera)
+    if (glTrace.current) previousUploads.current = glTrace.current.finish()
     if (timeGpu) current.gpuTimer?.end()
     const submit = performance.now() - start
     if (shadowProbe === 'validate' && current.station === 0 && current.frame === warmupFrames + 1 && sun?.shadow.map) {
@@ -619,20 +697,25 @@ function RenderProbe() {
       current.shadowValidation = { staticDifference: difference(cached, refreshed), movingDifference: difference(beforeMove, afterMove) }
     }
     if (shadowProbe && current.frame > warmupFrames) current.shadowSamples.push({ station: current.station, draws: shadowDraws, triangles: shadowTriangles })
-    for (const undo of restore) undo()
-    if (breakdown.size) current.breakdowns.push({ distance: stations[current.station],
+    if (restore) for (const undo of restore) undo()
+    if (breakdown?.size && drawBreakdown) current.breakdowns.push({ distance: stations[current.station],
       meshes: [...breakdown].sort((a, b) => b[1].triangles - a[1].triangles).slice(0, 15),
       draws: [...drawBreakdown].sort((a, b) => b[1].draws - a[1].draws).slice(0, 20) })
 
     const info = gl.info
-    current.previous = { submit, calls: info.render.calls, triangles: info.render.triangles,
-      geometries: info.memory.geometries, textures: info.memory.textures }
+    if (!current.previous) current.previous = { submit, calls: 0, triangles: 0, geometries: 0, textures: 0 }
+    current.previous.submit = submit
+    current.previous.calls = info.render.calls
+    current.previous.triangles = info.render.triangles
+    current.previous.geometries = info.memory.geometries
+    current.previous.textures = info.memory.textures
     current.lastTime = now
     current.frame += 1
-    if (hardware ? !current.sampleStart || now - current.sampleStart < nativeDuration : current.samples.length < sampleFrames) return
+    if (timedSampling ? !current.sampleStart || now - current.sampleStart < nativeDuration : current.samples.length < sampleFrames) return
 
+    if (current.gpuTimer) current.gpuSamples.push(...current.gpuTimer.poll())
     const gpuTimes = current.gpuSamples.sort((a, b) => a - b)
-    current.results.push({ distance: stations[current.station], metrics: { ...summarize(current.samples),
+    current.results.push({ distance: stations[current.station], metrics: { ...current.samples.summarize(),
       gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null,
       gpuMaxMs: gpuTimes.length ? gpuTimes[gpuTimes.length - 1] : null, shadowUpdates: current.shadowUpdates } })
     current.shadowUpdates = 0
@@ -644,9 +727,10 @@ function RenderProbe() {
     current.frame = 0
     current.lastTime = 0
     current.previous = null
-    current.samples = []
+    current.samples = new FrameSamples()
     if (current.station < stations.length) return
     current.done = true
+    glTrace.current?.dispose()
     current.shadowHook?.()
     const context = gl.getContext()
     const report = {
@@ -657,7 +741,10 @@ function RenderProbe() {
       native: nativeBench ? { renderer: current.renderer, hardware, unthrottledRequested: quickBench || throughputBench, motion: motionBench ?? 'fixed',
         sampleDurationMs: nativeDuration, repetitions: quickBench ? 1 : 3 } : null,
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
+      ...(traceBench ? { slowFrames: slowFrames.current } : {}),
+      ...(sceneTreeBench ? { sceneTree: sceneTree.current } : {}),
       shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,
+      ...(guardrailPhysicsBench ? { guardrailChecks: current.guardrailChecks } : {}),
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
       ...(shadowProbe ? { shadowSamples: current.shadowSamples, shadowValidation: current.shadowValidation } : {}),
     }
@@ -675,8 +762,8 @@ createRoot(document.getElementById('root')!).render(
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
       <GpuMemoryProbe />
-      <World quality={new URLSearchParams(location.search).get('mobile') === '1' ? 'mobile' : 'full'} />
-      {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      <World quality={new URLSearchParams(location.search).get('full') === '1' ? 'full' : 'auto'} />
+      {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || izuPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || windowPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || upperJunctionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
     </DevEnvironment>
   </XRiftProvider>,
 )

@@ -1,14 +1,41 @@
 import assert from 'node:assert/strict'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({ stdin: {
-  contents: `export * from './mobileGraphics'; export { BufferGeometry, Float32BufferAttribute, Vector3, Mesh,
-    MeshStandardMaterial, DataTexture, Group, RGBAFormat, InstancedMesh, Matrix4, BoxGeometry, MeshBasicMaterial, Color } from 'three'`,
+  contents: `export * from './mobileGraphics'; export * from './budgetTreeLod'; export * from './geometryVisibility'; export { useWorldTerrainUv, TERRAIN_TEXTURE_METERS } from './terrainSurface'; export { BufferGeometry, Float32BufferAttribute, Vector3, Mesh, PerspectiveCamera,
+    MeshStandardMaterial, DataTexture, Group, RGBAFormat, InstancedMesh, InstancedBufferGeometry, Matrix4, BoxGeometry, MeshBasicMaterial, Color } from 'three'`,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, platform: 'node', format: 'esm', write: false })
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 assert.equal(d.usesBudgetGraphics(), true)
 assert.equal(d.usesBudgetGraphics('mobile'), true)
 assert.equal(d.usesBudgetGraphics('full'), false)
+const terrainMaterial = new d.MeshStandardMaterial()
+d.useWorldTerrainUv(terrainMaterial)
+const terrainShader = { vertexShader: '#include <uv_vertex>' }
+terrainMaterial.onBeforeCompile(terrainShader)
+assert.ok(terrainShader.vertexShader.includes('position.xz / ' + d.TERRAIN_TEXTURE_METERS.toFixed(1)))
+assert.ok(terrainShader.vertexShader.includes('mapTransform * vec3('))
+assert.equal(terrainMaterial.customProgramCacheKey(), 'terrain-world-uv')
+// モバイルの形状圧縮後もLODの往復と予算計上を維持する。
+const lodFull = d.compactGeometry(new d.BoxGeometry(2, 2, 2))
+const lodFar = d.compactGeometry(new d.BoxGeometry(1, 1, 1))
+lodFull.computeBoundingBox(); lodFar.computeBoundingBox()
+const lodGroup = new d.Group(), lodMesh = new d.Mesh(lodFull, terrainMaterial)
+lodMesh.userData.mobileLodGeometry = lodFar
+lodGroup.add(lodMesh); lodGroup.updateMatrixWorld()
+const lodPrepared = d.prepareMobileGraphics(lodGroup)
+const lodVisibility = d.createGeometryVisibility(new Map([[lodFull, lodFar]]), 10)
+const lodCamera = new d.PerspectiveCamera()
+lodCamera.position.z = 100; lodCamera.updateMatrixWorld()
+lodVisibility.update(lodGroup, lodCamera, false, false)
+assert.equal(lodMesh.geometry, lodFar)
+lodCamera.position.z = 0; lodCamera.updateMatrixWorld()
+lodVisibility.update(lodGroup, lodCamera, false, false)
+assert.equal(lodMesh.geometry, lodFull)
+lodVisibility.update(lodGroup, lodCamera, true, false)
+lodPrepared.dispose()
+assert.equal(lodMesh.geometry, lodFull)
+lodFull.dispose(); lodFar.dispose(); terrainMaterial.dispose()
 const route = [{ x: -100, y: 0, z: 0, distanceMeters: 0 }, { x: 100, y: 0, z: 0, distanceMeters: 200 }]
 const grid = { minX: -100, minZ: -100, stepX: 2, stepZ: 2, cellsX: 100, cellsZ: 100 }
 const terrain = (height) => {
@@ -37,6 +64,31 @@ const compact = d.compactGeometry(sparse)
 assert.equal(compact.getAttribute('position').count, 3)
 assert.deepEqual([...compact.index.array], [0, 1, 2])
 assert.equal(compact.groups.length, 1)
+// 初出順の再割り当て、属性、描画範囲を保持する。
+const reorderedSource = new d.BufferGeometry()
+reorderedSource.setAttribute('position', new d.Float32BufferAttribute([0,0,0, 1,0,0, 2,0,0, 3,0,0, 4,0,0], 3))
+reorderedSource.setIndex([4, 1, 4, 3, 1, 0]); reorderedSource.addGroup(0, 3, 2)
+reorderedSource.setDrawRange(1, 4); reorderedSource.computeBoundingBox(); reorderedSource.computeBoundingSphere()
+const reordered = d.compactGeometry(reorderedSource)
+assert.deepEqual([...reordered.index.array], [0, 1, 0, 2, 1, 3])
+assert.deepEqual([...reordered.getAttribute('position').array], [4,0,0, 1,0,0, 3,0,0, 0,0,0])
+assert.deepEqual(reordered.groups, reorderedSource.groups); assert.deepEqual(reordered.drawRange, reorderedSource.drawRange)
+assert.deepEqual(reordered.boundingBox, reorderedSource.boundingBox); assert.notEqual(reordered.boundingBox, reorderedSource.boundingBox)
+assert.deepEqual(reordered.boundingSphere, reorderedSource.boundingSphere)
+assert.deepEqual([...reorderedSource.index.array], [4, 1, 4, 3, 1, 0])
+for (const count of [65535, 65536]) {
+  const source = new d.BufferGeometry()
+  source.setAttribute('position', new d.Float32BufferAttribute(new Float32Array((count + 1) * 3), 3))
+  source.setIndex(Array.from({ length: count }, (_, i) => i))
+  const result = d.compactGeometry(source)
+  assert.ok(result.index.array instanceof (count === 65535 ? Uint16Array : Uint32Array))
+  assert.equal(result.index.getX(count - 1), count - 1)
+  result.dispose(); source.dispose()
+}
+const dense = new d.BufferGeometry()
+dense.setAttribute('position', new d.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3)); dense.setIndex([2, 0, 1])
+assert.equal(d.compactGeometry(dense), dense)
+reordered.dispose(); reorderedSource.dispose(); dense.dispose()
 const packedSource = new d.BufferGeometry()
 packedSource.setAttribute('position', new d.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3))
 packedSource.setAttribute('normal', new d.Float32BufferAttribute([0,1,0, 0.3,0.9,0, -0.4,0.6,0], 3))
@@ -48,22 +100,110 @@ assert.equal(packed.getAttribute('color').isFloat16BufferAttribute, true)
 assert.ok(Math.abs(packed.getAttribute('normal').getX(1) - 0.3) < 0.005)
 assert.ok(Math.abs(packed.getAttribute('color').getX(0) - 1.2) < 0.001)
 packed.dispose(); packedSource.dispose(); compact.dispose()
+const unindexed = new d.BufferGeometry()
+unindexed.setAttribute('position', new d.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3))
+unindexed.setAttribute('normal', new d.Float32BufferAttribute([0,1,0, 0.3,0.9,0, -0.4,0.6,0], 3))
+unindexed.setAttribute('color', new d.Float32BufferAttribute([1.2,0.3,0.1, 0.2,0.4,0.6, 0.7,0.8,0.9], 3))
+unindexed.addGroup(0, 3, 0); unindexed.setDrawRange(0, 3)
+const packedUnindexed = d.compactGeometry(unindexed)
+assert.equal(packedUnindexed.index, null)
+assert.equal(packedUnindexed.getAttribute('position'), unindexed.getAttribute('position'))
+assert.equal(packedUnindexed.getAttribute('normal').normalized, true)
+assert.equal(packedUnindexed.getAttribute('color').isFloat16BufferAttribute, true)
+assert.ok(Math.abs(packedUnindexed.getAttribute('normal').getX(1) - 0.3) < 0.005)
+assert.ok(Math.abs(packedUnindexed.getAttribute('color').getX(0) - 1.2) < 0.001)
+assert.deepEqual(packedUnindexed.groups, unindexed.groups)
+assert.deepEqual(packedUnindexed.drawRange, unindexed.drawRange)
+const instancedGeometry = new d.InstancedBufferGeometry()
+instancedGeometry.setAttribute('color', unindexed.getAttribute('color'))
+assert.equal(d.compactGeometry(instancedGeometry), instancedGeometry)
+packedUnindexed.dispose(); unindexed.dispose(); instancedGeometry.dispose()
 const texture = new d.DataTexture(new Uint8Array(256 * 256 * 4).fill(100), 256, 256, d.RGBAFormat)
 const auxiliary = new d.DataTexture(new Uint8Array(4), 1, 1)
 const atlas = new d.DataTexture(new Uint8Array(256 * 256 * 4), 256, 256, d.RGBAFormat)
 atlas.name = 'distance-post-atlas'
+const wallTexture = new d.DataTexture(new Uint8Array(512 * 128 * 4), 512, 128, d.RGBAFormat)
+wallTexture.name = 'retaining-wall-surface'
 const material = new d.MeshStandardMaterial({ map: texture, normalMap: auxiliary })
 const root = new d.Group(), mesh = new d.InstancedMesh(sparse, material, 2)
 root.add(mesh)
 const atlasMaterial = new d.MeshBasicMaterial({ map: atlas })
 root.add(new d.Mesh(sparse, atlasMaterial))
+const wallMaterial = new d.MeshBasicMaterial({ map: wallTexture })
+root.add(new d.Mesh(sparse, wallMaterial))
 const prepared = d.prepareMobileGraphics(root)
+assert.equal(wallTexture.image.width, 256)
+assert.equal(wallTexture.image.height, 64)
 assert.equal(texture.image.width, 128); assert.equal(texture.image.height, 128)
 assert.equal(atlas.image.width, 256, '距離標の文字画像を維持')
 assert.equal(material.normalMap, null); assert.equal(mesh.castShadow, false)
 assert.equal(d.getMobileGraphicsEstimate().instanceBytes, 128)
 assert.ok(prepared.estimatedStaticBytes > 0 && prepared.estimatedStaticBytes <= d.MOBILE_WORLD_GPU_BUDGET_BYTES)
 prepared.dispose(); assert.equal(d.getMobileGraphicsEstimate(), undefined)
+assert.equal(mesh.geometry, sparse, '元の形状を復元')
+assert.equal(material.normalMap, auxiliary); assert.equal(texture.image.width, 256)
+const preparedAgain = d.prepareMobileGraphics(root)
+assert.equal(texture.image.width, 128)
+preparedAgain.dispose(); assert.equal(mesh.geometry, sparse); assert.equal(material.normalMap, auxiliary)
+const nearGeometry = new d.BoxGeometry(1, 2, 1), farGeometry = new d.BoxGeometry(1, 1, 1)
+const treeMaterial = new d.MeshBasicMaterial()
+const cell = d.createBudgetTreeCell([{ matrix: new d.Matrix4().makeTranslation(10, 0, 10), color: new d.Color(0xffffff) }],
+  nearGeometry, farGeometry, treeMaterial, treeMaterial, 50, 380)
+assert.equal(cell.near.instanceMatrix, cell.far.instanceMatrix)
+assert.equal(cell.near.instanceColor, cell.far.instanceColor)
+const treeParent = new d.Group()
+treeParent.add(cell.group)
+treeParent.position.set(7, 2, -3)
+treeParent.updateMatrixWorld(true)
+assert.deepEqual(cell.near.matrixWorld.elements, treeParent.matrixWorld.elements)
+treeParent.position.x = 0
+treeParent.updateMatrixWorld(true)
+assert.deepEqual(cell.far.matrixWorld.elements, treeParent.matrixWorld.elements)
+const batches = d.createBudgetTreeBatches([cell])
+treeParent.add(batches[0].group)
+for (const x of [5, -9, 0]) {
+  treeParent.position.x = x
+  treeParent.updateMatrixWorld(true)
+  assert.deepEqual(cell.near.matrixWorld.elements, treeParent.matrixWorld.elements, '大区画の親変換を反映')
+}
+treeParent.position.x = 12
+treeParent.updateWorldMatrix(true, true)
+treeParent.position.x = 0
+treeParent.updateMatrixWorld(true)
+assert.deepEqual(cell.far.matrixWorld.elements, treeParent.matrixWorld.elements, '外部の行列更新後も再計算')
+batches[0].dispose()
+cell.update(new d.Vector3(10, 0, 10)); assert.equal(cell.group.visible, true); assert.equal(cell.near.visible, true); assert.equal(cell.near.count, 1)
+const version = cell.near.instanceMatrix.version
+cell.update(new d.Vector3(11, 0, 10)); assert.equal(cell.near.instanceMatrix.version, version)
+cell.update(new d.Vector3(100, 0, 10)); assert.equal(cell.group.visible, true); assert.equal(cell.near.visible, false)
+cell.update(new d.Vector3(500, 0, 10)); assert.equal(cell.group.visible, false)
+cell.dispose(); nearGeometry.dispose(); farGeometry.dispose(); treeMaterial.dispose()
+// 近景を先頭へ移しても、遠景を含む全個体の行列と色の組を保持する。
+const sharedGeometry = new d.BoxGeometry(1, 1, 1), sharedMaterial = new d.MeshBasicMaterial()
+const entries = [0, 40, 80, 120, 160].map((x, i) => ({
+  matrix: new d.Matrix4().makeTranslation(x, 0, 0), color: new d.Color().setRGB(i / 5, 0.25, 1 - i / 5),
+}))
+const sharedCell = d.createBudgetTreeCell(entries, sharedGeometry, sharedGeometry, sharedMaterial, sharedMaterial, 50, 380)
+const sharedRoot = new d.Group(); sharedRoot.add(sharedCell.group)
+const sharedPrepared = d.prepareMobileGraphics(sharedRoot)
+assert.equal(d.getMobileGraphicsEstimate().instanceBytes, entries.length * (16 + 3) * 4)
+for (const x of [120, 0, 160, 40, 80, 120]) {
+  sharedCell.update(new d.Vector3(x, 2.6, 0))
+  const seen = new Set(), matrix = new d.Matrix4(), color = new d.Color()
+  for (let i = 0; i < entries.length; i++) {
+    sharedCell.far.getMatrixAt(i, matrix); sharedCell.far.getColorAt(i, color)
+    const original = matrix.elements[12] / 40
+    assert.ok(!seen.has(original)); seen.add(original)
+    assert.ok(Math.max(Math.abs(color.r - entries[original].color.r), Math.abs(color.g - entries[original].color.g),
+      Math.abs(color.b - entries[original].color.b)) < 1e-6)
+    const distance = Math.hypot(matrix.elements[12] - x)
+    assert.equal(i < sharedCell.near.count, distance <= 60)
+  }
+  const version = sharedCell.far.instanceMatrix.version
+  sharedCell.update(new d.Vector3(x, 2.6, 0))
+  assert.equal(sharedCell.far.instanceMatrix.version, version)
+}
+sharedPrepared.dispose(); sharedCell.dispose(); sharedGeometry.dispose(); sharedMaterial.dispose()
 const gap = terrain((x, z) => z >= 26 && z <= 70 && Math.abs(x) > 5 ? 30 : 0)
 assert.equal(d.createRoadOcclusion(gap, route, grid)(camera, bounds), false, '尾根の隙間を通る視線を保持')
 for (const g of [flat, ridge, gap, sparse]) g.dispose()

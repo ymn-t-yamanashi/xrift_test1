@@ -3,6 +3,7 @@ import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
 import { OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_LOW_RETAINING_WALLS } from './roadFixtures'
 import type { RoadPoint } from './route'
+import { RETAINING_WALL_TEXTURE_METERS } from './retainingWallSurface'
 
 export interface RetainingWallSpec {
   fromDistanceMeters: number
@@ -107,9 +108,17 @@ export const createRetainingWallGeometry = (points: readonly RoadPoint[], walls 
       for (let segment = 1; segment <= divisions; segment++) {
         const t0 = (segment - 1) / divisions, t1 = segment / divisions
         const current = segment === divisions ? b : profile(start + (end - start) * t1)
-        const uv = [t0, 0, t1, 0, t1, 1, t0, 1]
+        const u0 = (start + (end - start) * t0) / RETAINING_WALL_TEXTURE_METERS
+        const u1 = (start + (end - start) * t1) / RETAINING_WALL_TEXTURE_METERS
+        const wallHeight = wall.courseCount * wall.courseHeightMeters
+        const v = [bottom + bevel, top - bevel, top, top, bottom, bottom]
+          .map(y => (y + 0.15) / wallHeight)
         for (let j = 0; j < a.length; j++) {
           const next = (j + 1) % a.length
+          // 天端と底面にも厚み方向のUVを持たせる。
+          const v0 = v[j], v1 = j === 2 ? Math.max(0, v[j] - 0.44 / wallHeight)
+            : j === 4 ? Math.min(1, v[j] + 0.44 / wallHeight) : v[next]
+          const uv = [u0, v0, u1, v0, u1, v1, u0, v1]
           face([previous[j], current[j], current[next], previous[next]], uv, block.shade)
         }
         previous = current

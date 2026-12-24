@@ -1,7 +1,7 @@
 import { GUARDRAIL_GEOMETRY, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
 import { getGuardrailCenter } from './guardrailGeometry'
 import { SUMMIT_VIRTUAL_FENCE_PATH, SUMMIT_VIRTUAL_FENCE_OPPOSITE_PATH } from './summitRoadSurfaceData'
-import { createRouteSegmentIndex } from './routeSpatialIndex'
+import { getRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import type { RoadPoint } from './route'
@@ -13,7 +13,7 @@ export const isSummitVirtualFenceStation = (station: number, side: number) =>
 // 山頂の重なった舗装面を横切らないよう、統合舗装の外周から2m離した線を使う。
 export const getSummitVirtualFencePath = (points: readonly RoadPoint[], side: number) => {
   const path = side === 1 ? SUMMIT_VIRTUAL_FENCE_PATH : SUMMIT_VIRTUAL_FENCE_OPPOSITE_PATH
-  const index = createRouteSegmentIndex(points)
+  const index = getRouteSegmentIndex(points)
   const samples: { x: number; z: number; distance: number }[] = []
   let distance = 0
   for (let i = 1; i < path.length; i++) {

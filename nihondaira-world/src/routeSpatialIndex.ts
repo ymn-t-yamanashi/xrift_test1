@@ -13,13 +13,13 @@ export interface NearestRouteProjection {
 }
 
 export interface RouteSegmentIndexNode {
-  minX: number
-  maxX: number
-  minZ: number
-  maxZ: number
-  left?: RouteSegmentIndexNode
-  right?: RouteSegmentIndexNode
-  segmentIndices?: readonly number[]
+  readonly minX: number
+  readonly maxX: number
+  readonly minZ: number
+  readonly maxZ: number
+  readonly left?: RouteSegmentIndexNode
+  readonly right?: RouteSegmentIndexNode
+  readonly segmentIndices?: readonly number[]
 }
 
 export const createRouteSegmentIndex = (points: readonly RouteSegmentPoint[]): RouteSegmentIndexNode => {
@@ -62,6 +62,32 @@ export const createRouteSegmentIndex = (points: readonly RouteSegmentPoint[]): R
   }
 
   return build(Array.from({ length: points.length - 1 }, (_, index) => index))
+}
+
+// 同じ道路点列の索引を共有し、座標が変わった場合は再生成する。
+const routeIndexCache = new WeakMap<readonly RouteSegmentPoint[], { index: RouteSegmentIndexNode; coordinates: Float64Array }>()
+const freezeRouteIndex = (node: RouteSegmentIndexNode): RouteSegmentIndexNode => {
+  if (node.left) freezeRouteIndex(node.left)
+  if (node.right) freezeRouteIndex(node.right)
+  if (node.segmentIndices) Object.freeze(node.segmentIndices)
+  return Object.freeze(node)
+}
+export const getRouteSegmentIndex = (points: readonly RouteSegmentPoint[]) => {
+  const cached = routeIndexCache.get(points)
+  if (cached?.coordinates.length === points.length * 2) {
+    let unchanged = true
+    for (let i = 0; i < points.length; i++) {
+      if (cached.coordinates[i * 2] !== points[i].x || cached.coordinates[i * 2 + 1] !== points[i].z) {
+        unchanged = false; break
+      }
+    }
+    if (unchanged) return cached.index
+  }
+  const index = freezeRouteIndex(createRouteSegmentIndex(points))
+  const coordinates = new Float64Array(points.length * 2)
+  for (let i = 0; i < points.length; i++) { coordinates[i * 2] = points[i].x; coordinates[i * 2 + 1] = points[i].z }
+  routeIndexCache.set(points, { index, coordinates })
+  return index
 }
 
 const getBoundsDistanceSquared = (x: number, z: number, node: RouteSegmentIndexNode) => {

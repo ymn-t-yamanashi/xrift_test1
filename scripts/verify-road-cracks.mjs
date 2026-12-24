@@ -9,6 +9,29 @@ const bundle = await build({ stdin: {
 const m = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const repairs = m.createRoadRepairFaces()
 const cracks = m.createRoadCrackFaces(repairs)
+// 亀甲状の目地は共有辺の両側に分かれ、外周を閉じない。
+const fatigue = m.createRoadFatigueCrackFaces()
+assert.deepEqual(fatigue, m.createRoadFatigueCrackFaces())
+assert.ok(fatigue.length >= 5 && fatigue.length <= 10, '亀甲状ひびの分布')
+assert.equal(m.createRoadFatigueCrackFaces([[0, 0, 8, 7000]]).length, 0, '既存損傷との重複を避ける')
+for (const cluster of fatigue) {
+  const sharedEdges = new Map()
+  for (const f of cluster) {
+    const [a, b] = f.outline
+    const key = [a.join(','), b.join(',')].sort().join('|')
+    sharedEdges.set(key, (sharedEdges.get(key) ?? 0) + 1)
+    assert.ok(f.tone >= 0.55 && f.tone < 0.66)
+  }
+  assert.ok([...sharedEdges.values()].every(count => count === 2), '共有目地の接続')
+  assert.ok(sharedEdges.size >= 12, '亀甲状ひびの枝数')
+}
+// 実際の合成結果にも両側の目地が残っていることを確認する。
+const edges = new Map()
+for (const f of cracks) {
+  const key = f.outline.slice(0, 2).map(p => p.join(',')).sort().join('|')
+  edges.set(key, (edges.get(key) ?? 0) + 1)
+}
+assert.ok([...edges.values()].filter(count => count === 2).length >= 100, '合成後の亀甲状ひびが不足しています')
 assert.deepEqual(cracks, m.createRoadCrackFaces(repairs))
 assert.deepEqual(m.createRoadSurfaceDamageFaces(), [...repairs, ...cracks])
 assert.ok(cracks.length > 400 && cracks.length < 1800)

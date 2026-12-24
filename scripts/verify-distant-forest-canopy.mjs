@@ -70,5 +70,16 @@ for (const [surface, subdivisions] of surfaces) {
   canopy.dispose(); surface.dispose()
 }
 assert.throws(() => d.createDistantForestCanopy(surfaces[0][0], points, 0), RangeError)
+assert.throws(() => d.createDistantForestCanopy(surfaces[0][0], points, 1, false, -1), RangeError)
+const terrain = d.createTerrainGeometry(points, true).distant
+const near = d.createDistantForestCanopy(terrain, points, 1, false, 25)
+const nearPosition = near.getAttribute('position')
+let nearSamples = 0
+for (let i = 0; i < nearPosition.count; i++) {
+  const distance = d.getNearestRouteProjection(nearPosition.getX(i), nearPosition.getZ(i), points, route).nearestDistance
+  if (distance > 35 && distance < 250) nearSamples++
+}
+assert.ok(nearSamples > 0, '道路上空から見える近傍の林冠を保持')
+near.dispose(); terrain.dispose()
 material.dispose()
 console.log(`遠景林冠検証成功: ${total}面 / 地表との照合${checked}点`)

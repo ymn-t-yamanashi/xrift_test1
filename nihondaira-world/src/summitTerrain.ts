@@ -1,6 +1,6 @@
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentPoint } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentPoint } from './routeSpatialIndex'
 
 const smooth = (value: number) => {
   const t = Math.max(0, Math.min(1, value))
@@ -10,8 +10,8 @@ const smooth = (value: number) => {
 const regions = new WeakMap<readonly RouteSegmentPoint[], {
   approach: readonly RouteSegmentPoint[]
   summit: readonly RouteSegmentPoint[]
-  approachIndex: ReturnType<typeof createRouteSegmentIndex>
-  summitIndex: ReturnType<typeof createRouteSegmentIndex>
+  approachIndex: ReturnType<typeof getRouteSegmentIndex>
+  summitIndex: ReturnType<typeof getRouteSegmentIndex>
   minX: number; maxX: number; minZ: number; maxZ: number
 }>()
 
@@ -31,7 +31,7 @@ const getRegions = (points: readonly RouteSegmentPoint[]) => {
   }
   const approach = sample(6040, 6380), summit = sample(6450, Infinity)
   const region = {
-    approach, summit, approachIndex: createRouteSegmentIndex(approach), summitIndex: createRouteSegmentIndex(summit),
+    approach, summit, approachIndex: getRouteSegmentIndex(approach), summitIndex: getRouteSegmentIndex(summit),
     minX: Math.min(...summit.map(p => p.x)) - 150, maxX: Math.max(...summit.map(p => p.x)) + 150,
     minZ: Math.min(...summit.map(p => p.z)) - 150, maxZ: Math.max(...summit.map(p => p.z)) + 150,
   }

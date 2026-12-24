@@ -16,6 +16,8 @@ const trees = [
 ]
 assert.throws(() => d.createTreeTrunkColliders(trees, 0), RangeError)
 assert.equal(d.createTreeTrunkColliders(trees).length, 2)
+assert.equal(d.createTreeTrunkColliders(trees, 512).reduce((n, cell) => n + cell.args[1].length, 0),
+  d.createTreeTrunkColliders(trees).reduce((n, cell) => n + cell.args[1].length, 0), '区画幅を変えても衝突面を保持')
 await RAPIER.init()
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
 try {

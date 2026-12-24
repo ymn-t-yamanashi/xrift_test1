@@ -15,12 +15,17 @@ const random = (seed: number) => {
   return value - Math.floor(value)
 }
 
+export interface RoadsideGrassPlant {
+  x: number; y: number; z: number; station: number; side: number; edge: number
+  yaw: number; scale: number; heightScale: number; shade: number
+}
+
 // 折れた細い葉を小さな株にまとめ、遠距離では葉の枚数を減らす。
-export const createRoadsideGrassGeometry = (simple = false) => {
+export const createRoadsideGrassGeometry = (simple: boolean | 'mobile' = false) => {
   const positions: number[] = [], colors: number[] = []
   const base = new Color('#596c3c'), tip = new Color('#96a35c')
   const vertex = (p: Vector3, c: Color) => { positions.push(p.x, p.y, p.z); colors.push(c.r, c.g, c.b) }
-  const tufts = simple ? 3 : 5, blades = simple ? 3 : 5
+  const tufts = simple === 'mobile' ? 5 : simple ? 3 : 5, blades = simple === 'mobile' ? 4 : simple ? 3 : 5
   for (let tuft = 0; tuft < tufts; tuft++) {
     const angle = tuft * 2.39996
     const root = new Vector3(Math.cos(angle) * 0.24, -0.09, Math.sin(angle) * 0.24)
@@ -32,7 +37,8 @@ export const createRoadsideGrassGeometry = (simple = false) => {
       const start = root.clone().addScaledVector(forward, 0.025)
       const end = start.clone().addScaledVector(forward, 0.07 + random(seed + 2) * 0.12)
       end.y = 0.18 + random(seed + 3) * 0.24
-      const width = 0.009 + random(seed + 4) * 0.008
+      // 省メモリ版は細い葉が画面上で消えないよう、幅を少し広げる。
+      const width = (0.009 + random(seed + 4) * 0.008) * (simple === 'mobile' ? 1.8 : 1)
       const left = start.clone().addScaledVector(side, -width), right = start.clone().addScaledVector(side, width)
       const top = base.clone().lerp(tip, 0.62 + random(seed + 5) * 0.38)
       if (simple) { vertex(left, base); vertex(right, base); vertex(end, top); continue }
@@ -65,13 +71,16 @@ export const isRoadsideGrassClearOfFixtures = (station: number, side: number, ed
 export const createRoadsideGrass = (
   points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   isClear: (x: number, z: number, radius: number) => boolean,
+  reduced = false,
 ) => {
-  const plants: Array<{ x: number; y: number; z: number; station: number; side: number; edge: number;
-    yaw: number; scale: number; heightScale: number; shade: number }> = []
+  const plants: RoadsideGrassPlant[] = []
   const rows = [[0.95, 0.95], [1.75, 0.93], [2.65, 0.86], [4.1, 0.78], [6.6, 0.62], [10, 0.42], [15, 0.28]]
   const length = points[points.length - 1].distanceMeters
-  for (let station = 1; station < length - 1; station += 0.8) {
-    for (const side of [-1, 1]) for (let row = 0; row < rows.length; row++) {
+  let stationIndex = 0
+  for (let station = 1; station < length - 1; station += 0.8, stationIndex++) {
+    // 省メモリ版は同じ候補から間引き、道路脇の複数列を残す。
+    if (reduced && stationIndex % 2 !== 0) continue
+    for (const side of [-1, 1]) for (let row = 0; row < (reduced ? 5 : rows.length); row++) {
       const seed = station * 17.3 + side * 173 + row * 47.1
       const patch = Math.max(0.25, Math.min(1, 0.78 + 0.19 * Math.sin(station / 13 + side)
         + 0.13 * Math.sin(station / 4.7 + side * 2)))

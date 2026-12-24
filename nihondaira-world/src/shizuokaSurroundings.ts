@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getLandUseTint } from './landUseTint'
-import { createRouteSegmentIndex } from './routeSpatialIndex'
+import { getRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import { getHorizonGroundHeight, getHorizonVertexHeight, getHorizonSeamBounds, HORIZON_HEIGHT_DATUM } from './shizuokaHorizon'
 import { HORIZON_GRID as source } from './shizuokaHorizonData'
@@ -20,7 +20,7 @@ const maxZ = source.minZ + (source.height - 1) * source.step
 
 // 道路周辺の既存地形と北側遠景の境界を保ち、南・東・西を公開標高へ接続する。
 export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
-  const grid = getTerrainPlacementGrid(points), index = createRouteSegmentIndex(points)
+  const grid = getTerrainPlacementGrid(points), index = getRouteSegmentIndex(points)
   const bounds = getHorizonSeamBounds(points)
   const east = grid.minX + grid.cellsX * grid.stepX, south = grid.minZ + grid.cellsZ * grid.stepZ
   const coarseX = Array.from({ length: source.width }, (_, i) => source.minX + i * source.step)

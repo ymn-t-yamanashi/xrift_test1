@@ -1,7 +1,10 @@
 import { Matrix4, type DirectionalLight, type Material, type Object3D, type Scene } from 'three'
 
 type Caster = Object3D & {
-  geometry?: { index: { version: number } | null; getAttribute: (name: string) => unknown }
+  geometry?: {
+    index: { version: number } | null; getAttribute: (name: string) => unknown
+    drawRange: { start: number; count: number }; groups: Array<{ start: number; count: number; materialIndex?: number }>
+  }
   material?: Material | Material[]
   instanceMatrix?: { version: number }
   count?: number
@@ -14,13 +17,33 @@ type Snapshot = {
   matrix: Matrix4; geometry: unknown; count: number | undefined; instanceVersion: number | undefined
   indexVersion: number | undefined; positionVersion: number; normalVersion: number
   index: unknown; position: unknown; normal: unknown; layers: number; frustumCulled: boolean
+  drawStart: number; drawCount: number
+  groups?: Array<{ start: number; count: number; materialIndex?: number }>
   materialState: string; depthState: string | undefined; distanceState: string | undefined; seen: number
+}
+
+// 描画フックが無効なら標準更新へ戻し、切替時は影を再描画する。
+export const setSunShadowCacheMode = (shadow: { autoUpdate: boolean; needsUpdate: boolean }, active: boolean) => {
+  if (shadow.autoUpdate === active) {
+    shadow.autoUpdate = !active
+    shadow.needsUpdate = true
+  }
 }
 
 const attributeVersion = (attribute: unknown) => {
   const a = attribute as { version?: number; data?: { version: number } } | undefined
   return a?.version ?? a?.data?.version ?? 0
 }
+const sameGroups = (previous: Snapshot['groups'], current: Snapshot['groups']) => {
+  if (!previous || !current) return previous === current
+  if (previous.length !== current.length) return false
+  for (let i = 0; i < previous.length; i++) {
+    const a = previous[i], b = current[i]
+    if (a.start !== b.start || a.count !== b.count || a.materialIndex !== b.materialIndex) return false
+  }
+  return true
+}
+const copyGroups = (groups: Snapshot['groups']) => groups?.map(group => ({ ...group }))
 const materialState = (material: Material) => {
   const m = material as Material & {
     map?: { uuid: string; version: number } | null; alphaMap?: { uuid: string; version: number } | null
@@ -81,6 +104,7 @@ export const createSunShadowCache = (refreshMs = 1000) => {
       const distance = caster.customDistanceMaterial && getMaterialState(caster.customDistanceMaterial)
       const instanceVersion = caster.instanceMatrix?.version, indexVersion = geometry.index?.version
       const index = geometry.index, position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal')
+      const groups = Array.isArray(material) ? geometry.groups : undefined
       const positionVersion = attributeVersion(position)
       const normalVersion = attributeVersion(normal)
       const old = casters.get(object)
@@ -88,10 +112,14 @@ export const createSunShadowCache = (refreshMs = 1000) => {
         casters.set(object, { matrix: object.matrixWorld.clone(), geometry, count: caster.count,
           instanceVersion, indexVersion, positionVersion, normalVersion, materialState: surface,
           depthState: depth, distanceState: distance, index, position, normal,
+          drawStart: geometry.drawRange.start, drawCount: geometry.drawRange.count,
+          groups: copyGroups(groups),
           layers: object.layers.mask, frustumCulled: object.frustumCulled, seen: frame })
         changed = true
       } else {
         if (old.geometry !== geometry || old.count !== caster.count || old.instanceVersion !== instanceVersion
+          || old.drawStart !== geometry.drawRange.start || old.drawCount !== geometry.drawRange.count
+          || !sameGroups(old.groups, groups)
           || old.index !== index || old.position !== position || old.normal !== normal
           || old.layers !== object.layers.mask || old.frustumCulled !== object.frustumCulled
           || old.indexVersion !== indexVersion || old.positionVersion !== positionVersion || old.normalVersion !== normalVersion
@@ -101,6 +129,8 @@ export const createSunShadowCache = (refreshMs = 1000) => {
           old.matrix.copy(object.matrixWorld)
           old.geometry = geometry; old.count = caster.count; old.instanceVersion = instanceVersion
           old.index = index; old.position = position; old.normal = normal
+          old.drawStart = geometry.drawRange.start; old.drawCount = geometry.drawRange.count
+          old.groups = copyGroups(groups)
           old.layers = object.layers.mask; old.frustumCulled = object.frustumCulled
           old.indexVersion = indexVersion; old.positionVersion = positionVersion; old.normalVersion = normalVersion
           old.materialState = surface; old.depthState = depth; old.distanceState = distance

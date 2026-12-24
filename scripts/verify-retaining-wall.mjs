@@ -6,6 +6,7 @@ const bundle = await build({
     contents: `
       export * from './retainingWallGeometry'
       export * from './wallMossSurface'
+      export * from './retainingWallSurface'
       export { ROAD_RENDER_POINTS, getRoadRenderPointAtDistance, getRoadCorridorNormalAtDistance } from './roadGeometry'
       export { Vector3, Mesh, MeshBasicMaterial, Raycaster, DoubleSide } from 'three'
       export { getRoadSurfaceWidthAtDistance } from './constants'
@@ -15,6 +16,23 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+// 壁面の周期境界と下部の湿りを確認する。
+const wallPixels = data.createRetainingWallSurfacePixels()
+assert.equal(wallPixels.length, data.RETAINING_WALL_TEXTURE_WIDTH * data.RETAINING_WALL_TEXTURE_HEIGHT * 4)
+let lowerGreen = 0, upperGreen = 0
+for (let i = 0; i < 64; i++) {
+  const u = (i + 0.5) / 64
+  const a = data.getRetainingWallSurfaceColor(0, i / 64), b = data.getRetainingWallSurfaceColor(1, i / 64)
+  assert.deepEqual(a, b, '壁面の左右がつながっていません')
+  const low = data.getRetainingWallSurfaceColor(u, 0.1), high = data.getRetainingWallSurfaceColor(u, 0.9)
+  lowerGreen += low[1] - low[0]; upperGreen += high[1] - high[0]
+}
+assert.ok(lowerGreen / 64 > upperGreen / 64 + 2, '壁下部の苔と湿りが不足しています')
+const wallUvGeometry = data.createRetainingWallGeometry(data.ROAD_RENDER_POINTS, [data.RETAINING_WALLS[0]])
+const wallUv = wallUvGeometry.blocks.getAttribute('uv')
+assert.ok(wallUv.getX(0) > 100 && wallUv.getY(0) >= 0 && wallUv.getY(2) > wallUv.getY(0))
+for (let i = 0; i < wallUv.count; i++) assert.ok(wallUv.getY(i) >= -1e-6 && wallUv.getY(i) <= 1.000001)
+wallUvGeometry.blocks.dispose(); wallUvGeometry.backing.dispose()
 assert.equal(data.RETAINING_WALLS.length, 4)
 let blockCount = 0
 for (const spec of data.RETAINING_WALLS) {

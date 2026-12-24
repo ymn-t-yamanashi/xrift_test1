@@ -3,7 +3,7 @@ import { TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 
 // 道路と起伏を保持し、平滑な地表だけを2×2または4×4格子にまとめる。
 export const createBudgetTerrainGeometry = (
-  source: BufferGeometry, cellsX: number, cellsZ: number, cellStarts: Uint32Array, roadDistances: readonly number[],
+  source: BufferGeometry, cellsX: number, cellsZ: number, cellStarts: Uint32Array, roadDistances: readonly number[], canopy = false,
 ) => {
   const p = source.getAttribute('position'), color = source.getAttribute('color'), normal = source.getAttribute('normal')
   const index = source.getIndex()!, stride = cellsX + 1
@@ -23,13 +23,15 @@ export const createBudgetTerrainGeometry = (
       if (spans[(z + j) * cellsX + x + i] !== 1 || !regular(x + i, z + j)) return false
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       const v = vertex(x + i, z + j)
-      if (roadDistances[v] <= 80) return false
+      if (roadDistances[v] <= (canopy ? 25 : 80)) return false
       const u = i / n, w = j / n
       const interpolate = (attribute: typeof p, axis: number) => u + w <= 1
         ? attribute.getComponent(a, axis) * (1 - u - w) + attribute.getComponent(b, axis) * u + attribute.getComponent(c, axis) * w
         : attribute.getComponent(d, axis) * (u + w - 1) + attribute.getComponent(b, axis) * (1 - w) + attribute.getComponent(c, axis) * (1 - u)
       // 接続時の扇形分割も含め、元地形との差を最大0.4mに抑える。
-      if (Math.abs(p.getY(v) - interpolate(p, 1)) > 0.2) return false
+      if (Math.abs(p.getY(v) - interpolate(p, 1)) > (canopy ? 1.5 : 0.2)) return false
+      // 林冠は独自の色と法線を生成するため、地表の色と法線は照合しない。
+      if (canopy) continue
       for (let k = 0; k < 3; k++) {
         if (color && Math.abs(color.getComponent(v, k) - interpolate(color, k)) > 0.035) return false
         if (normal && Math.abs(normal.getComponent(v, k) - interpolate(normal, k)) > 0.06) return false

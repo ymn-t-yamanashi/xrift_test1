@@ -11,9 +11,13 @@ const load = async previous => {
       resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
     },
     bundle: true, platform: 'node', format: 'esm', write: false,
-    plugins: previous ? [{ name: 'previous-limit', setup(builder) {
+    plugins: [{ name: 'cross-section-limit', setup(builder) {
       builder.onLoad({ filter: /[/\\]terrainHeight\.ts$/ }, async ({ path }) => {
-        const source = await readFile(path, 'utf8')
+        let source = await readFile(path, 'utf8')
+        const current = 'const ground = getNearRoadGroundHeight(x, z, points,\n    getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index)))'
+        assert.ok(source.includes(current))
+        source = source.replace(current, 'const ground = getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index))')
+        if (!previous) return { contents: source, loader: 'ts' }
         const start = source.indexOf('  const ratio = Math.abs(difference) / limit')
         const end = source.indexOf('\n}', start)
         assert.ok(start >= 0 && end > start)
@@ -21,7 +25,7 @@ const load = async previous => {
           + '  return { ...base, height: base.height + weight * limit * Math.tanh(difference / limit) }'
           + source.slice(end), loader: 'ts' }
       })
-    } }] : [],
+    } }],
   })
   return import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 }

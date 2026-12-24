@@ -3,7 +3,7 @@ import { ROADSIDE_GRID, ROADSIDE_HEIGHTS, ROADSIDE_HEIGHT_TILE_INDEX } from './s
 import { getTerrainReferenceHeight } from './terrainReferenceHeight'
 import { ESTIMATED_HILLSIDES } from './terrainHillside'
 import { TUNNEL } from './route'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentPoint } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentPoint } from './routeSpatialIndex'
 
 const grid = SHIZUOKA_TERRAIN_GRID
 const smooth = (value: number) => {
@@ -61,7 +61,7 @@ const getGroundRoute = (points: readonly RouteSegmentPoint[], roadside = false) 
 
 interface ProtectedTerrain {
   points: readonly RouteSegmentPoint[]
-  index: ReturnType<typeof createRouteSegmentIndex>
+  index: ReturnType<typeof getRouteSegmentIndex>
   minX: number; maxX: number; minZ: number; maxZ: number
 }
 const protectedTerrain = new WeakMap<readonly RouteSegmentPoint[], ProtectedTerrain[]>()
@@ -74,7 +74,7 @@ const getProtectedTerrain = (points: readonly RouteSegmentPoint[]) => {
       && p.distanceMeters <= section.toMeters + 15)
     if (path.length < 2) return []
     return [{
-      points: path, index: createRouteSegmentIndex(path),
+      points: path, index: getRouteSegmentIndex(path),
       minX: Math.min(...path.map((p) => p.x)) - 95, maxX: Math.max(...path.map((p) => p.x)) + 95,
       minZ: Math.min(...path.map((p) => p.z)) - 95, maxZ: Math.max(...path.map((p) => p.z)) + 95,
     }]

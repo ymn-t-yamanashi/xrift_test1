@@ -5,6 +5,9 @@ import { PLATEAU_INTERSECTION_CENTER } from './plateauIntersectionData'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
 import { getRoadsideParkingHeight } from './roadsideParking'
+import { getRoadWeatheringTint } from './roadSurface'
+import { getTerrainHeight } from './terrainHeight'
+import { getTerrainPlacementHeight } from './terrainPlacement'
 import type { RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 
@@ -37,6 +40,21 @@ export const getIntersectionSurfaceHeight = (x: number, z: number, points: reado
   return ground - 0.02 + 0.075 * t * t * (3 - 2 * t)
 }
 
+// 本線端で高さを合わせ、重なる内側は徐々に本線の下へ収める。
+export const getUpperJunctionSurfaceHeight = (x: number, z: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
+  const q = getNearestRouteProjection(x, z, points, index)
+  const outside = q.nearestDistance - getRoadSurfaceWidthAtDistance(q.nearestDistanceMeters) / 2
+  const smooth = (v: number) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t) }
+  const base = getJunctionSurfaceHeight(x, z, points, index) + 0.025
+  if (outside <= 0) return base - 0.002 - 0.023 * smooth(-outside / 0.5)
+  const ground = getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))
+  return Math.max(base - 0.025 * smooth(outside / 2) - 0.002 * (1 - smooth(outside / 0.5)),
+    ground - 0.01 + 0.065 * smooth(outside / 0.3))
+}
+
+// 全三角形へ同じ上限を使い、隣接面で分割が食い違うのを防ぐ。
+export const UPPER_JUNCTION_TRIANGLE_SPAN_METERS = 0.8
+
 // 本線との接合付近を細かく分割し、離れた枝道の描画量を抑える。
 export const getIntersectionTriangleSpan = (a: Point, b: Point, c: Point) => {
   const [cx, cz] = PLATEAU_INTERSECTION_CENTER
@@ -47,7 +65,7 @@ export const getIntersectionTriangleSpan = (a: Point, b: Point, c: Point) => {
 // 外形を細分化し、描画と衝突で同じ地形追従面を使う。
 export const createJunctionGeometry = (
   points: readonly RoadPoint[], index: RouteSegmentIndexNode, shapeRings: readonly (readonly Point[])[] = rings,
-  surfaceHeight = getJunctionSurfaceHeight, maxSpan: number | ((a: Point, b: Point, c: Point) => number) = 1.25,
+  surfaceHeight = getJunctionSurfaceHeight, maxSpan: number | ((a: Point, b: Point, c: Point) => number) = 1.25, roadAligned = false,
 ) => {
   const positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = []
   const vertices = new Map<string, number>()
@@ -57,8 +75,15 @@ export const createJunctionGeometry = (
     if (previous !== undefined) return previous
     const id = positions.length / 3
     positions.push(x, surfaceHeight(x, z, points, index), z)
-    uvs.push(x / 12, z / 12)
-    colors.push(1, 1, 1)
+    if (roadAligned) {
+      const q = getNearestRouteProjection(x, z, points, index)
+      const u = 0.5 - q.signedLateralDistance / getRoadSurfaceWidthAtDistance(q.nearestDistanceMeters)
+      uvs.push(u, q.nearestDistanceMeters / 12)
+      colors.push(...getRoadWeatheringTint(q.nearestDistanceMeters, u))
+    } else {
+      uvs.push(x / 12, z / 12)
+      colors.push(1, 1, 1)
+    }
     vertices.set(key, id)
     return id
   }

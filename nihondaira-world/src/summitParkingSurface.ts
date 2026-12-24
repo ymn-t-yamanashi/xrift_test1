@@ -6,7 +6,7 @@ import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { createParkingSurfaceSampler, PARKING_PAINT_CLEARANCE } from './roadsideParkingMarkings'
 import { SUMMIT_PARKING_OUTLINE } from './summitParkingData'
 import { getSummitParkingLayout, getSummitParkingLocalCoordinates, isInsideSummitParkingFootprint } from './summitFacilities'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 
 type Point = readonly [number, number]
@@ -55,7 +55,7 @@ addDividers([438, 465], [644, 300], [-31, -43], 8)
 
 // 公開外形を細分化し、地形と道路終端に沿う舗装と歩行用衝突面を作る。
 export const createSummitParkingSurface = (points: readonly RoadPoint[]) => {
-  const layout = getSummitParkingLayout(points), index = createRouteSegmentIndex(points)
+  const layout = getSummitParkingLayout(points), index = getRouteSegmentIndex(points)
   const positions: number[] = [], indices: number[] = [], uvs: number[] = []
   const vertices = new Map<string, number>()
   const smooth = (n: number) => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t) }

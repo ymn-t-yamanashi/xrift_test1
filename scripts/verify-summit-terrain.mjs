@@ -14,7 +14,7 @@ const entry = `
   export { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
   export { SUMMIT_SURFACE_BOUNDARY } from './summitRoadSurfaceData'
 `
-const load = async (original) => {
+const load = async (original, beforeCut = false) => {
   const bundle = await build({
     stdin: { contents: entry, resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname },
     bundle: true, format: 'esm', platform: 'node', write: false,
@@ -28,16 +28,23 @@ const load = async (original) => {
           assert.ok(source.includes(line))
           assert.ok(source.includes(distant))
           // 遠方地形は別の検証で確認し、山頂の補間を単独で照合する。
-          return { contents: source.replace(distant, '').replace(line, original ? '' : line), loader: 'ts' }
+          let contents = source.replace(distant, '').replace(line, original ? '' : line)
+          if (beforeCut) {
+            const cut = '  const margin = 4, b = summitBounds'
+            assert.ok(contents.includes(cut))
+            contents = contents.replace(cut, '  if (true) return ground\n' + cut)
+          }
+          return { contents, loader: 'ts' }
         })
       },
     }],
   })
   return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 }
-const current = await load(false), original = await load(true)
+const current = await load(false), original = await load(true), preCut = await load(false, true)
 const points = current.ROAD_RENDER_POINTS
 const index = current.createRouteSegmentIndex(points)
+const preCutIndex = preCut.createRouteSegmentIndex(preCut.ROAD_RENDER_POINTS)
 const originalIndex = original.createRouteSegmentIndex(original.ROAD_RENDER_POINTS)
 const datum = current.SHIZUOKA_ROAD_ELEVATION_DATUM
 const boundary = current.SUMMIT_SURFACE_BOUNDARY.flat()
@@ -57,12 +64,11 @@ for (let station = 6040; station <= 6980; station += 5) {
     const base = current.getBaseTerrainHeight(x, z, points, index)
     const old = original.getBaseTerrainHeight(x, z, original.ROAD_RENDER_POINTS, originalIndex)
     const half = current.getRoadSurfaceWidthAtDistance(ground.distanceMeters) / 2
-    if (current.getShizuokaCrossSectionWeight(ground.distanceMeters, ground.distanceToRoad, half) === 0) {
-      assert.ok(ground.height <= base.height + 1e-9, '舗装下の切土で地表が上昇しています')
-      if (ground.height < base.height - 1e-9) {
-        assert.ok(x >= bounds[0] && x <= bounds[1] && z >= bounds[2] && z <= bounds[3], '山頂舗装から離れた地形が変化しています')
-        cutSamples++
-      }
+    const uncut = preCut.getTerrainHeight(x, z, preCut.ROAD_RENDER_POINTS, preCutIndex)
+    assert.ok(ground.height <= uncut.height + 1e-9, '舗装下の切土で地表が上昇しています')
+    if (ground.height < uncut.height - 1e-9) {
+      assert.ok(x >= bounds[0] && x <= bounds[1] && z >= bounds[2] && z <= bounds[3], '山頂舗装から離れた地形が変化しています')
+      cutSamples++
     }
     const weight = current.getSummitTerrainWeight(x, z, points, ground.distanceToRoad, half)
     assert.ok(weight >= 0 && weight <= 1)

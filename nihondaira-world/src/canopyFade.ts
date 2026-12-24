@@ -7,7 +7,7 @@ export const CANOPY_DETAIL_DISTANCE = 18
 type FadeRole = 'detail' | 'near' | 'far'
 
 // 距離帯で両方の形状を描き、同じ画素を相補的に割り当てる。
-const configureFade = (target: Material, role: FadeRole, camera: Vector3, farDistance: number, anchorHeight: number, hasDetail: boolean, maxDistance?: number, endFadeWidth = CANOPY_FAR_FADE_HALF_WIDTH, detailDistance = CANOPY_DETAIL_DISTANCE) => {
+const configureFade = (target: Material, role: FadeRole, camera: Vector3, farDistance: number, anchorHeight: number, hasDetail: boolean, maxDistance?: number, endFadeWidth = CANOPY_FAR_FADE_HALF_WIDTH, detailDistance = CANOPY_DETAIL_DISTANCE, localDistance = false) => {
   const previous = target.onBeforeCompile, previousKey = target.customProgramCacheKey()
   const detailStart = detailDistance - CANOPY_DETAIL_FADE_HALF_WIDTH
   const detailEnd = detailDistance + CANOPY_DETAIL_FADE_HALF_WIDTH
@@ -21,7 +21,7 @@ const configureFade = (target: Material, role: FadeRole, camera: Vector3, farDis
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uCanopyCamera;\nvarying float vCanopyDistance;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec4 canopyAnchor = modelMatrix * instanceMatrix * vec4(0.0, ${glNumber(anchorHeight)}, 0.0, 1.0);
+        vec4 canopyAnchor = ${localDistance ? '' : 'modelMatrix * '}instanceMatrix * vec4(0.0, ${glNumber(anchorHeight)}, 0.0, 1.0);
         vCanopyDistance = distance(uCanopyCamera, canopyAnchor.xyz);`)
     const mask = role === 'detail'
       ? `if (vCanopyDistance >= ${glNumber(detailEnd)}) discard;
@@ -47,12 +47,12 @@ const configureFade = (target: Material, role: FadeRole, camera: Vector3, farDis
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         ${mask}`)
   }
-  target.customProgramCacheKey = () => `canopy-fade-${role}-${farDistance}-${anchorHeight}-${hasDetail}-${maxDistance}-${endFadeWidth}-${detailDistance}-${previousKey}`
+  target.customProgramCacheKey = () => `canopy-fade-${role}-${farDistance}-${anchorHeight}-${hasDetail}-${maxDistance}-${endFadeWidth}-${detailDistance}-${localDistance}-${previousKey}`
   return target
 }
 
 export const createCanopyFadeMaterials = (
-  detail: Material, near: Material, far: Material, camera: Vector3, farDistance: number, hasDetail = true, maxDistance?: number, anchorHeight = hasDetail ? 2.6 : 0, endFadeWidth = CANOPY_FAR_FADE_HALF_WIDTH, detailDistance = CANOPY_DETAIL_DISTANCE,
+  detail: Material, near: Material, far: Material, camera: Vector3, farDistance: number, hasDetail = true, maxDistance?: number, anchorHeight = hasDetail ? 2.6 : 0, endFadeWidth = CANOPY_FAR_FADE_HALF_WIDTH, detailDistance = CANOPY_DETAIL_DISTANCE, localDistance = false,
 ) => {
   if (!Number.isFinite(farDistance) || farDistance <= (hasDetail ? detailDistance + CANOPY_FAR_FADE_HALF_WIDTH + CANOPY_DETAIL_FADE_HALF_WIDTH : CANOPY_FAR_FADE_HALF_WIDTH)
     || !Number.isFinite(detailDistance) || detailDistance <= CANOPY_DETAIL_FADE_HALF_WIDTH || !Number.isFinite(anchorHeight) || !Number.isFinite(endFadeWidth) || endFadeWidth <= 0
@@ -72,7 +72,7 @@ export const createCanopyFadeMaterials = (
       depth.alphaTest = distance.alphaTest = billboard.alphaTest
       configureTreeBillboard(depth, billboardCamera); configureTreeBillboard(distance, billboardCamera)
     }
-    const configure = (material: Material) => configureFade(material, role, camera, farDistance, anchorHeight, hasDetail, maxDistance, endFadeWidth, detailDistance)
+    const configure = (material: Material) => configureFade(material, role, camera, farDistance, anchorHeight, hasDetail, maxDistance, endFadeWidth, detailDistance, localDistance)
     return { surface: configure(surface), depth: configure(depth), distance: configure(distance) }
   }
   return { detail: make(detail, 'detail'), near: make(near, 'near'), far: make(far, 'far'), farDistance, hasDetail, anchorHeight, maxDistance, detailDistance }

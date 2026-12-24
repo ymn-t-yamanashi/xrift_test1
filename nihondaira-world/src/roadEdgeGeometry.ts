@@ -8,6 +8,7 @@ import { ROAD_PAINT_PERIOD_METERS } from './roadPaint'
 import { ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
 import { isNearJunctionArea } from './plateauJunction'
 import { PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
+import { UPPER_JUNCTION_GAP, UPPER_JUNCTION_RINGS } from './plateauUpperJunctionData'
 import { getObservedRoadEdgeOffset } from './observedRoadEdgeOffsets'
 import type { RoadPoint } from './route'
 
@@ -53,6 +54,11 @@ export const createRoadEdgeGeometry = (points: readonly RoadPoint[], samples: re
         const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
         const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
         if (isNearJunctionArea(x, z, 0, PLATEAU_INTERSECTION_RINGS)) continue
+      }
+      if (station >= UPPER_JUNCTION_GAP.from && station <= UPPER_JUNCTION_GAP.to) {
+        const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2
+        const z = (vertices[current * 3 + 2] + vertices[(next + 1) * 3 + 2]) / 2
+        if (isNearJunctionArea(x, z, 0, UPPER_JUNCTION_RINGS)) continue
       }
       if (station > SUMMIT_ROAD_FROM && station < SUMMIT_ROAD_TO) {
         const x = (vertices[current * 3] + vertices[(next + 1) * 3]) / 2

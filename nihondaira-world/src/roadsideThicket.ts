@@ -6,7 +6,7 @@ import { isNearJunctionArea } from './plateauJunction'
 import { isNearMappedBuilding } from './mappedBuildings'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
 import { BROADLEAF_LEAF_UV } from './broadleafSurface'
@@ -151,7 +151,7 @@ export const createDistantThicketGeometry = () => {
 }
 
 export const createRoadsideThicket = (points: readonly RoadPoint[]) => {
-  const index = createRouteSegmentIndex(points)
+  const index = getRouteSegmentIndex(points)
   const plants: Array<{ position: [number, number, number]; distanceMeters: number; side: number; scale: number; heightScale: number; yaw: number; tint: string }> = []
   let state = 974231
   const random = () => {

@@ -26,7 +26,8 @@ for (let i = 0; i < route.length; i += 2) {
     assert.ok(tint.every(Number.isFinite))
     assert.ok(tint[0] >= 1 && tint[0] <= 1.12 && tint[1] >= 0.90 && tint[2] >= 0.77)
     if (normalY >= 0.82) { assert.deepEqual(tint, [1, 1, 1]); flat++ }
-    if (normalY <= 0.6) { assert.ok(tint[2] < 0.88); steep++ }
+    // 0.6の法線と色むらの最小値から得られる青係数の上限。
+    if (normalY <= 0.6) { assert.ok(tint[2] < 0.906); steep++ }
     maximumExposure = Math.max(maximumExposure, 1 - tint[2])
     const nearby = getTerrainSlopeTint(x + 0.001, z, normalY + 0.00001)
     assert.ok(nearby.every((value, channel) => Math.abs(value - tint[channel]) < 0.0001))

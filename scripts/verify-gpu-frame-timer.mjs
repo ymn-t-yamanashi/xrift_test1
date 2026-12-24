@@ -6,21 +6,26 @@ const bundle = await build({ entryPoints: [new URL('../nihondaira-world/bench/gp
 const { createGpuFrameTimer, isHardwareRenderer } = await import(
   'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 
-let disjoint = false, available = false, deleted = 0, begins = 0, ends = 0
+let disjoint = false, available = false, deleted = 0, begins = 0, ends = 0, stateQueries = 0
 const gl = {
   QUERY_RESULT_AVAILABLE: 1, QUERY_RESULT: 2,
   getExtension: () => ({ TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 }),
   createQuery: () => ({}), beginQuery: () => begins++, endQuery: () => ends++,
-  getParameter: () => disjoint,
+  getParameter: () => { stateQueries++; return disjoint },
   getQueryParameter: (_, key) => key === 1 ? available : 2_500_000,
   deleteQuery: () => deleted++,
 }
 const timer = createGpuFrameTimer(gl)
 assert.equal(timer.supported, true)
+assert.deepEqual(timer.poll(), [])
+assert.equal(stateQueries, 0)
 timer.begin(); timer.end()
 assert.deepEqual(timer.poll(), [])
 available = true
 assert.deepEqual(timer.poll(), [2.5])
+const completedQueries = stateQueries
+assert.deepEqual(timer.poll(), [])
+assert.equal(stateQueries, completedQueries)
 timer.begin(); timer.end(); disjoint = true
 assert.deepEqual(timer.poll(), [])
 assert.equal(deleted, 2)

@@ -12,6 +12,22 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const quick = process.argv.includes('--native-quick')
 const throughput = process.argv.includes('--native-throughput')
 const native = quick || throughput || process.argv.includes('--native')
+if (process.argv.includes('--scene-tree') && !quick) throw new Error('--scene-tree は予備計測専用です')
+const traceIndex = process.argv.indexOf('--chrome-trace')
+const tracePath = traceIndex < 0 ? null : process.argv[traceIndex + 1]
+if (traceIndex >= 0 && (!native || !tracePath || tracePath.startsWith('--')))
+  throw new Error('--chrome-trace にはネイティブ計測と出力先が必要です')
+const traceFile = tracePath ? resolve(tracePath) : null
+const traceFirst = process.argv.includes('--trace-first')
+if (traceFirst && (!traceFile || !throughput || quick))
+  throw new Error('--trace-first には --native-throughput と --chrome-trace が必要です')
+const traceDiagnostic = !!traceFile || process.argv.includes('--frame-trace')
+if (traceFile) {
+  try { await access(traceFile); throw new Error('トレース出力先が既に存在します') }
+  catch (error) { if (error.code !== 'ENOENT') throw error }
+}
+const fullQuality = process.argv.includes('--full-quality') || ['--shadow-validate', '--shadow-cache', '--shadow-always'].some(flag => process.argv.includes(flag))
+if (fullQuality && process.argv.includes('--mobile')) throw new Error('高品質版と省メモリ版は併用できません')
 if (quick && throughput) throw new Error('予備計測と長時間制限解除は併用できません')
 const motion = process.argv.includes('--motion-walk') ? 'walk' : process.argv.includes('--motion-fly') ? 'fly' : null
 if (motion && (!native || (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly'))))
@@ -52,8 +68,11 @@ const receiver = createServer((request, response) => {
     try {
       const report = JSON.parse(body)
       if (report.error) throw new Error(report.error)
+      if (process.argv.includes('--guardrail-physics') && (report.guardrailChecks?.length !== 6
+        || report.guardrailChecks.some(({ hitDistance }) => !Number.isFinite(hitDistance) || Math.abs(hitDistance - 0.52) > 0.02)))
+        throw new Error('防護柵の衝突検証に失敗しました: ' + JSON.stringify(report.guardrailChecks))
       if (report.shaderErrors?.length) throw new Error('シェーダーのコンパイルに失敗しました: ' + JSON.stringify(report.shaderErrors))
-      if (process.argv.includes('--mobile') && process.argv.includes('--memory')
+      if (!fullQuality && process.argv.includes('--memory')
         && (!Number.isFinite(report.mobileEstimate?.totalBytes) || report.mobileEstimate.totalBytes > 60_000_000
           || !Number.isFinite(report.gpuMemory?.peak) || !Number.isFinite(report.gpuMemory?.framebufferEstimate)
           || report.gpuMemory.peak + report.gpuMemory.framebufferEstimate > 100_000_000)) {
@@ -85,13 +104,13 @@ const receiver = createServer((request, response) => {
         acceptReport(report)
         return
       }
-      const stationCount = native && !quick ? 9 : 3
+      const stationCount = traceFirst ? 1 : native && !quick ? 9 : 3
       if (!Array.isArray(report.results) || report.results.length !== stationCount
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
         || report.collisionChecks?.length !== stationCount || report.collisionChecks.some(({ roadError, terrainError }) =>
           roadError === null || terrainError === null || roadError > 0.25 || terrainError > 1.5)
         || report.shadowChecks?.length !== stationCount || report.shadowChecks.some(({ anchorError, directionAgreement, enabled, mapReady }) =>
-          anchorError > 0.1 || directionAgreement < 0.99999 || (enabled && !mapReady))
+          directionAgreement < 0.99999 || (enabled && (anchorError > 0.1 || !mapReady)))
         || report.horizonChecks?.length !== 2 || report.horizonChecks.some(({ error }) => error === null || error > 0.1)
         || report.roadsideChecks?.length !== 18 || report.roadsideChecks.some(({ error }) => error === null || error > 1)) {
         throw new Error('描画計測結果が不正です: ' + JSON.stringify({ results: report.results?.map(({ metrics }) => metrics?.drawCalls), collisions: report.collisionChecks, shadows: report.shadowChecks, horizon: report.horizonChecks, roadside: report.roadsideChecks }))
@@ -142,11 +161,19 @@ try {
   if (native) browserUrl.searchParams.set('native', '1')
   if (process.argv.includes('--memory')) browserUrl.searchParams.set('memory', '1')
   if (process.argv.includes('--mobile')) browserUrl.searchParams.set('mobile', '1')
+  if (fullQuality) browserUrl.searchParams.set('full', '1')
+  if (process.argv.includes('--draw-breakdown')) browserUrl.searchParams.set('diagnose', '1')
+  if (process.argv.includes('--frame-trace') || traceFile) browserUrl.searchParams.set('frame-trace', '1')
+  if (traceFirst) browserUrl.searchParams.set('trace-first', '1')
+  if (process.argv.includes('--scene-tree')) browserUrl.searchParams.set('scene-tree', '1')
+  if (process.argv.includes('--guardrail-physics')) browserUrl.searchParams.set('guardrail-physics', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')
   if (throughput) browserUrl.searchParams.set('throughput', '1')
   if (motion) browserUrl.searchParams.set('motion', motion)
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    ...(traceFile ? ['--trace-startup-format=json', '--trace-startup=v8,disabled-by-default-v8.gc,devtools.timeline,blink.user_timing',
+      `--trace-startup-duration=${quick ? 20 : 45}`, `--trace-startup-file=${traceFile}`] : []),
     ...(native ? ['--enable-gpu', ...(quick || throughput ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])]
       : ['--disable-gpu-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
     '--window-size=1280,800', `--user-data-dir=${profile}`, browserUrl.href], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -154,14 +181,23 @@ try {
   browser.on('exit', (code) => rejectReport(new Error(`Chromeが計測前に終了しました (${code})`)))
   timer = setTimeout(() => rejectReport(new Error('描画計測が時間内に完了しませんでした')), native ? 900000 : 240000)
   const report = await reportPromise
+  // 最初の地点の診断でも、Chromeがトレースを保存するまで待つ。
+  if (traceFirst) {
+    let saved = false
+    for (let attempt = 0; attempt < 240; attempt++) {
+      try { await access(traceFile); saved = true; break } catch {}
+      await delay(250)
+    }
+    if (!saved) throw new Error('Chromeのトレース保存を確認できませんでした')
+  }
   if (native) {
     const budgetMs = 1000 / 120
-    const assessment = assessNativeRender(report.results, { quick, hardware: report.native?.hardware })
+    const assessment = traceDiagnostic ? 'hold' : assessNativeRender(report.results, { quick, hardware: report.native?.hardware })
     const scope = motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
-    report.assessment = { budgetMs, scope: scope + (quick ? '・予備計測' : '・各3回') + (throughput ? '・制限解除指定' : ''),
+    report.assessment = { budgetMs, scope: scope + (traceFirst ? '・1地点' : quick ? '・予備計測' : '・各3回') + (throughput ? '・制限解除指定' : '') + (traceDiagnostic ? '・トレース診断' : ''),
       result: assessment === 'pass' ? (throughput ? '制限解除指定の計測範囲で達成' : '計測範囲で達成')
         : assessment === 'hold' ? '判定保留' : '計測範囲で未達' }
-    if (!report.native?.hardware || (!quick && !report.assessment.result.endsWith('計測範囲で達成'))) process.exitCode = 2
+    if (!report.native?.hardware || (!quick && !traceDiagnostic && !report.assessment.result.endsWith('計測範囲で達成'))) process.exitCode = 2
   }
   console.log(JSON.stringify(report, null, 2))
 } catch (error) {

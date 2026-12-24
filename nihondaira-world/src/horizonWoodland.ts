@@ -2,7 +2,7 @@ import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Icosah
 import { getForestLandUseCoverage } from './landUseTint'
 import { getHorizonPlacementHeight, getHorizonSeamBounds } from './shizuokaHorizon'
 import { HORIZON_GRID as grid } from './shizuokaHorizonData'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import type { SpatialInstance } from './spatialInstances'
 import { getTerrainHeight } from './terrainHeight'
@@ -14,7 +14,7 @@ import { createBroadleafFringe } from './forestGeometry'
 export const createSurroundingWoodland = (surface: BufferGeometry, points: readonly RoadPoint[]) => {
   const position = surface.getAttribute('position'), triangles = surface.getIndex()
   if (!triangles) return []
-  const route = createRouteSegmentIndex(points)
+  const route = getRouteSegmentIndex(points)
   const instances: SpatialInstance[] = [], transform = new Object3D()
   for (let i = 0; i < triangles.count; i += 3) {
     const a = triangles.getX(i), b = triangles.getX(i + 1), c = triangles.getX(i + 2)
@@ -60,7 +60,7 @@ const smooth = (n: number) => {
 }
 
 export const createHorizonWoodland = (points: readonly RoadPoint[]) => {
-  const bounds = getHorizonSeamBounds(points), index = createRouteSegmentIndex(points)
+  const bounds = getHorizonSeamBounds(points), index = getRouteSegmentIndex(points)
   const instances: SpatialInstance[] = [], transform = new Object3D()
   const maxX = grid.minX + (grid.width - 1) * grid.step
   for (let iz = 0; grid.minZ + iz * HORIZON_WOODLAND_SPACING < bounds.z - 40; iz++) {

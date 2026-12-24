@@ -1,4 +1,4 @@
-import { createRouteSegmentIndex, type RouteSegmentIndexNode, type RouteSegmentPoint } from './routeSpatialIndex'
+import { getRouteSegmentIndex, type RouteSegmentIndexNode, type RouteSegmentPoint } from './routeSpatialIndex'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
 import { WORLD_CONFIG } from './constants'
@@ -18,7 +18,7 @@ const getSampledRoute = (points: readonly RouteSegmentPoint[]) => {
     if (p.distanceMeters - sampled[sampled.length - 1].distanceMeters >= 5) sampled.push(p)
   }
   if (sampled[sampled.length - 1] !== points[points.length - 1]) sampled.push(points[points.length - 1])
-  const route = { points: sampled, index: createRouteSegmentIndex(sampled) }
+  const route = { points: sampled, index: getRouteSegmentIndex(sampled) }
   sampledRoutes.set(points, route)
   return route
 }

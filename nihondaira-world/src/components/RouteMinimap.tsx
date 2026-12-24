@@ -32,7 +32,9 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
   const cameraWorldDirection = useRef<Vector3 | null>(null)
   const cameraLocalPosition = useRef<Vector3 | null>(null)
   const movementLocalPosition = useRef<Vector3 | null>(null)
+  const displayElapsed = useRef(0)
   const movementTracker = useMemo(createSpatialMovementTracker, [])
+  const distanceFormat = useMemo(() => new Intl.NumberFormat('ja-JP'), [])
   const [confirmReturnToStart, setConfirmReturnToStart] = useState(false)
   const arrivalRef = useRef(INITIAL_COURSE_ARRIVAL)
   const [showArrival, setShowArrival] = useState(false)
@@ -106,6 +108,11 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
 
     if (!worldRoot || !marker) return
 
+    // 表示値は20Hzで更新し、毎フレームの経路探索とDOM更新を省く。
+    displayElapsed.current += delta
+    if (displayElapsed.current < 0.05) return
+    const displayDelta = displayElapsed.current
+    displayElapsed.current = 0
     worldRoot.updateWorldMatrix(true, false)
     cameraLocalPosition.current ??= new Vector3()
     const playerPosition = worldRoot.worldToLocal(cameraLocalPosition.current.copy(cameraWorldPosition.current))
@@ -119,7 +126,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
     const feet = movement.position
     movementLocalPosition.current ??= new Vector3()
     const movementPosition = worldRoot.worldToLocal(movementLocalPosition.current.set(feet.x, feet.y, feet.z))
-    const movementSpeed = movementTracker.update(movementPosition, delta, movement.isGrounded)
+    const movementSpeed = movementTracker.update(movementPosition, displayDelta, movement.isGrounded)
     const movementSpeedLabel = `${movementSpeed.toFixed(1)} m/s`
     if (movementSpeedRef.current && movementSpeedRef.current.textContent !== movementSpeedLabel) {
       movementSpeedRef.current.textContent = movementSpeedLabel
@@ -134,7 +141,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
     const kilometerPostLabel = kilometerPostRef.current
     if (kilometerPostLabel && kilometerPostLabel.textContent !== kilometerPost) kilometerPostLabel.textContent = kilometerPost
     const distanceLabel = distanceRef.current
-    const modelDistance = `${Math.round(routeProgress.horizontalDistanceMeters).toLocaleString('ja-JP')}m`
+    const modelDistance = `${distanceFormat.format(Math.round(routeProgress.horizontalDistanceMeters))}m`
     if (distanceLabel && distanceLabel.textContent !== modelDistance) distanceLabel.textContent = modelDistance
     const height = routeProgress.roadHeightFromStartMeters
     const heightText = `${height > 0 ? '+' : ''}${height.toFixed(1)}m`
@@ -381,7 +388,7 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
             </a>
           </span>
           <span>
-            地表・縦断
+            地表・縦断・伊豆遠景
             {' · '}
             <a href="https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県 VIRTUAL SHIZUOKA</a>
@@ -404,6 +411,12 @@ export const RouteMinimap = ({ worldRootRef, showHistoricBridge, onToggleHistori
               style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県・山梨県／林野庁・産総研</a>
             {' · '}<a href="https://creativecommons.org/licenses/by/" target="_blank" rel="noopener noreferrer"
               style={{ color: 'inherit', pointerEvents: 'auto' }}>CC BY</a>（静岡県は4.0、加工）
+          </span>
+          <span>
+            伊豆遠景 · <a href="https://tiles.gsj.jp/tiles/elev2/index.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>静岡県・神奈川県／産総研（CC BY、加工）</a>
+            {' · '}<a href="https://nlftp.mlit.go.jp/ksj/other/agreement.html" target="_blank" rel="noopener noreferrer"
+              style={{ color: 'inherit', pointerEvents: 'auto' }}>国土交通省 国土数値情報（加工）</a>
           </span>
           <span>
             <a href="https://www.mlit.go.jp/road/census/r3/" target="_blank" rel="noopener noreferrer"

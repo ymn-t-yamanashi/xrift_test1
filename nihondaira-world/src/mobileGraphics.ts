@@ -1,5 +1,5 @@
-import { BufferAttribute, BufferGeometry, DataUtils, Float16BufferAttribute, Vector3, type Material, type Mesh, type Object3D, type Texture } from 'three'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { BufferAttribute, BufferGeometry, DataUtils, Float16BufferAttribute, InstancedBufferGeometry, Vector3, type Material, type Mesh, type Object3D, type Texture } from 'three'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
@@ -13,32 +13,57 @@ export const usesBudgetGraphics = (quality: 'auto' | 'mobile' | 'full' = 'auto')
 // 区画が元の全頂点配列をGPUへ転送しないよう、参照する頂点だけを複製する。
 export const compactGeometry = (source: BufferGeometry) => {
   const index = source.getIndex()
-  if (!index) return source
-  const remap = new Map<number, number>(), used: number[] = [], indices: number[] = []
+  if (!index) {
+    // インスタンス属性を持つ草などの形状は共有を保つ。
+    if (source instanceof InstancedBufferGeometry) return source
+    const packedNames = ['normal', 'color'].filter(name => source.getAttribute(name)?.array instanceof Float32Array)
+    if (!packedNames.length) return source
+    const result = new BufferGeometry()
+    for (const [name, attribute] of Object.entries(source.attributes)) {
+      if (!packedNames.includes(name)) { result.setAttribute(name, attribute); continue }
+      const normal = name === 'normal', count = attribute.count * attribute.itemSize
+      const array = normal ? new Int8Array(count) : new Uint16Array(count)
+      for (let i = 0; i < attribute.count; i++) for (let c = 0; c < attribute.itemSize; c++) {
+        const value = attribute.getComponent(i, c)
+        array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127) : DataUtils.toHalfFloat(value)
+      }
+      result.setAttribute(name, normal ? new BufferAttribute(array, attribute.itemSize, true)
+        : new Float16BufferAttribute(array, attribute.itemSize))
+    }
+    result.morphAttributes = source.morphAttributes
+    result.morphTargetsRelative = source.morphTargetsRelative
+    for (const group of source.groups) result.addGroup(group.start, group.count, group.materialIndex)
+    result.setDrawRange(source.drawRange.start, source.drawRange.count)
+    result.boundingBox = source.boundingBox?.clone() ?? null
+    result.boundingSphere = source.boundingSphere?.clone() ?? null
+    return result
+  }
+  const remap = new Map<number, number>()
   for (let i = 0; i < index.count; i++) {
     const old = index.getX(i)
-    let next = remap.get(old)
-    if (next === undefined) { next = used.length; remap.set(old, next); used.push(old) }
-    indices.push(next)
+    if (!remap.has(old)) remap.set(old, remap.size)
   }
   const packed = Object.entries(source.attributes).some(([name, attr]) =>
     (name === 'normal' || name === 'color') && attr.array instanceof Float32Array)
-  if (used.length === source.getAttribute('position').count && !packed) return source
+  if (remap.size === source.getAttribute('position').count && !packed) return source
   const result = new BufferGeometry()
   for (const [name, attribute] of Object.entries(source.attributes)) {
-    const count = used.length * attribute.itemSize
+    const count = remap.size * attribute.itemSize
     const normal = name === 'normal' && attribute.array instanceof Float32Array
     const color = name === 'color' && attribute.array instanceof Float32Array
     const array = normal ? new Int8Array(count) : color ? new Uint16Array(count) : new Float32Array(count)
-    for (let i = 0; i < used.length; i++) for (let c = 0; c < attribute.itemSize; c++) {
-      const value = attribute.getComponent(used[i], c)
-      array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
+    for (const [old, next] of remap) for (let c = 0; c < attribute.itemSize; c++) {
+      const value = attribute.getComponent(old, c)
+      array[next * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
         : color ? DataUtils.toHalfFloat(value) : value
     }
     result.setAttribute(name, normal ? new BufferAttribute(array, attribute.itemSize, true)
       : color ? new Float16BufferAttribute(array, attribute.itemSize) : new BufferAttribute(array, attribute.itemSize, attribute.normalized))
   }
-  result.setIndex(indices)
+  // Growable JS index arrays would duplicate the index buffer during startup.
+  const indices = remap.size <= 65535 ? new Uint16Array(index.count) : new Uint32Array(index.count)
+  for (let i = 0; i < index.count; i++) indices[i] = remap.get(index.getX(i))!
+  result.setIndex(new BufferAttribute(indices, 1))
   for (const group of source.groups) result.addGroup(group.start, group.count, group.materialIndex)
   result.setDrawRange(source.drawRange.start, source.drawRange.count)
   result.boundingBox = source.boundingBox?.clone() ?? null
@@ -50,7 +75,7 @@ export const compactGeometry = (source: BufferGeometry) => {
 export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly RoadPoint[], grid: {
   minX: number; minZ: number; stepX: number; stepZ: number; cellsX: number; cellsZ: number
 }) => {
-  const p = terrain.getAttribute('position'), route: RouteSegmentIndexNode = createRouteSegmentIndex(points)
+  const p = terrain.getAttribute('position'), route: RouteSegmentIndexNode = getRouteSegmentIndex(points)
   const { cellsX, cellsZ, stepX, stepZ, minX, minZ } = grid
   const minima = new Float32Array(cellsX * cellsZ)
   const vertex = (x: number, z: number) => z * (cellsX + 1) + x
@@ -118,6 +143,9 @@ const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMa
 // モバイル専用。描画前に世界所有のテクスチャを縮小し、補助マップと影を省く。
 export const prepareMobileGraphics = (root: Object3D) => {
   const geometries = new Map<BufferGeometry, BufferGeometry>(), textures = new Set<Texture>(), materials = new Set<Material>()
+  const meshes: Array<{ mesh: Mesh; original: BufferGeometry; compact: BufferGeometry; cast: boolean; receive: boolean }> = []
+  const removed: Array<{ material: Material & Record<string, unknown>; key: string; texture: Texture }> = []
+  const images = new Map<Texture, { original: Texture['image']; resized: Texture['image'] }>()
   const names = new Map<BufferGeometry, string>()
   let instanceBytes = 0
   const instanceAttributes = new Set<unknown>()
@@ -128,11 +156,21 @@ export const prepareMobileGraphics = (root: Object3D) => {
     if (instanced.isInstancedMesh) for (const attribute of [instanced.instanceMatrix, instanced.instanceColor]) {
       if (attribute && !instanceAttributes.has(attribute)) { instanceAttributes.add(attribute); instanceBytes += attribute.array.byteLength }
     }
-    mesh.castShadow = false; mesh.receiveShadow = false
     let compact = geometries.get(mesh.geometry)
-    if (!compact) { compact = compactGeometry(mesh.geometry); geometries.set(mesh.geometry, compact) }
+    if (!compact) {
+      compact = mesh.geometry.userData.preserveMobileGeometry ? mesh.geometry : compactGeometry(mesh.geometry)
+      geometries.set(mesh.geometry, compact)
+    }
+    meshes.push({ mesh, original: mesh.geometry, compact, cast: mesh.castShadow, receive: mesh.receiveShadow })
+    mesh.castShadow = false; mesh.receiveShadow = false
     mesh.geometry = compact
     if (!names.has(compact)) names.set(compact, mesh.name || mesh.parent?.name || 'その他')
+    // LODの遠景形状も一度描画するとGPUに残るため予算へ含める。
+    const lod = mesh.userData.mobileLodGeometry as BufferGeometry | undefined
+    if (lod?.isBufferGeometry) {
+      geometries.set(lod, lod)
+      if (!names.has(lod)) names.set(lod, mesh.name || mesh.parent?.name || 'その他')
+    }
     for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material)
   })
   for (const material of materials) {
@@ -140,7 +178,9 @@ export const prepareMobileGraphics = (root: Object3D) => {
     for (const key of textureKeys) {
       const texture = m[key] as Texture | null | undefined
       if (!texture?.isTexture) continue
-      if (key !== 'map' && key !== 'alphaMap') { m[key] = null; material.needsUpdate = true; continue }
+      if (key !== 'map' && key !== 'alphaMap') {
+        removed.push({ material: m, key, texture }); m[key] = null; material.needsUpdate = true; continue
+      }
       textures.add(texture)
     }
   }
@@ -149,10 +189,12 @@ export const prepareMobileGraphics = (root: Object3D) => {
     const image = texture.image as { width: number; height: number; data?: Uint8Array }
     if (!image?.width || !image.height || (texture as Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) continue
     // 距離標は70枚の文字をまとめた画像なので、文字が潰れないよう元の解像度を保つ。
-    const maxSize = texture.name === 'distance-post-atlas' ? 1024 : MOBILE_TEXTURE_MAX_SIZE
+    const maxSize = texture.name === 'distance-post-atlas' ? 1024
+      : texture.name === 'retaining-wall-surface' ? 256 : MOBILE_TEXTURE_MAX_SIZE
     const scale = Math.min(1, maxSize / Math.max(image.width, image.height))
     const w = Math.max(1, Math.floor(image.width * scale)), h = Math.max(1, Math.floor(image.height * scale))
     if (scale < 1) {
+      const original = texture.image
       if ((texture as Texture & { isDataTexture?: boolean }).isDataTexture && image.data instanceof Uint8Array
         && image.data.length === image.width * image.height * 4) {
         const data = new Uint8Array(w * h * 4)
@@ -169,6 +211,7 @@ export const prepareMobileGraphics = (root: Object3D) => {
         const ctx = canvas.getContext('2d')
         if (ctx) { ctx.drawImage(image as CanvasImageSource, 0, 0, w, h); texture.image = canvas }
       }
+      if (texture.image !== original) images.set(texture, { original, resized: texture.image })
       texture.needsUpdate = true
     }
     textureBytes += w * h * 4 * (texture.generateMipmaps ? 4 / 3 : 1)
@@ -190,6 +233,16 @@ export const prepareMobileGraphics = (root: Object3D) => {
     estimatedStaticBytes: estimate.totalBytes,
     dispose: () => {
       if (mobileGraphicsEstimate === estimate) mobileGraphicsEstimate = undefined
+      for (const { mesh, original, compact, cast, receive } of meshes) {
+        if (mesh.geometry === compact || mesh.geometry === mesh.userData.mobileLodGeometry) mesh.geometry = original
+        mesh.castShadow = cast; mesh.receiveShadow = receive
+      }
+      for (const { material, key, texture } of removed) if (material[key] === null) {
+        material[key] = texture; material.needsUpdate = true
+      }
+      for (const [texture, { original, resized }] of images) if (texture.image === resized) {
+        texture.image = original; texture.needsUpdate = true
+      }
       for (const [old, compact] of geometries) if (old !== compact) compact.dispose()
     },
   }

@@ -4,6 +4,7 @@ import { BROADLEAF_SPRAY_ATLAS_SIZE, drawBroadleafSprayAtlas } from './broadleaf
 import { createTerrainNormalPixels, createTerrainSurfacePixels, TERRAIN_TEXTURE_SIZE } from './terrainSurface'
 import { createRoadPaintPixels, ROAD_PAINT_HEIGHT, ROAD_PAINT_WIDTH } from './roadPaint'
 import { createRoadNormalPixels, createRoadRoughnessPixels, createRoadSurfacePixels, ROAD_SURFACE_TEXTURE_SIZE } from './roadSurface'
+import { createRetainingWallSurfacePixels, RETAINING_WALL_TEXTURE_WIDTH, RETAINING_WALL_TEXTURE_HEIGHT } from './retainingWallSurface'
 
 type DrawTexture = (context: CanvasRenderingContext2D, width: number, height: number) => void
 
@@ -153,49 +154,16 @@ export const createWeatheredGuardrailTexture = () => createTexture(512, 128, (co
   }
 })
 
-export const createRetainingWallTexture = () => createTexture(512, 512, (context, width, height) => {
-  context.fillStyle = '#96948e'
-  context.fillRect(0, 0, width, height)
-
-  for (let index = 0; index < 4600; index += 1) {
-    const shade = 76 + Math.floor(sample(index + 701) * 76)
-    const alpha = 0.035 + sample(index + 709) * 0.10
-    const size = 0.5 + sample(index + 717) * 2.2
-    context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`
-    const x = sample(index + 725) * width
-    const y = sample(index + 733) * height
-    fillWrappedEllipse(
-      context,
-      width,
-      height,
-      x,
-      y,
-      size * (0.7 + sample(index + 741) * 1.4),
-      size * (0.35 + sample(index + 749) * 0.75),
-      sample(index + 757) * Math.PI,
-    )
-  }
-
-  for (let index = 0; index < 28; index += 1) {
-    const x = sample(index + 801) * width
-    const streakWidth = 2 + sample(index + 809) * 12
-    const streak = context.createLinearGradient(x, 0, x + streakWidth, 0)
-    const shade = 58 + Math.floor(sample(index + 817) * 28)
-    streak.addColorStop(0, `rgba(${shade}, ${shade}, ${shade}, 0)`)
-    streak.addColorStop(0.5, `rgba(${shade}, ${shade}, ${shade}, ${0.015 + sample(index + 825) * 0.035})`)
-    streak.addColorStop(1, `rgba(${shade}, ${shade}, ${shade}, 0)`)
-    context.fillStyle = streak
-    context.fillRect(x - width, 0, streakWidth * 3, height)
-    context.fillRect(x, 0, streakWidth * 3, height)
-    context.fillRect(x + width, 0, streakWidth * 3, height)
-  }
-
-  context.fillStyle = 'rgba(55, 55, 51, 0.13)'
-  context.fillRect(0, 0, width, 2)
-  context.fillRect(0, height - 2, width, 2)
-  context.fillRect(0, 0, 2, height)
-  context.fillRect(width - 2, 0, 2, height)
-})
+export const createRetainingWallTexture = () => {
+  const texture = createTexture(RETAINING_WALL_TEXTURE_WIDTH, RETAINING_WALL_TEXTURE_HEIGHT, (context, width, height) => {
+    const image = context.createImageData(width, height)
+    image.data.set(createRetainingWallSurfacePixels())
+    context.putImageData(image, 0, 0)
+  })
+  texture.name = 'retaining-wall-surface'
+  texture.wrapT = ClampToEdgeWrapping
+  return texture
+}
 
 export const createTerrainTexture = () => createTexture(TERRAIN_TEXTURE_SIZE, TERRAIN_TEXTURE_SIZE, (context, width, height) => {
   const image = context.createImageData(width, height)

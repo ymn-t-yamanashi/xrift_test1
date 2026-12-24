@@ -2,7 +2,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { WORLD_CONFIG } from './constants'
 import { getLandUseTint } from './landUseTint'
 import { getVegetationGroundTint } from './vegetationGroundTint'
-import { createRouteSegmentIndex, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getRouteSegmentIndex, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainTint } from './terrainTint'
@@ -73,7 +73,7 @@ export const getHorizonPlacementHeight = (x: number, z: number, bounds: ReturnTy
 // 北側遠景は公開地表を使用し、既存地形との接続部で相対高さを連続させる。
 export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
   const bounds = getHorizonSeamBounds(points)
-  const routeIndex = createRouteSegmentIndex(points)
+  const routeIndex = getRouteSegmentIndex(points)
   if (bounds.z <= grid.minZ + 160 || bounds.z >= grid.minZ + (grid.height - 1) * grid.step
     || bounds.minX <= grid.minX || bounds.maxX >= grid.minX + (grid.width - 1) * grid.step) {
     throw new Error('北側遠景の公開標高範囲が既存地形に接続していません')

@@ -89,4 +89,16 @@ for (let i = 0; i < texture.image.data.length; i += 4) {
 }
 assert.ok(shades.size > 20, '遠景樹冠の色差が不足しています')
 texture.dispose()
+const nearTexture = d.createNearWoodlandTexture(), repeatTexture = d.createNearWoodlandTexture()
+assert.equal(nearTexture.image.data.length, 128 * 128 * 4)
+assert.deepEqual(nearTexture.image.data, repeatTexture.image.data, '葉模様が再現できません')
+assert.equal(nearTexture.wrapS, nearTexture.wrapT)
+assert.ok(nearTexture.generateMipmaps)
+const leafShades = new Set(), data = nearTexture.image.data
+for (let i = 0; i < data.length; i += 4) {
+  leafShades.add(data[i])
+  assert.equal(data[i + 3], 255)
+}
+assert.ok(leafShades.size > 40, '近景の葉の明暗が不足しています')
+nearTexture.dispose(); repeatTexture.dispose()
 console.log(`遠景樹林検証成功: ${trees.length}本 / 森林区分・道路離隔・樹木間隔・接地・共有形状`)

@@ -22,11 +22,31 @@ const previousBundle = await build({ stdin: {
       const start = source.indexOf('  // 描画位置の2m格子')
       const end = source.indexOf('  const anchor = a.height', start)
       assert.ok(start >= 0 && end > start, '比較用の補正箇所が見つかりません')
-      return { contents: source.slice(0, start) + source.slice(end), loader: 'ts' }
+      const previous = source.slice(0, start) + source.slice(end)
+      const current = 'const ground = getNearRoadGroundHeight(x, z, points,\n    getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index)))'
+      assert.ok(previous.includes(current), '比較用の路外補正箇所が見つかりません')
+      return { contents: previous.replace(current,
+        'const ground = getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index))'), loader: 'ts' }
     })
   },
 }] })
 const previousTerrain = await import('data:text/javascript;base64,' + Buffer.from(previousBundle.outputFiles[0].contents).toString('base64'))
+// 既存の横断補正単体を検査し、新しい路外補正は専用の検証で扱う。
+const crossBundle = await build({ stdin: {
+  contents: "export { getTerrainHeight } from './terrainHeight'",
+  resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
+}, bundle: true, platform: 'node', format: 'esm', write: false, plugins: [{
+  name: 'cross-section-only', setup(builder) {
+    builder.onLoad({ filter: /[/\\]terrainHeight\.ts$/ }, async ({ path }) => {
+      const source = await readFile(path, 'utf8')
+      const current = 'const ground = getNearRoadGroundHeight(x, z, points,\n    getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index)))'
+      assert.ok(source.includes(current))
+      return { contents: source.replace(current,
+        'const ground = getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index))'), loader: 'ts' }
+    })
+  },
+}] })
+const crossTerrain = await import('data:text/javascript;base64,' + Buffer.from(crossBundle.outputFiles[0].contents).toString('base64'))
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points)
 const raw = d.ROAD_CENTERLINE_POINTS, end = raw.at(-1).distanceMeters
 // 抽出時と同じ原中心線の横断位置を使い、別駅程・別横位置のLP値で照合する。
@@ -57,7 +77,7 @@ for (const line of lines) {
         previous = null; continue
       }
       const base = d.getBaseTerrainHeight(x, z, points, index).height
-      const current = d.getTerrainHeight(x, z, points, index).height
+      const current = crossTerrain.getTerrainHeight(x, z, points, index).height
       const old = previousTerrain.getTerrainHeight(x, z, points, index).height
       if (previous) {
         const key = Math.abs(previous.offset) + '–' + Math.abs(offset)

@@ -23,6 +23,8 @@ for (const [spacing, barrier] of [[1, d.hasGuardrailAt], [2, d.hasGuardrailColli
       const start = d.getGuardrailCenter(points, a, side, clearance), end = d.getGuardrailCenter(points, b, side, clearance)
       const dx = end.x - start.x, dz = end.z - start.z
       for (let i = a + 1; i < b; i++) {
+        if (spacing === 2) assert.equal(d.hasVirtualGuardrailAt(points[i].distanceMeters, side),
+          d.hasVirtualGuardrailAt(station, side), '物理柵と仮想柵の切替をまたいでいます ' + points[i].distanceMeters)
         const center = d.getGuardrailCenter(points, i, side, clearance)
         const t = Math.max(0, Math.min(1, ((center.x - start.x) * dx + (center.z - start.z) * dz) / (dx * dx + dz * dz || 1)))
         const horizontal = Math.hypot(center.x - start.x - dx * t, center.z - start.z - dz * t)
@@ -35,6 +37,6 @@ for (const [spacing, barrier] of [[1, d.hasGuardrailAt], [2, d.hasGuardrailColli
       }
     }
   }
-  assert.ok(count > 50000 && segments < 15000)
+  assert.ok(count > 50000 && segments < 15000, `防護柵 ${spacing}m基準 / ${segments}区間 / ${count}点`)
   console.log(`防護柵断面検証成功: ${spacing}m基準 / ${segments}区間 / ${count}点 / 平面最大 ${maxHorizontal.toFixed(4)}m・高さ最大 ${maxVertical.toFixed(4)}m`)
 }

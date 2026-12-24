@@ -1,7 +1,7 @@
 import { ambientRandom, getAmbientTunnelAmount, type AmbientBirdSite } from './ambientAudio'
 import { getRoadSurfaceWidthAtDistance } from './constants'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { TUNNEL, type RoadPoint } from './route'
 import { getTerrainHeight } from './terrainHeight'
 import { getVegetationKind, isMappedForest } from './vegetationMap'
@@ -9,7 +9,7 @@ import { getForestLandUseCoverage } from './landUseTint'
 
 // 鳥の位置は森林区分に基づく推定。種や実際の生息地点を表さない。
 export const createAmbientHabitat = (points: readonly RoadPoint[]) => {
-  const index = createRouteSegmentIndex(points), sites: AmbientBirdSite[] = []
+  const index = getRouteSegmentIndex(points), sites: AmbientBirdSite[] = []
   const random = ambientRandom(37119)
   for (let station = 50; station < 6450; station += 90) {
     if (station > TUNNEL.fromMeters - 70 && station < TUNNEL.toMeters + 70) continue

@@ -139,3 +139,38 @@ export const createDistantWoodlandTexture = () => {
   texture.needsUpdate = true
   return texture
 }
+
+// 近景の葉群に小さな葉と葉脈の明暗を付ける。画像の端でも葉をつなぐ。
+export const createNearWoodlandTexture = () => {
+  const size = 128, shades = new Float32Array(size * size)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    shades[y * size + x] = 0.62 + random(x, y, 51) * 0.10
+  }
+  for (let leaf = 0; leaf < 1050; leaf++) {
+    const x = random(leaf, 1, 52) * size, y = random(leaf, 2, 52) * size
+    const angle = random(leaf, 3, 52) * Math.PI * 2, c = Math.cos(angle), s = Math.sin(angle)
+    const length = 2.0 + random(leaf, 4, 52) * 3.1, width = 0.8 + random(leaf, 5, 52) * 1.2
+    const shade = 0.76 + random(leaf, 6, 52) * 0.24
+    const radius = Math.ceil(length + 1)
+    for (let py = Math.floor(y) - radius; py <= Math.ceil(y) + radius; py++)
+      for (let px = Math.floor(x) - radius; px <= Math.ceil(x) + radius; px++) {
+        const dx = px + 0.5 - x, dy = py + 0.5 - y
+        const along = (dx * c + dy * s) / length, across = (-dx * s + dy * c) / width
+        const radiusSquared = along * along + across * across
+        if (radiusSquared >= 1) continue
+        const index = ((py % size + size) % size) * size + (px % size + size) % size
+        const vein = Math.abs(across) < 0.16 ? 0.08 : 0
+        shades[index] = shade * (0.83 + (1 - radiusSquared) * 0.17) - vein
+      }
+  }
+  const pixels = new Uint8Array(size * size * 4)
+  for (let i = 0; i < shades.length; i++) {
+    const value = Math.round(Math.min(1, Math.max(0, shades[i])) * 255)
+    pixels.set([value, value, value, 255], i * 4)
+  }
+  const texture = new DataTexture(pixels, size, size, RGBAFormat)
+  texture.wrapS = texture.wrapT = RepeatWrapping
+  texture.magFilter = LinearFilter; texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true; texture.needsUpdate = true
+  return texture
+}

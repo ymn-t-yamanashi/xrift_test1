@@ -4,7 +4,7 @@ import { isInsideDigitalTowerSite } from './digitalTower'
 import { SUMMIT_PARKING_OUTLINE } from './summitParkingData'
 import { isNearRoadsideParking } from './roadsideParking'
 import { isNearRoadsidePullout } from './roadsidePullout'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
 
 export interface SummitParkingLayout {
@@ -66,7 +66,7 @@ export const isInsideSummitParkingFootprint = (
   return inside
 }
 
-export const createTreeClearanceRouteIndex = (points: readonly RoadPoint[]): RouteSegmentIndexNode => createRouteSegmentIndex(points)
+export const createTreeClearanceRouteIndex = (points: readonly RoadPoint[]): RouteSegmentIndexNode => getRouteSegmentIndex(points)
 
 export const shouldKeepForestTree = (
   x: number,

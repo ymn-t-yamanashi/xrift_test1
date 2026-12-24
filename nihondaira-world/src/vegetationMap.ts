@@ -24,9 +24,33 @@ for (const [index, polygon] of VEGETATION_POLYGONS.entries()) {
   }
 }
 
-const inRing = (x: number, z: number, ring: Ring) => {
-  let inside = false
+// 植生境界の判定に必要な辺だけを、南北32mごとに索引化する。
+const RING_BAND = 32
+const ringBands = new WeakMap<Ring, Map<number, number[]>>()
+const getRingBands = (ring: Ring) => {
+  let bands = ringBands.get(ring)
+  if (bands) return bands
+  bands = new Map<number, number[]>()
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const first = Math.floor(Math.min(ring[i][1], ring[j][1]) / RING_BAND)
+    const last = Math.floor(Math.max(ring[i][1], ring[j][1]) / RING_BAND)
+    for (let band = first; band <= last; band++) {
+      let edges = bands.get(band)
+      if (!edges) { edges = []; bands.set(band, edges) }
+      edges.push(i)
+    }
+  }
+  ringBands.set(ring, bands)
+  return bands
+}
+
+const inRing = (x: number, z: number, ring: Ring) => {
+  if (!Number.isFinite(z)) return false
+  const edges = getRingBands(ring).get(Math.floor(z / RING_BAND))
+  if (!edges) return false
+  let inside = false
+  for (const i of edges) {
+    const j = i === 0 ? ring.length - 1 : i - 1
     const a = ring[i], b = ring[j]
     if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside
   }
@@ -34,10 +58,21 @@ const inRing = (x: number, z: number, ring: Ring) => {
 }
 
 const nearRing = (x: number, z: number, ring: Ring, margin: number) => {
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+  const nearEdge = (i: number) => {
+    const j = i === 0 ? ring.length - 1 : i - 1
     const a = ring[j], b = ring[i], dx = b[0] - a[0], dz = b[1] - a[1]
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)))
-    if ((x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2 < margin * margin) return true
+    return (x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2 < margin * margin
+  }
+  const first = Math.floor((z - margin) / RING_BAND), last = Math.floor((z + margin) / RING_BAND)
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last - first > 8) {
+    for (let i = 0; i < ring.length; i++) if (nearEdge(i)) return true
+    return false
+  }
+  const bands = getRingBands(ring)
+  for (let band = first; band <= last; band++) {
+    const edges = bands.get(band)
+    if (edges) for (const i of edges) if (nearEdge(i)) return true
   }
   return false
 }

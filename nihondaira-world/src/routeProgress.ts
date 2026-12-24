@@ -2,11 +2,11 @@ import {
   type RoadPoint,
 } from './route'
 import { ROAD_RENDER_POINTS } from './roadGeometry'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 import { getRouteHorizontalDistance, getRouteHorizontalLength } from './routeMeasure'
 
-const ROUTE_SEGMENT_INDEX = createRouteSegmentIndex(ROAD_RENDER_POINTS)
+const ROUTE_SEGMENT_INDEX = getRouteSegmentIndex(ROAD_RENDER_POINTS)
 
 // 古い模式図の通称は現行中心線上の位置を確認できていないため、確定するまで未確認として扱う。
 
@@ -15,7 +15,7 @@ export const getRouteDistance = (
   z: number,
   points: readonly RoadPoint[] = ROAD_RENDER_POINTS,
 ) => {
-  const routeSegmentIndex = points === ROAD_RENDER_POINTS ? ROUTE_SEGMENT_INDEX : createRouteSegmentIndex(points)
+  const routeSegmentIndex = points === ROAD_RENDER_POINTS ? ROUTE_SEGMENT_INDEX : getRouteSegmentIndex(points)
   return getNearestRouteProjection(x, z, points, routeSegmentIndex).nearestDistanceMeters
 }
 

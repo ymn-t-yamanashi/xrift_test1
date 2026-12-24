@@ -1,6 +1,19 @@
+import type { MeshStandardMaterial } from 'three'
+
 // 草地と林床の色を手続き生成する。24mの周期境界を滑らかにつなぐ。
 export const TERRAIN_TEXTURE_SIZE = 512
 export const TERRAIN_TEXTURE_METERS = 24
+
+// 地形の頂点UVと同じ座標を位置から求め、モバイルのUVバッファを省く。
+export const useWorldTerrainUv = (material: MeshStandardMaterial) => {
+  material.customProgramCacheKey = () => 'terrain-world-uv'
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+      #ifdef USE_MAP
+        vMapUv = (mapTransform * vec3(position.xz / ${TERRAIN_TEXTURE_METERS.toFixed(1)}, 1.0)).xy;
+      #endif`)
+  }
+}
 
 const hash = (x: number, y: number, seed: number) => {
   let value = Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x27d4eb2d) ^ seed

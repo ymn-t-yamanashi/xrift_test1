@@ -2,7 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
 import { getForestLandUseCoverage } from './landUseTint'
 import { getVegetationForestCoverage } from './vegetationGroundTint'
 import { getVegetationCanopyAppearance } from './vegetationGroundTint'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import type { RoadPoint } from './route'
 
@@ -27,14 +27,15 @@ export const getDistantForestCoverage = (x: number, z: number) =>
 
 // 遠景の森林区分に、地表と連続する推定林冠を重ねる。
 export const createDistantForestCanopy = (
-  surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4, adaptive = false,
+  surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4, adaptive = false, roadClearance = 300,
 ) => {
   if (!Number.isInteger(subdivisions) || subdivisions < 1 || subdivisions > 4)
     throw new RangeError('林冠の分割数が不正です')
   if (adaptive && subdivisions !== 4) throw new RangeError('可変分割には4分割が必要です')
+  if (!Number.isFinite(roadClearance) || roadClearance < 0 || roadClearance > 2200) throw new RangeError('林冠の道路距離が不正です')
   const p = surface.getAttribute('position'), faces = surface.getIndex()
   if (!p || !faces) throw new Error('林冠には地形の三角面が必要です')
-  const route = createRouteSegmentIndex(points), grid = getTerrainPlacementGrid(points)
+  const route = getRouteSegmentIndex(points), grid = getTerrainPlacementGrid(points)
   const east = grid.minX + grid.cellsX * grid.stepX, south = grid.minZ + grid.cellsZ * grid.stepZ
   const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = []
   const vertices = new Map<string, { index: number; active: boolean }>()
@@ -44,7 +45,7 @@ export const createDistantForestCanopy = (
     const crown = (noise(x, z, 8) - 0.5) * 3.6 * appearance[3]
     return (7.6 + crown + (noise(x + 51, z - 83, 23) - 0.5) * 2)
       * smooth((getDistantForestCoverage(x, z) - 0.55) / 0.35)
-      * smooth((distance - 300) / 100) * (1 - smooth((distance - 1900) / 400))
+      * smooth((distance - roadClearance) / 100) * (1 - smooth((distance - 1900) / 400))
   }
   // 地形の接続線では両側の林冠を同じ5m格子の高さへ合わせる。
   const seamHeight = (x: number, z: number, height: number) => {
@@ -68,13 +69,13 @@ export const createDistantForestCanopy = (
     const boundary = at(lower) * (1 - fraction) + at(lower + 1) * fraction
     return boundary + (height - boundary) * smooth(distance / 8)
   }
-  const vertex = (x: number, y: number, z: number) => {
+  const vertex = (x: number, y: number, z: number, sampledHeight?: number) => {
     const key = `${Math.round(x * 1000)}:${Math.round(y * 1000)}:${Math.round(z * 1000)}`
     const cached = vertices.get(key)
     if (cached) return cached
     const crown = noise(x, z, 8), broad = noise(x + 51, z - 83, 23)
     const appearance = getVegetationCanopyAppearance(x, z)
-    const height = seamHeight(x, z, rawHeight(x, z, appearance)) * smooth((y + 70) / 5)
+    const height = sampledHeight ?? seamHeight(x, z, rawHeight(x, z, appearance)) * smooth((y + 70) / 5)
     const index = positions.length / 3
     positions.push(x, y + height + 0.025, z)
     const shade = 0.75 + crown * 0.22 + broad * 0.14
@@ -87,6 +88,18 @@ export const createDistantForestCanopy = (
   const triangle = (a: ReturnType<typeof vertex>, b: ReturnType<typeof vertex>, c: ReturnType<typeof vertex>) => {
     if (a.active || b.active || c.active) indices.push(a.index, b.index, c.index)
   }
+  // 分割しない林冠では、使われない頂点と三角形ごとの作業配列を作らない。
+  const sampled = subdivisions === 1 ? new Float64Array(p.count).fill(NaN) : null
+  const heightAt = (i: number) => {
+    let height = sampled![i]
+    if (Number.isNaN(height)) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+      height = seamHeight(x, z, rawHeight(x, z)) * smooth((y + 70) / 5)
+      sampled![i] = height
+    }
+    return height
+  }
+  const sourceVertex = (i: number) => vertex(p.getX(i), p.getY(i), p.getZ(i), heightAt(i))
   for (let i = 0; i < faces.count; i += 3) {
     const a = faces.getX(i), b = faces.getX(i + 1), c = faces.getX(i + 2)
     const ax = p.getX(a), ay = p.getY(a), az = p.getZ(a)
@@ -99,7 +112,12 @@ export const createDistantForestCanopy = (
     if (Math.max(getDistantForestCoverage(mx, mz), getDistantForestCoverage(ax, az),
       getDistantForestCoverage(bx, bz), getDistantForestCoverage(cx, cz)) < 0.35) continue
     const distance = getNearestRouteProjection(mx, mz, points, route).nearestDistance
-    if (distance + radius < 300 || distance - radius > 2300) continue
+    if (distance + radius < roadClearance || distance - radius > 2300) continue
+    if (sampled) {
+      if (Math.max(heightAt(a), heightAt(b), heightAt(c)) > 0.015)
+        triangle(sourceVertex(a), sourceVertex(b), sourceVertex(c))
+      continue
+    }
     const at = (u: number, v: number) => vertex(ax * (1 - u - v) + bx * u + cx * v,
       ay * (1 - u - v) + by * u + cy * v, az * (1 - u - v) + bz * u + cz * v)
     // 道路周辺と地形の接続線は細かく保つ。共有辺は中点の座標で同じ分割数を選ぶ。

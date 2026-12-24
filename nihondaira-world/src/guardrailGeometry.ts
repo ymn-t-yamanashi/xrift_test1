@@ -6,10 +6,10 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { getShoulderSurfaceHeight } from './terrainShoulder'
 import { getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
-import { createRouteSegmentIndex } from './routeSpatialIndex'
+import { getRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint, RouteWorldPoint } from './route'
 import { GUARDRAIL_SURFACE_PERIOD_METERS } from './guardrailSurface'
-import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
+import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
 
 // 低い擁壁の背面を通り、両端の手前から通常の柵位置へ滑らかにつなぐ。
 export const getPhysicalGuardrailClearance = (station: number, side: number) => {
@@ -25,11 +25,11 @@ export const getPhysicalGuardrailClearance = (station: number, side: number) => 
   return clearance
 }
 
-const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof createRouteSegmentIndex>>()
+const railGroundRoutes = new WeakMap<readonly RoadPoint[], ReturnType<typeof getRouteSegmentIndex>>()
 const railGroundHeights = new WeakMap<readonly RoadPoint[], Map<string, Float64Array>>()
 const getRailRouteIndex = (points: readonly RoadPoint[]) => {
   let index = railGroundRoutes.get(points)
-  if (!index) { index = createRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
+  if (!index) { index = getRouteSegmentIndex(points); railGroundRoutes.set(points, index) }
   return index
 }
 
@@ -87,6 +87,8 @@ export const getGuardrailSampleIndices = (
   sampleSpacingMeters: number,
   barrierAt = hasGuardrailAt,
 ) => {
+  const boundaries = new Set<number>(OBSERVED_GUARDRAIL_GAPS.filter(gap => gap.sides.some(s => s === side))
+    .flatMap(gap => [gap.fromDistanceMeters, gap.toDistanceMeters]))
   const anchors = points.flatMap((point, index) => {
     const isEndpoint = index === 0 || index === points.length - 1
     const samplePosition = (point.distanceMeters - points[0].distanceMeters) / sampleSpacingMeters
@@ -101,7 +103,7 @@ export const getGuardrailSampleIndices = (
       : undefined
     const transition = weatheredBoundary === undefined ? guardrailBefore !== guardrailAfter
       : Math.abs(point.distanceMeters - weatheredBoundary) < 1e-7
-    return isEndpoint || isBeamSampleStation || isSharpTurn || transition ? [index] : []
+    return isEndpoint || isBeamSampleStation || isSharpTurn || transition || boundaries.has(point.distanceMeters) ? [index] : []
   })
   const selected = [anchors[0]]
   const append = (a: number, b: number) => {
@@ -130,9 +132,59 @@ export const getGuardrailSampleIndices = (
       if (error > worst) { worst = error; split = i }
     }
     if (split < 0) selected.push(b)
+    else if (sampleSpacingMeters > GUARDRAIL_BEAM_SAMPLE_SPACING_METERS) {
+      // 衝突用は誤差内に収まる最長の区間を順に選ぶ。
+      const fits = (from: number, to: number) => {
+        const p = edge(from), q = edge(to), vx = q.x - p.x, vz = q.z - p.z
+        const ya = getGuardrailCenter(points, from, side, clearance).y
+        const yb = getGuardrailCenter(points, to, side, clearance).y
+        for (let i = from + 1; i < to; i++) {
+          const r = edge(i), t = Math.max(0, Math.min(1,
+            ((r.x - p.x) * vx + (r.z - p.z) * vz) / (vx * vx + vz * vz || 1)))
+          if (Math.hypot(r.x - p.x - vx * t, r.z - p.z - vz * t) > 0.025
+            || Math.abs(getGuardrailCenter(points, i, side, clearance).y - (ya + (yb - ya) * t)) > 0.005) return false
+        }
+        return true
+      }
+      let from = a
+      while (from < b) {
+        let to = b
+        while (to > from + 1 && !fits(from, to)) to--
+        selected.push(to)
+        from = to
+      }
+    }
     else { append(a, split); append(split, b) }
   }
   for (let i = 1; i < anchors.length; i++) append(anchors[i - 1], anchors[i])
+  if (sampleSpacingMeters > GUARDRAIL_BEAM_SAMPLE_SPACING_METERS) {
+    // 隣接区間を統合できる場合は、全断面の誤差を確認して衝突面を減らす。
+    const compact: number[] = []
+    for (const index of selected) {
+      compact.push(index)
+      while (compact.length >= 3) {
+        const [a, middle, b] = compact.slice(-3)
+        const sa = points[a].distanceMeters, sm = points[middle].distanceMeters, sb = points[b].distanceMeters
+        if (boundaries.has(sm)) break
+        const virtual = hasVirtualGuardrailAt((sa + sm) / 2, side)
+        if (sb - sa > sampleSpacingMeters + 1e-7 || !barrierAt((sa + sm) / 2, side)
+          || !barrierAt((sm + sb) / 2, side) || virtual !== hasVirtualGuardrailAt((sm + sb) / 2, side)) break
+        const clearance = virtual ? VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+        const p = getGuardrailCenter(points, a, side, clearance), q = getGuardrailCenter(points, b, side, clearance)
+        const dx = q.x - p.x, dz = q.z - p.z
+        let fits = true
+        for (let i = a + 1; i < b; i++) {
+          const r = getGuardrailCenter(points, i, side, clearance)
+          const t = Math.max(0, Math.min(1, ((r.x - p.x) * dx + (r.z - p.z) * dz) / (dx * dx + dz * dz || 1)))
+          if (Math.hypot(r.x - p.x - dx * t, r.z - p.z - dz * t) > 0.025
+            || Math.abs(r.y - (p.y + (q.y - p.y) * t)) > 0.005) { fits = false; break }
+        }
+        if (!fits) break
+        compact.splice(compact.length - 2, 1)
+      }
+    }
+    return compact
+  }
   return selected
 }
 

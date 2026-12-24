@@ -3,7 +3,7 @@ import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
 import { getRoadWeatheringTint } from './roadSurface'
 import type { RoadPoint } from './route'
-import { createRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { SUMMIT_SURFACE_BOUNDARY, SUMMIT_SURFACE_FACES, SUMMIT_SURFACE_VERTICES } from './summitRoadSurfaceData'
 
@@ -14,7 +14,7 @@ const getContext = (points: readonly RoadPoint[]) => {
   const cached = contexts.get(points)
   if (cached) return cached
   const local = points.filter(p => p.distanceMeters >= SUMMIT_ROAD_FROM - 5 && p.distanceMeters <= SUMMIT_ROAD_TO + 5)
-  const context = { points: local, index: createRouteSegmentIndex(local) }
+  const context = { points: local, index: getRouteSegmentIndex(local) }
   contexts.set(points, context)
   return context
 }

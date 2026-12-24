@@ -12,6 +12,14 @@ const geometry = new d.BoxGeometry(), material = new d.MeshBasicMaterial(), mesh
 mesh.castShadow = true
 scene.add(light, light.target, group); group.add(mesh)
 const update = d.createSunShadowCache(1000)
+const shadowMode = { autoUpdate: false, needsUpdate: false }
+d.setSunShadowCacheMode(shadowMode, false)
+assert.deepEqual(shadowMode, { autoUpdate: true, needsUpdate: true })
+shadowMode.needsUpdate = false
+d.setSunShadowCacheMode(shadowMode, false)
+assert.equal(shadowMode.needsUpdate, false)
+d.setSunShadowCacheMode(shadowMode, true)
+assert.deepEqual(shadowMode, { autoUpdate: false, needsUpdate: true })
 let time = 0
 const check = expected => {
   scene.updateMatrixWorld(true)
@@ -38,6 +46,9 @@ material.needsUpdate = true; check(true); check(false)
 material.map = new d.Texture(); check(true)
 material.map.needsUpdate = true; check(true); check(false)
 geometry.getAttribute('position').needsUpdate = true; check(true); check(false)
+geometry.setDrawRange(3, 6); check(true); check(false)
+geometry.setDrawRange(3, 3); check(true); check(false)
+geometry.setDrawRange(0, Infinity); check(true); check(false)
 // 同じバージョン番号の属性への差し替えも検出する。
 const positions = geometry.getAttribute('position')
 geometry.setAttribute('position', positions.clone()); check(true); check(false)
@@ -64,6 +75,9 @@ scene.remove(mesh); scene.add(replacement); check(true); check(false)
 scene.remove(replacement); group.add(mesh); check(true); check(false)
 const alternate = new d.MeshBasicMaterial()
 mesh.material = [material, alternate]; check(true); check(false)
+mesh.geometry.groups[0].materialIndex = 1; check(true); check(false)
+mesh.geometry.groups[0].count -= 3; check(true); check(false)
+mesh.geometry.addGroup(3, 3, 0); check(true); check(false)
 alternate.needsUpdate = true; check(true); check(false)
 mesh.material = material; check(true); check(false)
 mesh.morphTargetInfluences = [0.1]; check(true); check(true)

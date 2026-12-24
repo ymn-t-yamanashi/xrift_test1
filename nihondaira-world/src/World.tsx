@@ -6,15 +6,20 @@ import { createDistanceLodHierarchy, disposeDistanceLodHierarchy } from './spati
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Box3, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
-import type { InstancedMesh, Material, PointLight, Texture } from 'three'
+import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
+import type { ArrayCamera, InstancedMesh, Material, PointLight, Texture } from 'three'
 import type { Group } from 'three'
 import { RouteMinimap } from './components/RouteMinimap'
+import { BudgetTerrainBatches } from './components/BudgetTerrainBatches'
+import { addSceneBeforeRender, isSceneBeforeRenderActive } from './sceneBeforeRender'
+import { cacheStaticSubtree } from './staticMeshGroup'
 import { Skybox } from './components/Skybox'
 import { FujiLandscape } from './components/FujiLandscape'
+import { IzuLandscape } from './components/IzuLandscape'
 import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
-import { createRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { getRouteFrame } from './routeFrame'
 import { createTreeTrunkColliders, type TreeTrunkInstance } from './treeTrunkCollision'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
@@ -44,8 +49,10 @@ import { createDistanceLimitedInstanceCell, groupSpatialInstances, type SpatialI
 import { CANOPY_CELL_SIZE_METERS, CANOPY_DETAIL_CELL_SIZE_METERS, CANOPY_LOD_DISTANCE_METERS, createCanopyLodCell, disposeCanopyLodCell } from './canopyLod'
 import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeMaterials } from './canopyFade'
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
+import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, usesBudgetGraphics, prepareMobileGraphics } from './mobileGraphics'
+import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
 import { createDetailedConiferCanopyGeometry, createPineCanopyGeometry, createDistantPineCanopyGeometry } from './coniferDetail'
@@ -53,20 +60,23 @@ import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry,
 import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getDistantForestTint, getForestCanopyColor } from './vegetationAppearance'
 import { getVegetationGroundTint } from './vegetationGroundTint'
-import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
+import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, createNearWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
+import { createMobileRoadsideGrassBatches, createMobileRoadsideGrassCells, createMobileRoadsideGrassMaterial, createRoadsideGrassSlopeSampler } from './mobileRoadsideGrass'
 import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGroundCover'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { createRoadsidePulloutBarrier, createRoadsidePulloutGeometry, isNearRoadsidePullout } from './roadsidePullout'
 import { createRoadVergeGeometry, isNearRoadVerge } from './roadsidePavedVerge'
 import { createRoadsideParkingMarkings } from './roadsideParkingMarkings'
 import { isNearMappedRoadArea } from './mappedRoadArea'
-import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionSurfaceHeight, getIntersectionTriangleSpan, getJunctionSurfaceHeight, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
+import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionSurfaceHeight, getIntersectionTriangleSpan, getJunctionSurfaceHeight, getUpperJunctionSurfaceHeight, UPPER_JUNCTION_TRIANGLE_SPAN_METERS, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
 import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
+import { UPPER_JUNCTION_BARRIERS, UPPER_JUNCTION_GAP, UPPER_JUNCTION_RINGS } from './plateauUpperJunctionData'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createBuildingSurfaceTexture } from './buildingSurface'
 import { createBuildingFacadeSurfaceTexture } from './buildingFacadeSurface'
-import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_DISTANCE_METERS, type ForestContactTree } from './forestContactShadows'
+import { createBuildingGlassMaterial } from './buildingGlass'
+import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_CULL_STEP_METERS, isForestContactCellVisible, isForestContactCellVisibleFromEyes, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodHierarchy, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
@@ -125,29 +135,6 @@ interface SegmentDecoration {
   angle: number
   length: number
   midpoint: RouteWorldPoint
-}
-
-const getRouteFrame = (points: readonly RoadPoint[], distanceMeters: number) => {
-  const boundedDistance = Math.max(points[0].distanceMeters, Math.min(points[points.length - 1].distanceMeters, distanceMeters))
-  let index = points.findIndex((point, pointIndex) => pointIndex < points.length - 1 && point.distanceMeters <= boundedDistance && points[pointIndex + 1].distanceMeters >= boundedDistance)
-  if (index < 0) index = points.length - 2
-  const start = points[index]
-  const end = points[index + 1]
-  const fraction = (boundedDistance - start.distanceMeters) / (end.distanceMeters - start.distanceMeters || 1)
-  const point = {
-    distanceMeters: boundedDistance,
-    x: start.x + (end.x - start.x) * fraction,
-    y: start.y + (end.y - start.y) * fraction,
-    z: start.z + (end.z - start.z) * fraction,
-  }
-  const dx = end.x - start.x
-  const dz = end.z - start.z
-  const horizontalLength = Math.hypot(dx, dz) || 1
-  return {
-    point,
-    heading: Math.atan2(dx, dz),
-    normal: { x: -dz / horizontalLength, z: dx / horizontalLength },
-  }
 }
 
 const getPaintSurfaceHeight = (points: readonly RoadPoint[], frame: ReturnType<typeof getRouteFrame>, offset: number, height: number) =>
@@ -317,20 +304,27 @@ const createGuardrailBoltGeometry = () => new CylinderGeometry(
   GUARDRAIL_GEOMETRY.boltDepthMeters, 6,
 ).rotateZ(Math.PI / 2)
 
-const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
-  const junctionBarrier = useMemo(() => createJunctionBarrierSegments(points, createRouteSegmentIndex(points)), [points])
-  const pulloutBarrier = useMemo(() => createRoadsidePulloutBarrier(points, createRouteSegmentIndex(points)), [points])
+const Guardrails = ({ points, mobile }: { points: readonly RoadPoint[]; mobile: boolean }) => {
+  const junctionBarrier = useMemo(() => createJunctionBarrierSegments(points, getRouteSegmentIndex(points)), [points])
+  const pulloutBarrier = useMemo(() => createRoadsidePulloutBarrier(points, getRouteSegmentIndex(points)), [points])
   const intersectionBarrier = useMemo(() => {
-    const index = createRouteSegmentIndex(points)
-    const segments = createJunctionBarrierSegments(points, index, PLATEAU_INTERSECTION_BARRIERS)
-    for (const [pathIndex, path] of PLATEAU_INTERSECTION_BARRIERS.entries()) {
+    const index = getRouteSegmentIndex(points)
+    const sections = [
+      { paths: PLATEAU_INTERSECTION_BARRIERS, gap: PLATEAU_INTERSECTION_GAP },
+      { paths: UPPER_JUNCTION_BARRIERS, gap: UPPER_JUNCTION_GAP },
+    ]
+    const segments = sections.flatMap(({ paths }) => createJunctionBarrierSegments(points, index, paths))
+    for (const { paths, gap } of sections) for (const [pathIndex, path] of paths.entries()) {
       const side = pathIndex === 0 ? -1 : 1
-      for (const [station, endpoint] of [[PLATEAU_INTERSECTION_GAP.from, path[0]], [PLATEAU_INTERSECTION_GAP.to, path[path.length - 1]]] as const) {
+      for (const [station, endpoint, direction] of [[gap.from, path[0], -1], [gap.to, path[path.length - 1], 1]] as const) {
         const i = points.findIndex(p => p.distanceMeters === station)
         if (i < 0) continue
-        const physical = getGuardrailCenter(points, i, side, side === -1 ? GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS)
+        const clearance = hasVirtualGuardrailAt(station + direction * 0.01, side)
+          ? VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS : GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS
+        const physical = getGuardrailCenter(points, i, side, clearance)
         const [x, z] = endpoint
-        const outer = { x, z, y: getJunctionSurfaceHeight(x, z, points, index) + GUARDRAIL_GEOMETRY.beamCenterHeightMeters }
+        const height = gap === UPPER_JUNCTION_GAP ? getUpperJunctionSurfaceHeight(x, z, points, index) : getJunctionSurfaceHeight(x, z, points, index)
+        const outer = { x, z, y: height + GUARDRAIL_GEOMETRY.beamCenterHeightMeters }
         const { midpoint, angle, length } = getSegments([physical, outer])[0]
         if (length > 0.001) segments.push({ position: [midpoint.x, midpoint.y, midpoint.z], angle, length })
       }
@@ -339,22 +333,22 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   }, [points])
   const scene = useThree(state => state.scene)
   const railGroup = useRef<Group>(null)
+  const colliderGroup = useRef<Group>(null)
   const railGeometry = useMemo(() => createGuardrailGeometry(points, true), [points])
-  const railCells = railGeometry.cells
+  const railCells = useMemo(() => mobile ? railGeometry.cells.map(cell => ({
+    ...cell, geometry: compactGeometry(cell.geometry), distant: compactGeometry(cell.distant),
+  })) : railGeometry.cells, [railGeometry, mobile])
   const railVisibility = useMemo(() => createGeometryVisibility(
     new Map(railCells.map(({ geometry, distant }) => [geometry, distant])), GUARDRAIL_LOD_DISTANCE_METERS,
   ), [railCells])
   useLayoutEffect(() => {
-    const previous = scene.onBeforeRender
-    const beforeRender: typeof previous = function (...args) {
-      previous.apply(scene, args)
+    const remove = addSceneBeforeRender(scene, (...args) => {
       const [renderer, , camera] = args
       // 視野外の柵も画面内に影を落とすため、描画と影の視野判定は Three.js に任せる。
       if (railGroup.current) railVisibility.update(railGroup.current, camera, renderer.xr.isPresenting, false)
-    }
-    scene.onBeforeRender = beforeRender
+    })
     return () => {
-      if (scene.onBeforeRender === beforeRender) scene.onBeforeRender = previous
+      remove()
       railGroup.current?.children.forEach(child => { child.visible = true })
     }
   }, [scene, railVisibility])
@@ -364,15 +358,23 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
   const weatheredTexture = useMemo(createWeatheredGuardrailTexture, [])
   const weatheredMaterial = useMemo(() => new MeshStandardMaterial({ map: weatheredTexture, metalness: 0.18, roughness: 0.82, side: DoubleSide }), [weatheredTexture])
   useEffect(() => () => {
-    railCells.forEach(({ geometry, distant }) => { geometry.dispose(); distant.dispose() })
+    railCells.forEach(({ geometry, distant }, i) => {
+      if (geometry !== railGeometry.cells[i].geometry) geometry.dispose()
+      if (distant !== railGeometry.cells[i].distant) distant.dispose()
+    })
+  }, [railCells, railGeometry])
+  useEffect(() => () => {
+    railGeometry.cells.forEach(({ geometry, distant }) => { geometry.dispose(); distant.dispose() })
     railGeometry.standard.dispose()
     railGeometry.weathered.dispose()
+  }, [railGeometry])
+  useEffect(() => () => {
     railMaterial.dispose()
     railTexture.dispose()
     postTexture.dispose()
     weatheredMaterial.dispose()
     weatheredTexture.dispose()
-  }, [railCells, railGeometry, railMaterial, railTexture, postTexture, weatheredMaterial, weatheredTexture])
+  }, [railMaterial, railTexture, postTexture, weatheredMaterial, weatheredTexture])
   const pointIndexByDistance = useMemo(() => new Map(points.map((point, index) => [point.distanceMeters, index])), [points])
   const assemblies = useMemo(() => {
     const stations = new Map<string, { distanceMeters: number; side: number }>()
@@ -436,6 +438,8 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
     const summit = [-1, 1].flatMap(side => getSegments(getSummitVirtualFencePath(points, side)))
     return [...standard, ...summit.map(segment => ({ segment }))]
   }, [points, pointIndexByDistance])
+  useLayoutEffect(() => colliderGroup.current ? cacheStaticSubtree(colliderGroup.current) : undefined,
+    [collisionSegments, junctionBarrier, intersectionBarrier, pulloutBarrier])
 
   return (
     <group>
@@ -461,10 +465,13 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
         createGeometry={createWeatheredGuardrailLapGeometry} color="#ffffff" map={weatheredTexture} metalness={0.18} roughness={0.82}
         maxDistance={GUARDRAIL_GEOMETRY.mountVisibleDistanceMeters} />
       <group ref={railGroup}>
-        {railCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={railMaterial}
+        {railCells.map(({ key, geometry, distant }) => <mesh key={key} geometry={geometry} material={railMaterial}
+          userData={mobile ? { mobileLodGeometry: distant } : undefined}
           castShadow receiveShadow dispose={null} />)}
       </group>
       <mesh geometry={railGeometry.weathered} material={weatheredMaterial} castShadow receiveShadow />
+      {/* 固定衝突面は描画対象から外し、親変換が同じ間は子の行列更新を省く。 */}
+      <group ref={colliderGroup} visible={false}>
       <RigidBody type="fixed" colliders={false}>
         {[...junctionBarrier, ...intersectionBarrier, ...pulloutBarrier].map(({ position, angle, length }, index) => (
           <CuboidCollider key={`junction-barrier-${index}`}
@@ -480,6 +487,7 @@ const Guardrails = ({ points }: { points: readonly RoadPoint[] }) => {
           />
         ))}
       </RigidBody>
+      </group>
     </group>
   )
 }
@@ -505,7 +513,7 @@ const ObservedRailDelineators = ({ points }: { points: readonly RoadPoint[] }) =
     const offset = getRoadSurfaceWidthAtDistance(fixture.boardDistanceMeters) / 2 + fixture.boardOffsetFromRoadEdgeMeters
     const x = frame.point.x + frame.normal.x * offset * fixture.side
     const z = frame.point.z + frame.normal.z * offset * fixture.side
-    const index = createRouteSegmentIndex(points)
+    const index = getRouteSegmentIndex(points)
     const board = {
       position: [
         x, getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index)), z,
@@ -562,7 +570,8 @@ const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
     const side = Math.floor(point.distanceMeters / 40) % 2 === 0 ? 1 : -1
     const offset = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2 + 0.72
     const position: [number, number, number] = [point.x + normal.x * offset * side, point.y, point.z + normal.z * offset * side]
-    if (isNearJunctionArea(position[0], position[2], 0.2)) return []
+    if (isNearJunctionArea(position[0], position[2], 0.2)
+      || isNearJunctionArea(position[0], position[2], 0.2, UPPER_JUNCTION_RINGS)) return []
     return [
       { position: [position[0], position[1] + 0.38, position[2]] as [number, number, number] },
       { position: [position[0], position[1] + 0.66, position[2]] as [number, number, number], scale: [1, 1, 1] as [number, number, number] },
@@ -643,7 +652,7 @@ const ObservedPerformingArtsParkSign = ({ points }: { points: readonly RoadPoint
     const frame = getRouteFrame(points, sign.distanceMeters)
     const x = frame.point.x + frame.normal.x * sign.poleOffsetMeters * sign.side
     const z = frame.point.z + frame.normal.z * sign.poleOffsetMeters * sign.side
-    const ground = getTerrainHeight(x, z, points, createRouteSegmentIndex(points)).height
+    const ground = getTerrainHeight(x, z, points, getRouteSegmentIndex(points)).height
     return { position: [frame.point.x, frame.point.y, frame.point.z] as [number, number, number],
       heading: frame.heading, groundOffset: ground - frame.point.y }
   }, [points, sign])
@@ -681,7 +690,7 @@ const ObservedTheatreMuseumSign = ({ points }: { points: readonly RoadPoint[] })
   const position = useMemo<[number, number, number]>(() => {
     const originalX = frame.point.x + frame.normal.x * sign.lateralOffsetMeters * sign.side
     const originalZ = frame.point.z + frame.normal.z * sign.lateralOffsetMeters * sign.side
-    const index = createRouteSegmentIndex(points)
+    const index = getRouteSegmentIndex(points)
     const [x, z] = getJunctionVergePoint(originalX, originalZ, sign.widthMeters / 2 + 0.3, points, index)
     const ground = getTerrainHeight(x, z, points, index)
     return [x, ground.height, z]
@@ -690,7 +699,7 @@ const ObservedTheatreMuseumSign = ({ points }: { points: readonly RoadPoint[] })
   useEffect(() => () => texture?.dispose(), [texture])
   const postBottoms = useMemo(() => {
     const yaw = frame.heading + sign.faceYawOffsetRadians
-    const index = createRouteSegmentIndex(points)
+    const index = getRouteSegmentIndex(points)
     return [-1, 1].map(side => {
       const x = position[0] + Math.cos(yaw) * side * 1.03
       const z = position[2] - Math.sin(yaw) * side * 1.03
@@ -1241,7 +1250,7 @@ const AerialRoadChevrons = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 const AerialCurveMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
-  const geometry = useMemo(() => createAerialCurveMarkingGeometry(points, createRouteSegmentIndex(points)), [points])
+  const geometry = useMemo(() => createAerialCurveMarkingGeometry(points, getRouteSegmentIndex(points)), [points])
   useEffect(() => () => geometry.dispose(), [geometry])
   return (
     <mesh geometry={geometry}>
@@ -1251,7 +1260,7 @@ const AerialCurveMarkings = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 const AerialRoadLettering = ({ points, section }: { points: readonly RoadPoint[]; section: AerialLetteringSection }) => {
-  const geometry = useMemo(() => createAerialRoadLetteringGeometry(points, createRouteSegmentIndex(points), section), [points, section])
+  const geometry = useMemo(() => createAerialRoadLetteringGeometry(points, getRouteSegmentIndex(points), section), [points, section])
   const texture = useMemo(() => createAerialRoadLetteringTexture(section), [section])
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => texture.dispose(), [texture])
@@ -1401,7 +1410,7 @@ const ObservedJunctionChannelizing = ({ points }: { points: readonly RoadPoint[]
 
 const createObservedJunctionIslandGeometry = (
   points: readonly RoadPoint[],
-  routeSegmentIndex: ReturnType<typeof createRouteSegmentIndex>,
+  routeSegmentIndex: ReturnType<typeof getRouteSegmentIndex>,
 ) => {
   const vertices: number[] = []
   const colors: number[] = []
@@ -1449,7 +1458,7 @@ const createObservedJunctionIslandGeometry = (
 }
 
 const ObservedJunctionLandscapedIsland = ({ points }: { points: readonly RoadPoint[] }) => {
-  const routeSegmentIndex = useMemo(() => createRouteSegmentIndex(points), [points])
+  const routeSegmentIndex = useMemo(() => getRouteSegmentIndex(points), [points])
   const geometry = useMemo(() => createObservedJunctionIslandGeometry(points, routeSegmentIndex), [points, routeSegmentIndex])
   const islandMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }), [])
   const shrubGeometry = useMemo(() => new IcosahedronGeometry(0.58, 1), [])
@@ -1817,7 +1826,7 @@ const HillsideStoneWall = ({ points }: { points: readonly RoadPoint[] }) => {
 const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   const poleTexture = useMemo(createUtilityPoleTexture, [])
   const layout = useMemo(() => {
-    const index = createRouteSegmentIndex(points)
+    const index = getRouteSegmentIndex(points)
     return createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, index).height)
   }, [points])
   const wireGeometry = useMemo(() => createUtilityWireGeometry(layout.spans), [layout])
@@ -1854,19 +1863,27 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture }) => {
+const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture; mobile: boolean }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
-  const junctionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points)), [points])
+  const junctionGeometry = useMemo(() => createJunctionGeometry(points, getRouteSegmentIndex(points)), [points])
   const junctionCollider = useMemo(() => [junctionGeometry.getAttribute('position').array, junctionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [junctionGeometry])
-  const intersectionGeometry = useMemo(() => createJunctionGeometry(points, createRouteSegmentIndex(points), PLATEAU_INTERSECTION_RINGS, getIntersectionSurfaceHeight, getIntersectionTriangleSpan), [points])
+  const intersectionGeometry = useMemo(() => createJunctionGeometry(points, getRouteSegmentIndex(points), PLATEAU_INTERSECTION_RINGS, getIntersectionSurfaceHeight, getIntersectionTriangleSpan), [points])
   const intersectionCells = useMemo(() => partitionIndexedGeometry(intersectionGeometry, 48), [intersectionGeometry])
   const intersectionCollider = useMemo(() => [intersectionGeometry.getAttribute('position').array, intersectionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [intersectionGeometry])
+  const upperGeometry = useMemo(() => {
+    const index = getRouteSegmentIndex(points)
+    return createJunctionGeometry(points, index, UPPER_JUNCTION_RINGS, getUpperJunctionSurfaceHeight, UPPER_JUNCTION_TRIANGLE_SPAN_METERS, true)
+  }, [points])
+  const upperCells = useMemo(() => partitionIndexedGeometry(upperGeometry, 48), [upperGeometry])
+  const upperCollider = useMemo(() => [upperGeometry.getAttribute('position').array, upperGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [upperGeometry])
   useEffect(() => () => {
     junctionGeometry.dispose()
     intersectionCells.forEach(({ geometry }) => geometry.dispose())
     intersectionGeometry.dispose()
-  }, [junctionGeometry, intersectionGeometry, intersectionCells])
+    upperCells.forEach(({ geometry }) => geometry.dispose())
+    upperGeometry.dispose()
+  }, [junctionGeometry, intersectionGeometry, intersectionCells, upperGeometry, upperCells])
   const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
   const roadCollider = useMemo(() => createRoadParkingCollision(renderGeometry, parking, terrainPatch), [renderGeometry, parking, terrainPatch])
   const roadTexture = useMemo(createRoadTexture, [])
@@ -1903,8 +1920,10 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { po
         <TrimeshCollider args={roadCollider} />
         <TrimeshCollider args={junctionCollider} />
         <TrimeshCollider args={intersectionCollider} />
+        <TrimeshCollider args={upperCollider} />
         <mesh geometry={junctionGeometry} material={roadMaterial} receiveShadow dispose={null} />
         {intersectionCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={roadMaterial} receiveShadow dispose={null} />)}
+        {upperCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={roadMaterial} receiveShadow dispose={null} />)}
         {roadCells.map(({ key, geometry }) => <mesh key={key} name="road" geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
@@ -1925,7 +1944,7 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint }: { po
       <ObservedJunctionChannelizing points={points} />
       <ObservedJunctionLandscapedIsland points={points} />
       <ObservedJunctionPedestrianDetails points={points} />
-      <Guardrails points={points} />
+      <Guardrails points={points} mobile={mobile} />
       <ObservedRailDelineators points={points} />
       <RetainingWall points={points} />
       <HillsideStoneWall points={points} />
@@ -1962,7 +1981,7 @@ const makeSummitHotelSignTexture = () => {
 
 const DigitalTower = ({ points }: { points: readonly RoadPoint[] }) => {
   const site = useMemo(() => {
-    const index = createRouteSegmentIndex(points)
+    const index = getRouteSegmentIndex(points)
     const ground = (x: number, z: number) => getTerrainHeight(x, z, points, index).height
     const baseHeight = getDigitalTowerBaseHeight(ground)
     return { baseHeight, groundGeometry: createDigitalTowerGround(baseHeight, ground) }
@@ -2033,8 +2052,8 @@ const SummitParking = ({ parking, normalTexture, whitePaint }: { parking: Return
 }
 
 const RoadsideParking = ({ points, normalTexture }: { points: readonly RoadPoint[]; normalTexture: CanvasTexture }) => {
-  const geometry = useMemo(() => createRoadsideParkingGeometry(points, createRouteSegmentIndex(points)), [points])
-  const access = useMemo(() => createRoadsideParkingAccessGeometry(points, createRouteSegmentIndex(points)), [points])
+  const geometry = useMemo(() => createRoadsideParkingGeometry(points, getRouteSegmentIndex(points)), [points])
+  const access = useMemo(() => createRoadsideParkingAccessGeometry(points, getRouteSegmentIndex(points)), [points])
   const markings = useMemo(() => createRoadsideParkingMarkings(geometry), [geometry])
   const paint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const paintMaterial = useMemo(() => new MeshStandardMaterial({ map: paint, roughness: 0.88 }), [paint])
@@ -2055,8 +2074,8 @@ const RoadsideParking = ({ points, normalTexture }: { points: readonly RoadPoint
 }
 
 const RoadsidePullout = ({ points, normalTexture }: { points: readonly RoadPoint[]; normalTexture: CanvasTexture }) => {
-  const geometry = useMemo(() => createRoadsidePulloutGeometry(points, createRouteSegmentIndex(points)), [points])
-  const verge = useMemo(() => createRoadVergeGeometry(points, createRouteSegmentIndex(points)), [points])
+  const geometry = useMemo(() => createRoadsidePulloutGeometry(points, getRouteSegmentIndex(points)), [points])
+  const verge = useMemo(() => createRoadVergeGeometry(points, getRouteSegmentIndex(points)), [points])
   const texture = useMemo(createRoadTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({
     map: texture, normalMap: normalTexture, color: '#f3f3ef', roughness: 1,
@@ -2097,7 +2116,7 @@ const makeSignTexture = (lines: readonly string[]) => {
 
 const KilometerPosts = ({ points }: { points: readonly RoadPoint[] }) => {
   const boxesRef = useRef<InstancedMesh>(null)
-  const index = useMemo(() => createRouteSegmentIndex(points), [points])
+  const index = useMemo(() => getRouteSegmentIndex(points), [points])
   const posts = useMemo(() => createDistancePostPlacements(points, (x, z) =>
     getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index))), [points, index])
   const atlas = useMemo(() => createDistancePostAtlas(posts), [posts])
@@ -2175,7 +2194,7 @@ const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
   const geometry = useMemo(() => createTunnelLiningGeometry(distance => getRouteFrame(points, distance), TUNNEL.fromMeters, TUNNEL.toMeters), [points])
   const wallColliders = useMemo(() => createTunnelWallColliders(points), [points])
   const cover = useMemo(() => {
-    const index = createRouteSegmentIndex(points)
+    const index = getRouteSegmentIndex(points)
     const data = createTunnelCoverData(distance => getRouteFrame(points, distance),
       (x, z) => getTerrainHeight(x, z, points, index).height,
       (x, z) => getShizuokaRoadsideGroundHeight(x, z) ?? getShizuokaGroundHeight(x, z))
@@ -2302,7 +2321,7 @@ const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
 const HistoricTollMarker = ({ site, points, index }: {
   site: typeof HISTORIC_TOLL_SITES[number]
   points: readonly RoadPoint[]
-  index: ReturnType<typeof createRouteSegmentIndex>
+  index: ReturnType<typeof getRouteSegmentIndex>
 }) => {
   const placement = useMemo(() => getHistoricTollMarkerPlacement(points, index, site.distanceMeters),
     [points, index, site.distanceMeters])
@@ -2336,7 +2355,7 @@ const HistoricTollMarker = ({ site, points, index }: {
 }
 
 const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
-  const index = useMemo(() => createRouteSegmentIndex(points), [points])
+  const index = useMemo(() => getRouteSegmentIndex(points), [points])
   return <group>
     {HISTORIC_TOLL_SITES.map((site) => <HistoricTollMarker key={site.id} site={site} points={points} index={index} />)}
   </group>
@@ -2345,7 +2364,7 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) => {
   const frame = useMemo(() => getRouteFrame(points, HISTORIC_PEDESTRIAN_BRIDGE.distanceMeters), [points])
   const parts = useMemo(() => {
-    const routeSegmentIndex = createRouteSegmentIndex(points)
+    const routeSegmentIndex = getRouteSegmentIndex(points)
     const rotation = frame.heading + Math.PI / 2
     const groundAt = (localZ: number) => {
       const x = frame.point.x + Math.sin(rotation) * localZ
@@ -2368,15 +2387,16 @@ const HistoricPedestrianBridge = ({ points }: { points: readonly RoadPoint[] }) 
 }
 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
-const MappedBuildings = ({ points }: { points: readonly RoadPoint[] }) => {
-  const geometry = useMemo(() => createMappedBuildingGeometry(points, createRouteSegmentIndex(points)), [points])
+const MappedBuildings = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: ReturnType<typeof createTerrainGeometry> }) => {
+  const geometry = useMemo(() => createMappedBuildingGeometry(points, getRouteSegmentIndex(points),
+    [terrain.terrain, ...(terrain.distant ? [terrain.distant] : []), terrain.drainage]), [points, terrain])
   const bodyCells = useMemo(() => partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS), [geometry])
   const glassCells = useMemo(() => partitionIndexedGeometry(geometry.glass, RENDER_CELL_SIZE_METERS), [geometry])
   const surface = useMemo(createBuildingSurfaceTexture, [])
   const facade = useMemo(createBuildingFacadeSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: surface, vertexColors: true, roughness: 0.93, side: DoubleSide }), [surface])
   const facadeMaterial = useMemo(() => new MeshStandardMaterial({ map: facade, vertexColors: true, roughness: 0.94, side: DoubleSide }), [facade])
-  const glassMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.08, side: DoubleSide }), [])
+  const glassMaterial = useMemo(createBuildingGlassMaterial, [])
   const collider = useMemo(() => [Float32Array.from(geometry.body.getAttribute('position').array),
     Uint32Array.from(geometry.body.getIndex()!.array)] as [Float32Array, Uint32Array], [geometry])
   useEffect(() => () => {
@@ -2463,7 +2483,13 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
 }) => {
   const scene = useThree((state) => state.scene)
   const renderCells = useRef<Group>(null)
-  const terrainCells = useMemo(() => partitionIndexedGeometry(mobile ? geometries.distant ?? geometries.terrain : geometries.terrain, TERRAIN_RENDER_CELL_SIZE_METERS), [geometries, mobile])
+  const terrainCells = useMemo(() => {
+    const cells = partitionIndexedGeometry(
+      mobile ? geometries.distant ?? geometries.terrain : geometries.terrain, mobile ? 192 : TERRAIN_RENDER_CELL_SIZE_METERS)
+    // 省メモリ版の地形UVはシェーダーで位置から算出する。
+    if (mobile) for (const { geometry } of cells) geometry.deleteAttribute('uv')
+    return cells
+  }, [geometries, mobile])
   const distantCells = useMemo(() => !mobile && geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries, mobile])
   const visibility = useMemo(() => {
     const distant = new Map(distantCells.map(({ key, geometry }) => [key, geometry]))
@@ -2474,15 +2500,12 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
   }, [terrainCells, distantCells])
   useLayoutEffect(() => {
     if (mobile) return
-    const previous = scene.onBeforeRender
-    const beforeRender: typeof previous = function (...args) {
-      previous.apply(scene, args)
+    const remove = addSceneBeforeRender(scene, (...args) => {
       const [renderer, , camera] = args
       if (renderCells.current) visibility.update(renderCells.current, camera, renderer.xr.isPresenting)
-    }
-    scene.onBeforeRender = beforeRender
+    })
     return () => {
-      if (scene.onBeforeRender === beforeRender) scene.onBeforeRender = previous
+      remove()
       renderCells.current?.children.forEach((child) => { child.visible = true })
     }
   }, [scene, visibility, mobile])
@@ -2490,21 +2513,37 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
   const surroundings = useMemo(() => createShizuokaSurroundings(ROAD_RENDER_POINTS), [])
   const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
-  const forestCanopies = useMemo(() => mobile ? [] : [
+  const forestCanopies = useMemo(() => mobile ? [
+    createDistantForestCanopy(geometries.canopySurface ?? geometries.distant ?? geometries.terrain, ROAD_RENDER_POINTS, 1, false, 25),
+    createDistantForestCanopy(horizon, ROAD_RENDER_POINTS, 1),
+    createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS, 1),
+  ] : [
     createDistantForestCanopy(geometries.terrain, ROAD_RENDER_POINTS, 1),
     createDistantForestCanopy(horizon, ROAD_RENDER_POINTS, 4, true),
     createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS, 4, true),
   ], [geometries, horizon, surroundings, mobile])
-  const forestCanopyCells = useMemo(() => forestCanopies.flatMap(surface =>
-    partitionIndexedGeometry(surface, 480)), [forestCanopies])
+  const forestCanopyCells = useMemo(() => forestCanopies.flatMap((surface, layer) => {
+    if (mobile) surface.deleteAttribute('uv')
+    return partitionIndexedGeometry(surface, mobile ? 224 : 480).map(cell => ({ ...cell, layer }))
+  }), [forestCanopies, mobile])
   const forestCanopyTexture = useMemo(createDistantWoodlandTexture, [])
   const forestCanopyMaterial = useMemo(() => {
     const material = new MeshStandardMaterial({
       map: forestCanopyTexture, bumpMap: forestCanopyTexture, bumpScale: 0.65,
       vertexColors: true, roughness: 1, alphaHash: true,
     })
+    material.customProgramCacheKey = () => mobile ? 'forest-canopy-world-uv' : 'forest-canopy-vertex-uv'
     // 飛行で林冠へ近づいたときは面を消し、既存の樹木を表示する。
     material.onBeforeCompile = shader => {
+      // モバイル林冠の画像座標は位置から復元し、頂点ごとのUVを転送しない。
+      if (mobile) shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+        #ifdef USE_MAP
+          vMapUv = (mapTransform * vec3(position.xz / 40.0, 1.0)).xy;
+        #endif
+        #ifdef USE_BUMPMAP
+          vBumpMapUv = (bumpMapTransform * vec3(position.xz / 40.0, 1.0)).xy;
+        #endif
+      `)
       shader.fragmentShader = shader.fragmentShader.replace('#include <alphahash_fragment>', `
         float canopyDistance = length(vViewPosition);
         if (canopyDistance < 80.0) discard;
@@ -2513,14 +2552,24 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       `)
     }
     return material
-  }, [forestCanopyTexture])
+  }, [forestCanopyTexture, mobile])
   const surroundingTrees = useMemo(() => mobile ? [] : createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings, mobile])
   const terrainTexture = useMemo(createTerrainTexture, [])
   const terrainNormal = useMemo(createTerrainNormalTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
-  const terrainMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, normalMap: terrainNormal, vertexColors: true, roughness: 1 }), [terrainTexture, terrainNormal])
+  const terrainMaterial = useMemo(() => {
+    const material = new MeshStandardMaterial({ map: terrainTexture, normalMap: terrainNormal, vertexColors: true, roughness: 1 })
+    if (mobile) useWorldTerrainUv(material)
+    return material
+  }, [terrainTexture, terrainNormal, mobile])
   const horizonMaterial = useMemo(() => new MeshStandardMaterial({ map: terrainTexture, vertexColors: true, roughness: 1 }), [terrainTexture])
   const drainageMaterial = useMemo(() => new MeshStandardMaterial({ map: drainageTexture, roughness: 0.96 }), [drainageTexture])
+  const budgetEntries = useMemo(() => !mobile ? [] : [
+    ...terrainCells.map(({ key, geometry }) => ({ key: `terrain-${key}`, name: 'terrain', geometry, material: terrainMaterial })),
+    ...horizonCells.map(({ key, geometry }) => ({ key: `horizon-${key}`, name: 'horizon', geometry, material: horizonMaterial })),
+    ...surroundingCells.map(({ key, geometry }) => ({ key: `surroundings-${key}`, name: 'surroundings', geometry, material: horizonMaterial })),
+    ...forestCanopyCells.map(({ key, geometry, layer }) => ({ key: `canopy-${layer}-${key}`, name: `forest-canopy-${layer}`, geometry, material: forestCanopyMaterial })),
+  ], [mobile, terrainCells, horizonCells, surroundingCells, forestCanopyCells, terrainMaterial, horizonMaterial, forestCanopyMaterial])
   const colliders = useMemo(() => [geometries.drainage, horizon, surroundings].flatMap((geometry) => {
     const position = geometry.getAttribute('position')
     const index = geometry.getIndex()
@@ -2539,6 +2588,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     surroundings.dispose()
     geometries.terrain.dispose()
     geometries.distant?.dispose()
+    geometries.canopySurface?.dispose()
     geometries.drainage.dispose()
     terrainMaterial.dispose()
     horizonMaterial.dispose()
@@ -2554,10 +2604,12 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       <TrimeshCollider args={terrainCollision} />
       {colliders.map((args, index) => <TrimeshCollider key={index} args={args} />)}
       <group ref={renderCells}>
+        {mobile ? <BudgetTerrainBatches entries={budgetEntries} /> : <>
         {terrainCells.map(({ key, geometry }) => <mesh key={key} name="terrain" geometry={geometry} material={terrainMaterial} receiveShadow dispose={null} />)}
         {horizonCells.map(({ key, geometry }) => <mesh key={`horizon-${key}`} name="horizon" geometry={geometry} material={horizonMaterial} dispose={null} />)}
         {surroundingCells.map(({ key, geometry }) => <mesh key={`surroundings-${key}`} name="surroundings" geometry={geometry} material={horizonMaterial} dispose={null} />)}
-        {forestCanopyCells.map(({ key, geometry }, i) => <mesh key={`forest-canopy-${key}-${i}`} name="forest-canopy" geometry={geometry} material={forestCanopyMaterial} dispose={null} />)}
+        {forestCanopyCells.map(({ key, geometry, layer }, i) => <mesh key={`forest-canopy-${key}-${i}`} name={`forest-canopy-${layer}`} geometry={geometry} material={forestCanopyMaterial} dispose={null} />)}
+        </>}
       </group>
       <mesh geometry={geometries.drainage} material={drainageMaterial} receiveShadow dispose={null} />
     </RigidBody>
@@ -2613,8 +2665,11 @@ const DistantLandscape = () => {
   useEffect(() => () => { sea.dispose() }, [sea])
   return (
     <group>
-      <mesh position={[1200, -73.87, 11150]} rotation={[-Math.PI / 2, 0, 0]} material={sea}>
-        <planeGeometry args={[20000, 17700]} />
+      <mesh position={[10600, -73.87, 11150]} rotation={[-Math.PI / 2, 0, 0]} material={sea}>
+        <planeGeometry args={[38800, 17700]} />
+      </mesh>
+      <mesh position={[16500, -73.87, -3850]} rotation={[-Math.PI / 2, 0, 0]} material={sea}>
+        <planeGeometry args={[27000, 12300]} />
       </mesh>
     </group>
   )
@@ -2713,8 +2768,8 @@ const WoodlandInstances = ({ instances, material }: { instances: readonly Spatia
   </>
 }
 
-const TreeTrunkColliders = ({ trees }: { trees: readonly TreeTrunkInstance[] }) => {
-  const cells = useMemo(() => createTreeTrunkColliders(trees), [trees])
+const TreeTrunkColliders = ({ trees, cellSize = 128 }: { trees: readonly TreeTrunkInstance[]; cellSize?: number }) => {
+  const cells = useMemo(() => createTreeTrunkColliders(trees, cellSize), [trees, cellSize])
   return <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
     {cells.map(({ key, args }) => <TrimeshCollider key={key} args={args} />)}
   </RigidBody>
@@ -2733,21 +2788,62 @@ const UnderstoryInstances = ({ instances, near, far, material, cellSize = UNDERS
 // 地形に沿った薄い接地影を区画単位で表示する。
 const ForestContactShadows = ({ trees, points }: { trees: readonly ForestContactTree[]; points: readonly RoadPoint[] }) => {
   const group = useRef<Group>(null)
+  const scene = useThree(state => state.scene)
   const cameraPosition = useMemo(() => new Vector3(), [])
-  const source = useMemo(() => createForestContactGeometry(trees, points, createRouteSegmentIndex(points)), [trees, points])
+  const source = useMemo(() => createForestContactGeometry(trees, points, getRouteSegmentIndex(points)), [trees, points])
   const cells = useMemo(() => partitionIndexedGeometry(source, FOREST_CONTACT_CELL_METERS), [source])
+  const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [cells])
+  const xrCull = useMemo(() => ({
+    inverse: new Matrix4(), eyes: [] as Vector3[], previous: [] as Vector3[], valid: false,
+  }), [cells])
   const texture = useMemo(createForestContactTexture, [])
   const material = useMemo(() => new MeshBasicMaterial({
     map: texture, color: '#202719', transparent: true, opacity: 0.55, depthWrite: false,
   }), [texture])
-  useFrame(({ camera }) => {
+  useLayoutEffect(() => {
+    const remove = addSceneBeforeRender(scene, (renderer, _scene, camera) => {
+      const root = group.current
+      if (!renderer.xr.isPresenting || !root) return
+      const eyes = (camera as ArrayCamera).isArrayCamera ? (camera as ArrayCamera).cameras : null
+      const count = eyes?.length || 1
+      if (xrCull.eyes.length !== count) {
+        xrCull.eyes = Array.from({ length: count }, () => new Vector3())
+        xrCull.previous = Array.from({ length: count }, () => new Vector3())
+        xrCull.valid = false
+      }
+      xrCull.inverse.copy(root.matrixWorld).invert()
+      let changed = !xrCull.valid
+      for (let i = 0; i < count; i++) {
+        xrCull.eyes[i].setFromMatrixPosition((eyes?.[i] ?? camera).matrixWorld).applyMatrix4(xrCull.inverse)
+        if (xrCull.eyes[i].distanceToSquared(xrCull.previous[i]) >= FOREST_CONTACT_CULL_STEP_METERS ** 2) changed = true
+      }
+      if (!changed) return
+      xrCull.valid = true
+      for (let i = 0; i < count; i++) xrCull.previous[i].copy(xrCull.eyes[i])
+      for (const child of root.children) {
+        const bounds = (child as import('three').Mesh).geometry.boundingSphere
+        if (bounds) child.visible = isForestContactCellVisibleFromEyes(xrCull.eyes, bounds)
+      }
+    })
+    return remove
+  }, [scene, xrCull])
+  useFrame(({ camera, gl }) => {
     const root = group.current
     if (!root) return
+    if (gl.xr.isPresenting) {
+      lastCamera.set(Infinity, Infinity, Infinity)
+      // 描画フックを外部が置き換えた場合は両眼の区画を残す。
+      if (!isSceneBeforeRenderActive(scene)) for (const child of root.children) child.visible = true
+      return
+    }
+    xrCull.valid = false
     camera.getWorldPosition(cameraPosition)
     root.worldToLocal(cameraPosition)
+    if (lastCamera.distanceToSquared(cameraPosition) < FOREST_CONTACT_CULL_STEP_METERS ** 2) return
+    lastCamera.copy(cameraPosition)
     for (const child of root.children) {
       const bounds = (child as import('three').Mesh).geometry.boundingSphere
-      if (bounds) child.visible = cameraPosition.distanceTo(bounds.center) <= FOREST_CONTACT_DISTANCE_METERS + bounds.radius
+      if (bounds) child.visible = isForestContactCellVisible(cameraPosition, bounds)
     }
   })
   useEffect(() => () => {
@@ -2758,10 +2854,53 @@ const ForestContactShadows = ({ trees, points }: { trees: readonly ForestContact
     <mesh key={key} geometry={geometry} material={material} dispose={null} />)}</group>
 }
 
-// 携帯端末では道路周辺の樹木を優先し、遠景を共有する2三角形で描く。
+// 省メモリ版でも道路脇の草を表示する。遠方の小区画は描画しない。
+const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
+  const root = useRef<Group>(null)
+  const cameraPosition = useMemo(() => new Vector3(), [])
+  const previous = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [points])
+  const resources = useMemo(() => {
+    const index = getRouteSegmentIndex(points), parking = getSummitParkingLayout(points)
+    const sign = OBSERVED_THEATRE_MUSEUM_SIGN, frame = getRouteFrame(points, sign.distanceMeters)
+    const sx = frame.point.x + frame.normal.x * sign.lateralOffsetMeters * sign.side
+    const sz = frame.point.z + frame.normal.z * sign.lateralOffsetMeters * sign.side
+    const plants = createRoadsideGrass(points, index, (x, z, radius) =>
+      !isNearMappedBuilding(x, z, radius) && !isNearRoadsideParking(x, z, radius) && !isNearRoadsidePullout(x, z, radius)
+      && !isNearRoadVerge(x, z, radius) && !isInsideSummitParkingFootprint(x, z, parking, radius)
+      && !isInsideDigitalTowerSite(x, z, radius) && Math.hypot(x - sx, z - sz) > sign.widthMeters / 2 + radius, true)
+    return createMobileRoadsideGrassCells(plants, createRoadsideGrassSlopeSampler(points, index))
+  }, [points])
+  const material = useMemo(createMobileRoadsideGrassMaterial, [])
+  const batches = useMemo(() => createMobileRoadsideGrassBatches(resources.cells, material), [resources, material])
+  useFrame(({ camera }) => {
+    if (!root.current) return
+    camera.getWorldPosition(cameraPosition)
+    root.current.worldToLocal(cameraPosition)
+    if (previous.distanceToSquared(cameraPosition) < 16) return
+    previous.copy(cameraPosition)
+    for (const batch of batches) {
+      batch.group.visible = batch.bounds.distanceToPoint(cameraPosition) <= 60
+      if (!batch.group.visible) continue
+      for (const { mesh, bounds } of batch.cells) mesh.visible = bounds.distanceToPoint(cameraPosition) <= 60
+    }
+  }, -1)
+  useEffect(() => () => {
+    batches.forEach(batch => batch.restore())
+  }, [batches])
+  useEffect(() => () => {
+    resources.cells.forEach(({ geometry }) => geometry.dispose())
+    resources.base.dispose(); material.dispose()
+  }, [resources, material])
+  return <group ref={root}>{batches.map(({ key, group }) =>
+    <primitive key={key} object={group} />)}</group>
+}
+
+// 道路周辺と林内の樹木を共有バッファで描く。
 const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: BufferGeometry }) => {
   const root = useRef<Group>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
+  const localCamera = useMemo(() => new Vector3(), [])
+  const surfaceTexture = useMemo(createNearWoodlandTexture, [])
   const grid = useMemo(() => getTerrainPlacementGrid(points), [points])
   const occluded = useMemo(() => createRoadOcclusion(terrain, points, grid), [terrain, points, grid])
   const trees = useMemo(() => {
@@ -2771,6 +2910,7 @@ const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terra
       shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
     const candidates = [...createAerialCanopyTrees(canPlace), ...createOuterCanopyTrees(canPlace)]
     const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], trunks: TreeTrunkInstance[] = []
+    const positions: Array<{ x: number; z: number }> = []
     for (const tree of candidates) {
       const ground = getTerrainHeight(tree.x, tree.z, points, route)
       const y = getTerrainPlacementHeight(tree.x, tree.z, points, route, ground)
@@ -2783,7 +2923,26 @@ const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terra
           scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
       const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), 0.8 + tree.foliageLightness * 0.2) }
       ;(tree.species === 'broadleaf' ? broadleaf : conifer).push(entry)
-      trunks.push({ matrix, kind: 'tree' })
+      trunks.push({ matrix, kind: 'tree' }); positions.push({ x: tree.x, z: tree.z })
+    }
+    const infill = createForestInfill(points, route, positions, (x, y, z, scale) =>
+      canPlace(x, z, scale) && isTreeClearOfUtilityLines(x, y, z, scale, utilities))
+    for (const tree of infill) {
+      const scale = new Vector3(...tree.scale)
+      const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
+        getTreeGrowthRotation(tree.x, tree.z, tree.yaw, tree.species, scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
+      const color = getDistantForestTint(getForestCommunity(tree.x, tree.z), tree.shade)
+      ;(tree.species === 'broadleaf' ? broadleaf : conifer).push({ matrix, color })
+      trunks.push({ matrix, kind: tree.near ? 'tree' : 'distant' })
+      positions.push(tree)
+    }
+    const woodland = createTerrainWoodland(points, route, positions, (x, y, z, radius) =>
+      canPlace(x, z, radius) && isTreeClearOfUtilityLines(x, y, z, radius, utilities))
+    // 林内用の配置は約12mの樹形を前提とするため、共有広葉樹の高さと幅を合わせる。
+    for (const tree of woodland) {
+      const matrix = tree.matrix.clone().scale(new Vector3(3.8, 3.8, 3.8))
+      broadleaf.push({ ...tree, matrix })
+      trunks.push({ matrix, kind: 'distant' })
     }
     return { broadleaf, conifer, trunks }
   }, [points])
@@ -2791,44 +2950,47 @@ const MobileForest = ({ points, terrain }: { points: readonly RoadPoint[]; terra
     const make = (species: 'broadleaf' | 'conifer', entries: SpatialInstance[]) => {
       const geometry = createDistantWoodlandGeometry(species)
       const baked = bakeTreeBillboard([{ geometry }])
-      const surface = new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide })
+      const surface = new MeshStandardMaterial({ map: surfaceTexture, vertexColors: true, roughness: 1, side: DoubleSide })
       const billboard = createTreeBillboardMaterial(baked.texture, cameraPosition)
-      const fade = createCanopyFadeMaterials(surface, surface, billboard, cameraPosition, 38, false, 220, 2.6, 40)
-      const cells = groupSpatialInstances(entries, 96).map(({ entries: cell }) => {
-        const lod = createFadingCanopyLodCell(cell, undefined, geometry, baked.geometry, fade, false, false)
-        const bounds = new Box3()
-        for (const { matrix } of cell) {
-          const p = new Vector3().setFromMatrixPosition(matrix)
-          const size = new Vector3().setFromMatrixScale(matrix)
-          bounds.expandByPoint(p.clone().add(new Vector3(-size.x * 2, -1, -size.z * 2)))
-          bounds.expandByPoint(p.clone().add(new Vector3(size.x * 2, size.y * 4.5, size.z * 2)))
-        }
-        return { lod, bounds }
-      })
-      return { geometry, baked, surface, billboard, fade, cells }
+      const fade = createCanopyFadeMaterials(surface, surface, billboard, localCamera, 38, false, 380, 2.6, 60, undefined, true)
+      const cells = groupSpatialInstances(entries, 96).map(({ entries: cell }) =>
+        createBudgetTreeCell(cell, geometry, baked.geometry, fade.near.surface, fade.far.surface, 50, 380))
+      const batches = createBudgetTreeBatches(cells)
+      return { geometry, baked, surface, billboard, fade, cells, batches }
     }
     return [make('broadleaf', trees.broadleaf), make('conifer', trees.conifer)]
-  }, [trees, cameraPosition])
+  }, [trees, cameraPosition, localCamera, surfaceTexture])
   const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [])
-  useFrame(({ camera }) => {
+  const lastXr = useRef(false)
+  useFrame(({ camera, gl }) => {
     if (!root.current) return
     camera.getWorldPosition(cameraPosition)
-    const local = root.current.worldToLocal(cameraPosition.clone())
-    if (lastCamera.distanceToSquared(local) < 25) return
+    const local = root.current.worldToLocal(localCamera.copy(cameraPosition))
+    const xr = gl.xr.isPresenting
+    if (lastCamera.distanceToSquared(local) < 25 && lastXr.current === xr) return
+    lastXr.current = xr
     lastCamera.copy(local)
-    for (const { cells } of resources) for (const { lod, bounds } of cells)
-      lod.visible = !occluded(local, bounds)
-  }, -11)
+    for (const { batches } of resources) for (const batch of batches) {
+      batch.group.visible = batch.bounds.distanceToPoint(local) <= 385
+      if (!batch.group.visible) continue
+      for (const cell of batch.cells) {
+        cell.update(local)
+        if (!xr && cell.group.visible && occluded(local, cell.bounds)) cell.group.visible = false
+      }
+    }
+  }, -1)
   useEffect(() => () => {
     for (const r of resources) {
-      r.cells.forEach(({ lod }) => disposeCanopyLodCell(lod))
+      r.batches.forEach(batch => batch.dispose())
+      r.cells.forEach(cell => cell.dispose())
       disposeCanopyFadeMaterials(r.fade); r.geometry.dispose(); r.baked.geometry.dispose()
       r.baked.texture.dispose(); r.surface.dispose(); r.billboard.dispose()
     }
   }, [resources])
+  useEffect(() => () => { surfaceTexture.dispose() }, [surfaceTexture])
   return <group ref={root}>
-    <TreeTrunkColliders trees={trees.trunks} />
-    {resources.flatMap((r, species) => r.cells.map(({ lod }, i) => <primitive key={species + ':' + i} object={lod} />))}
+    <TreeTrunkColliders trees={trees.trunks} cellSize={512} />
+    {resources.flatMap((r, species) => r.batches.map(({ group }, i) => <primitive key={species + ':' + i} object={group} />))}
   </group>
 }
 
@@ -3472,12 +3634,13 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
           {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
           <DistantLandscape />
           <FujiLandscape worldRootRef={worldRootRef} />
-          <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+          <IzuLandscape worldRootRef={worldRootRef} />
+          <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} mobile={budgetGraphics} />
           <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
           <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
           <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
           <DigitalTower points={ROAD_RENDER_POINTS} />
-          <MappedBuildings points={ROAD_RENDER_POINTS} />
+          <MappedBuildings points={ROAD_RENDER_POINTS} terrain={terrain} />
           <CurveWarningSigns points={ROAD_RENDER_POINTS} />
           <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
           {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
@@ -3487,6 +3650,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
           <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
           <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
           <UtilityPoles points={ROAD_RENDER_POINTS} />
+          {budgetGraphics && <MobileRoadsideGrass points={ROAD_RENDER_POINTS} />}
           {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} terrain={terrain.terrain} /> :
             <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />}
           {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}

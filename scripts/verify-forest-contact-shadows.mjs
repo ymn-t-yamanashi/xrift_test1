@@ -13,12 +13,27 @@ const bundle = await build({
       export { getTerrainHeight } from './terrainHeight'
       export { createRouteSegmentIndex } from './routeSpatialIndex'
       export { ROAD_RENDER_POINTS, getRouteNormal } from './roadGeometry'
+      export { Sphere, Vector3 } from 'three'
     `,
     resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
   },
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const d = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+const camera = new d.Vector3(), moved = new d.Vector3()
+const step = d.FOREST_CONTACT_CULL_STEP_METERS, distance = d.FOREST_CONTACT_DISTANCE_METERS
+for (let i = 0; i < 2000; i++) {
+  const angle = i * 2.399963229728653, radius = 1 + i % 29
+  const bounds = new d.Sphere(new d.Vector3(Math.cos(angle) * (distance + i % 42 - 10), 0,
+    Math.sin(angle) * (distance + i % 42 - 10)), radius)
+  moved.set(Math.cos(angle) * (step - 0.001), 0, Math.sin(angle) * (step - 0.001))
+  if (moved.distanceTo(bounds.center) <= distance + radius)
+    assert.ok(d.isForestContactCellVisible(camera, bounds), '移動中の接地影が欠落します')
+}
+assert.equal(d.isForestContactCellVisible(camera, new d.Sphere(new d.Vector3(1000, 0, 0), 1)), false)
+const stereoBounds = new d.Sphere(new d.Vector3(distance + step + 2, 0, 0), 1)
+assert.equal(d.isForestContactCellVisibleFromEyes([camera, new d.Vector3(2, 0, 0)], stereoBounds), true)
+assert.equal(d.isForestContactCellVisibleFromEyes([camera], stereoBounds), false)
 const points = d.ROAD_RENDER_POINTS, index = d.createRouteSegmentIndex(points), grid = d.getTerrainPlacementGrid(points)
 const trees = []
 for (let i = 500; i < points.length - 500; i += 2300) {

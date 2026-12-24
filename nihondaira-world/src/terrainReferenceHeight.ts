@@ -1,4 +1,4 @@
-import { createRouteSegmentIndex, type RouteSegmentIndexNode, type RouteSegmentPoint } from './routeSpatialIndex'
+import { getRouteSegmentIndex, type RouteSegmentIndexNode, type RouteSegmentPoint } from './routeSpatialIndex'
 import { WORLD_CONFIG } from './constants'
 
 interface HeightRoute { points: readonly RouteSegmentPoint[]; index: RouteSegmentIndexNode }
@@ -18,7 +18,7 @@ const getHeightRoute = (points: readonly RouteSegmentPoint[], spacing: number) =
     if (point.distanceMeters - sampled[sampled.length - 1].distanceMeters >= spacing) sampled.push(point)
   }
   if (sampled[sampled.length - 1] !== points[points.length - 1]) sampled.push(points[points.length - 1])
-  const route = { points: sampled, index: createRouteSegmentIndex(sampled) }
+  const route = { points: sampled, index: getRouteSegmentIndex(sampled) }
   cache.set(spacing, route)
   return route
 }

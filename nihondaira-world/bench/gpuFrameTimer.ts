@@ -19,7 +19,7 @@ export const createGpuFrameTimer = (gl: WebGL2RenderingContext) => {
       active = null
     },
     poll() {
-      if (!extension) return []
+      if (!extension || pending.length === 0) return []
       const values: number[] = []
       if (gl.getParameter(extension.GPU_DISJOINT_EXT)) {
         for (const query of pending) gl.deleteQuery(query)

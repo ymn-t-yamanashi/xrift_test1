@@ -98,6 +98,60 @@ export const createRoadRepairFaces = (): RepairFace[] => {
   return faces
 }
 
+// 車輪の通過による亀甲状のひびを局所的に推定する。各セルの内側に目地を作る。
+export const createRoadFatigueCrackFaces = (occupied: readonly RepairFace['bounds'][] = []): RepairFace[][] => {
+  const next = random(731905), clusters: RepairFace[][] = [], used = [...occupied]
+  const overlaps = (a: RepairFace['bounds'], b: RepairFace['bounds']) =>
+    a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
+  const excluded = (station: number) => station > 4150 && station < 4480 || station > 5520 && station < 5880
+    || station > TUNNEL.fromMeters - 40 && station < TUNNEL.toMeters + 40
+  for (let station = 2540; station < 6240; station += 250 + next() * 300) {
+    if (excluded(station)) continue
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const centerS = station + (next() - 0.5) * 48
+      if (excluded(centerS - 2) || excluded(centerS + 2)) continue
+      const centerX = 4 + (next() < 0.5 ? -1 : 1) * (1.65 + next() * 0.45)
+      const columns = 3, rows = 4 + Math.floor(next() * 2)
+      const width = 0.65 + next() * 0.35, length = 1.25 + next() * 1.0
+      const nodes: Point2[][] = Array.from({ length: rows + 1 }, (_, row) =>
+        Array.from({ length: columns + 1 }, (_, col): Point2 => [
+          centerX + (col / columns - 0.5) * width + (next() - 0.5) * width / columns * 0.48,
+          centerS + (row / rows - 0.5) * length + (next() - 0.5) * length / rows * 0.48,
+        ]))
+      const all = nodes.flat()
+      const bounds: RepairFace['bounds'] = [Math.min(...all.map(p => p[0])), Math.min(...all.map(p => p[1])),
+        Math.max(...all.map(p => p[0])), Math.max(...all.map(p => p[1]))]
+      const clear = all.every(([x, s]) => {
+        const edge = 4 - (getRoadWidthAtDistance(s) / 2 - 0.25) / getRoadSurfaceWidthAtDistance(s) * 8
+        return x > edge && x < 8 - edge && Math.abs(x - 4) > 0.35
+      })
+      if (!clear || used.some(b => overlaps(bounds, b))) continue
+      const faces: RepairFace[] = []
+      for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
+        const cell = [nodes[row][col], nodes[row][col + 1], nodes[row + 1][col + 1], nodes[row + 1][col]]
+        const border = [row === 0, col === columns - 1, row === rows - 1, col === 0]
+          .flatMap((outer, i) => outer ? [[cell[i], cell[(i + 1) % 4]]] : [])
+        // 一部のセルを斜めに分け、分岐を不規則にする。
+        const pieces = next() < 0.28 ? (next() < 0.5
+          ? [[cell[0], cell[1], cell[2]], [cell[0], cell[2], cell[3]]]
+          : [[cell[0], cell[1], cell[3]], [cell[1], cell[2], cell[3]]]) : [cell]
+        for (const piece of pieces) {
+          const inner = insetOutline(piece, piece.map(() => 0.008 + next() * 0.006))
+          for (let edge = 0; edge < piece.length; edge++) {
+            const end = (edge + 1) % piece.length, a = piece[edge], b = piece[end]
+            // 外周を閉じず、隣接セルの目地だけを残す。
+            if (border.some(([u, v]) => (a === u && b === v) || (a === v && b === u))) continue
+            faces.push(face([a, b, inner[end], inner[edge]], 0.55 + next() * 0.11))
+          }
+        }
+      }
+      clusters.push(faces); used.push(bounds)
+      break
+    }
+  }
+  return clusters
+}
+
 // ひびは車線内に配置し、中心線・外側線と既存の補修面を避ける。
 // 位置と形状は舗装の経年表現用の推定値。
 export const createRoadCrackFaces = (repairs: readonly RepairFace[] = []): RepairFace[] => {
@@ -173,6 +227,7 @@ export const createRoadCrackFaces = (repairs: readonly RepairFace[] = []): Repai
     result.push(...feature)
     occupied.push(bounds)
   }
+  result.push(...createRoadFatigueCrackFaces(occupied).flat())
   return result
 }
 

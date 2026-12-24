@@ -4,10 +4,11 @@ import { getHillsideGroundWeight, getHillsideTerrainRise } from './terrainHillsi
 import { getTerrainReferenceHeight } from './terrainReferenceHeight'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight, getShizuokaReliefInputs, getShizuokaTerrainRelief } from './shizuokaTerrain'
 import { getTunnelTerrainHeight, isTunnelTerrainInfluence } from './tunnelTerrain'
-import { getNearestRouteProjection, type createRouteSegmentIndex } from './routeSpatialIndex'
+import { getNearestRouteProjection, type getRouteSegmentIndex } from './routeSpatialIndex'
 import { getSummitTerrainHeight } from './summitTerrain'
 import { getFoldedTerrainHeight, getNonlocalRoadClearanceWeight } from './foldedTerrain'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
+import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getShizuokaCrossSectionDelta, getShizuokaCrossSectionWeight } from './shizuokaCrossSectionTerrain'
 import { getDistantTerrainHeight } from './distantTerrain'
 import { getSummitRoadGroundHeight } from './summitRoadSurface'
@@ -17,7 +18,7 @@ export const getBaseTerrainHeight = (
   x: number,
   z: number,
   points: readonly RoadPoint[],
-  routeSegmentIndex: ReturnType<typeof createRouteSegmentIndex>,
+  routeSegmentIndex: ReturnType<typeof getRouteSegmentIndex>,
 ) => {
   const { nearestDistance, nearestHeight, nearestDistanceMeters, signedLateralDistance } = getNearestRouteProjection(x, z, points, routeSegmentIndex)
 
@@ -53,7 +54,7 @@ export const getBaseTerrainHeight = (
 type CrossSectionAnchor = { height: number; ground: number | null }
 const anchorCaches = new WeakMap<readonly RoadPoint[], Map<string, CrossSectionAnchor | null>>()
 const getCrossSectionAnchor = (
-  station: number, side: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
+  station: number, side: number, points: readonly RoadPoint[], index: ReturnType<typeof getRouteSegmentIndex>,
 ) => {
   let cache = anchorCaches.get(points)
   if (!cache) { cache = new Map(); anchorCaches.set(points, cache) }
@@ -69,7 +70,7 @@ const getCrossSectionAnchor = (
 }
 
 const getTerrainHeightWithCrossSection = (
-  x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
+  x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof getRouteSegmentIndex>,
 ) => {
   const base = getBaseTerrainHeight(x, z, points, index)
   const station = base.distanceMeters, distance = base.distanceToRoad, side = Math.sign(base.signedLateralDistance)
@@ -122,11 +123,52 @@ const getStartGroundHeight = (x: number, z: number, points: readonly RoadPoint[]
   return { ...ground, height: ground.height + (first.y + lp - origin - ground.height) * weight }
 }
 
+const smoothNearRoad = (value: number) => {
+  const t = Math.max(0, Math.min(1, value))
+  return t * t * (3 - 2 * t)
+}
+
+// 舗装端を固定し、直近の路外地表に公開LPの横断高差を反映する。
+const getNearRoadGroundHeight = (
+  x: number, z: number, points: readonly RoadPoint[], ground: ReturnType<typeof getBaseTerrainHeight>,
+) => {
+  const station = ground.distanceMeters, distance = ground.distanceToRoad
+  const side = Math.sign(ground.signedLateralDistance)
+  if (!side || station < 45 || distance >= 55 || points[0].distanceMeters !== 0
+    || points[points.length - 1].distanceMeters < 6000) return ground
+  const half = getRoadSurfaceWidthAtDistance(station) / 2
+  if (distance <= half + 1.5) return ground
+  // 山頂舗装とその切土境界には路外補正を加えない。
+  const summitGap = Math.hypot(Math.max(summitBounds.minX - x, 0, x - summitBounds.maxX),
+    Math.max(summitBounds.minZ - z, 0, z - summitBounds.maxZ))
+  const summitClearance = smoothNearRoad((summitGap - 4) / 16)
+  if (summitClearance === 0) return ground
+  const weight = smoothNearRoad((station - 45) / 30) * getShizuokaCrossSectionWeight(station, 15, half)
+    * smoothNearRoad((distance - half - 1.5) / 2.5) * (1 - smoothNearRoad((distance - 32) / 23))
+    * getNonlocalRoadClearanceWeight(x, z, points, distance, station) * summitClearance
+  if (weight === 0) return ground
+  const source = getShizuokaRoadsideGroundHeight(x, z)
+  if (source === null) return ground
+  const p = getRoadRenderPointAtDistance(station, points)
+  const normal = getRoadCorridorNormalAtDistance(points, station)
+  const length = Math.hypot(normal.x, normal.z) || 1
+  const edge = getShizuokaRoadsideGroundHeight(p.x + normal.x / length * side * half, p.z + normal.z / length * side * half)
+  if (edge === null) return ground
+  const target = p.y + getRoadCrossfallHeight(side * half, station) - 0.08 + source - edge
+  const limit = (distance - half - 1.5) * 0.8
+  const difference = target - ground.height
+  const ratio = Math.abs(difference) / limit
+  const correction = ratio <= 0.65 ? difference
+    : Math.sign(difference) * limit * (0.65 + 0.35 * Math.tanh((ratio - 0.65) / 0.35))
+  return { ...ground, height: ground.height + weight * correction }
+}
+
 // 航空画像で追加した舗装も地形の下に埋まらないよう、外周の近くで滑らかに切土する。
 export const getTerrainHeight = (
-  x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof createRouteSegmentIndex>,
+  x: number, z: number, points: readonly RoadPoint[], index: ReturnType<typeof getRouteSegmentIndex>,
 ) => {
-  const ground = getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index))
+  const ground = getNearRoadGroundHeight(x, z, points,
+    getStartGroundHeight(x, z, points, getTerrainHeightWithCrossSection(x, z, points, index)))
   const margin = 4, b = summitBounds
   if (x < b.minX - margin || x > b.maxX + margin || z < b.minZ - margin || z > b.maxZ + margin
     || points.length < 2 || points[0].distanceMeters > 6590 || points[points.length - 1].distanceMeters < 6710) return ground

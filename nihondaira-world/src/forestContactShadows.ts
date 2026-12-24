@@ -1,4 +1,4 @@
-import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, RGBAFormat } from 'three'
+import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, RGBAFormat, type Sphere, type Vector3 } from 'three'
 import { getClippedTerrainCellTriangles, getTerrainPlacementGrid, type TerrainSurfacePoint, type TerrainSurfaceTriangle } from './terrainPlacement'
 import { visitTerrainShoulderTriangles } from './terrainShoulderSurface'
 import type { RoadPoint } from './route'
@@ -7,6 +7,18 @@ import type { RouteSegmentIndexNode } from './routeSpatialIndex'
 export const FOREST_CONTACT_LIFT_METERS = 0.015
 export const FOREST_CONTACT_CELL_METERS = 64
 export const FOREST_CONTACT_DISTANCE_METERS = 85
+export const FOREST_CONTACT_CULL_STEP_METERS = 5
+
+// 次の判定までにカメラが移動しても、必要な接地影を除外しない。
+export const isForestContactCellVisible = (camera: Vector3, bounds: Sphere) => {
+  const distance = FOREST_CONTACT_DISTANCE_METERS + FOREST_CONTACT_CULL_STEP_METERS + bounds.radius
+  return camera.distanceToSquared(bounds.center) <= distance * distance
+}
+
+export const isForestContactCellVisibleFromEyes = (eyes: readonly Vector3[], bounds: Sphere) => {
+  for (const eye of eyes) if (isForestContactCellVisible(eye, bounds)) return true
+  return false
+}
 
 export interface ForestContactTree {
   position: readonly [number, number, number]
