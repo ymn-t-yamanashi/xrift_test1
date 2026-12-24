@@ -2971,10 +2971,15 @@ const MobileForest = ({ points, roadOcclusion }: { points: readonly RoadPoint[];
     lastCamera.copy(local)
     for (const { batches } of resources) for (const batch of batches) {
       batch.group.visible = batch.bounds.distanceToPoint(local) <= 385
-      if (!batch.group.visible) continue
+      if (!batch.group.visible) {
+        for (const cell of batch.cells) cell.releaseGpu()
+        continue
+      }
       for (const cell of batch.cells) {
         cell.update(local)
         if (!xr && cell.group.visible && roadOcclusion(local, cell.bounds)) cell.group.visible = false
+        if (cell.group.visible) cell.markGpuUsed()
+        else cell.releaseGpu()
       }
     }
   }, -1)

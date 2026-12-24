@@ -31,6 +31,14 @@ export const createBudgetTreeCell = (
   far.computeBoundingSphere(); near.boundingSphere = bounds.getBoundingSphere(new Sphere())
   const group = new Group()
   group.add(near, far)
+  let gpuReleased = false
+  const releaseGpu = () => {
+    if (gpuReleased) return
+    gpuReleased = true
+    // 非表示の区画では、行列・色のGPUバッファも解放する。
+    near.dispose(); far.dispose()
+  }
+  const markGpuUsed = () => { gpuReleased = false }
   // インスタンスの行列は更新しても、区画とメッシュ自体の変換は固定する。
   const restoreTransforms = cacheStaticMeshGroup(group)
   const swapBuffer = (attribute: BufferAttribute, a: number, b: number) => {
@@ -70,7 +78,8 @@ export const createBudgetTreeCell = (
       }
     }
   }
-  return { group, near, far, bounds, update, dispose: () => { restoreTransforms(); near.dispose(); far.dispose() } }
+  return { group, near, far, bounds, update, releaseGpu, markGpuUsed,
+    dispose: () => { restoreTransforms(); releaseGpu() } }
 }
 
 // 遠い大区画は子の樹木区画の描画探索も省く。
