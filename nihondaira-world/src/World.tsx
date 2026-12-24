@@ -129,6 +129,7 @@ export interface WorldProps {
   position?: [number, number, number]
   scale?: number
   quality?: 'auto' | 'mobile' | 'full'
+  benchmarkForestCellSize?: 64 | 96
 }
 
 interface SegmentDecoration {
@@ -2897,7 +2898,9 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 // 道路周辺と林内の樹木を共有バッファで描く。
-const MobileForest = ({ points, roadOcclusion }: { points: readonly RoadPoint[]; roadOcclusion: RoadOcclusion }) => {
+const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
+  points: readonly RoadPoint[]; roadOcclusion: RoadOcclusion; cellSize?: 64 | 96
+}) => {
   const root = useRef<Group>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const localCamera = useMemo(() => new Vector3(), [])
@@ -2952,13 +2955,13 @@ const MobileForest = ({ points, roadOcclusion }: { points: readonly RoadPoint[];
       const surface = new MeshStandardMaterial({ map: surfaceTexture, vertexColors: true, roughness: 1, side: DoubleSide })
       const billboard = createTreeBillboardMaterial(baked.texture, cameraPosition)
       const fade = createCanopyFadeMaterials(surface, surface, billboard, localCamera, 38, false, 380, 2.6, 60, undefined, true)
-      const cells = groupSpatialInstances(entries, 96).map(({ entries: cell }) =>
+      const cells = groupSpatialInstances(entries, cellSize).map(({ entries: cell }) =>
         createBudgetTreeCell(cell, geometry, baked.geometry, fade.near.surface, fade.far.surface, 50, 380))
       const batches = createBudgetTreeBatches(cells)
       return { geometry, baked, surface, billboard, fade, cells, batches }
     }
     return [make('broadleaf', trees.broadleaf), make('conifer', trees.conifer)]
-  }, [trees, cameraPosition, localCamera, surfaceTexture])
+  }, [trees, cameraPosition, localCamera, surfaceTexture, cellSize])
   const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [])
   const lastXr = useRef(false)
   useFrame(({ camera, gl }) => {
@@ -3585,7 +3588,7 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto' }) => {
+export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96 }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
@@ -3659,7 +3662,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, q
           <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
           <UtilityPoles points={ROAD_RENDER_POINTS} />
           {budgetGraphics && <MobileRoadsideGrass points={ROAD_RENDER_POINTS} />}
-          {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} roadOcclusion={roadOcclusion!} /> :
+          {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} /> :
             <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />}
           {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}
           {!budgetGraphics && <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />}

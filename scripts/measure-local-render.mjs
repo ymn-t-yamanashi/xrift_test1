@@ -21,6 +21,14 @@ const traceFile = tracePath ? resolve(tracePath) : null
 const traceFirst = process.argv.includes('--trace-first')
 if (traceFirst && (!traceFile || !throughput || quick))
   throw new Error('--trace-first には --native-throughput と --chrome-trace が必要です')
+const stationIndex = process.argv.indexOf('--station')
+const stationOverride = stationIndex < 0 ? undefined : Number(process.argv[stationIndex + 1])
+if (stationIndex >= 0 && (!native || !Number.isFinite(stationOverride) || stationOverride < 0 || stationOverride > 6985.531))
+  throw new Error('--station にはネイティブ計測で0〜6985.531mを指定してください')
+const forestCellSizeIndex = process.argv.indexOf('--forest-cell-size')
+const forestCellSize = forestCellSizeIndex < 0 ? undefined : Number(process.argv[forestCellSizeIndex + 1])
+if (forestCellSizeIndex >= 0 && ![64, 96].includes(forestCellSize))
+  throw new Error('--forest-cell-size は64または96を指定してください')
 const traceDiagnostic = !!traceFile || process.argv.includes('--frame-trace')
 if (traceFile) {
   try { await access(traceFile); throw new Error('トレース出力先が既に存在します') }
@@ -104,7 +112,7 @@ const receiver = createServer((request, response) => {
         acceptReport(report)
         return
       }
-      const stationCount = traceFirst ? 1 : native && !quick ? 9 : 3
+      const stationCount = traceFirst || stationOverride !== undefined ? 1 : native && !quick ? 9 : 3
       if (!Array.isArray(report.results) || report.results.length !== stationCount
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
         || report.collisionChecks?.length !== stationCount || report.collisionChecks.some(({ roadError, terrainError }) =>
@@ -165,6 +173,11 @@ try {
   if (process.argv.includes('--draw-breakdown')) browserUrl.searchParams.set('diagnose', '1')
   if (process.argv.includes('--frame-trace') || traceFile) browserUrl.searchParams.set('frame-trace', '1')
   if (traceFirst) browserUrl.searchParams.set('trace-first', '1')
+  if (stationOverride !== undefined) {
+    browserUrl.searchParams.set('station', String(stationOverride))
+    browserUrl.searchParams.set('single-station', '1')
+  }
+  if (forestCellSize !== undefined) browserUrl.searchParams.set('forest-cell-size', String(forestCellSize))
   if (process.argv.includes('--scene-tree')) browserUrl.searchParams.set('scene-tree', '1')
   if (process.argv.includes('--guardrail-physics')) browserUrl.searchParams.set('guardrail-physics', '1')
   if (quick) browserUrl.searchParams.set('quick', '1')
@@ -194,7 +207,10 @@ try {
     const budgetMs = 1000 / 120
     const assessment = traceDiagnostic ? 'hold' : assessNativeRender(report.results, { quick, hardware: report.native?.hardware })
     const scope = motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
-    report.assessment = { budgetMs, scope: scope + (traceFirst ? '・1地点' : quick ? '・予備計測' : '・各3回') + (throughput ? '・制限解除指定' : '') + (traceDiagnostic ? '・トレース診断' : ''),
+    const sampleScope = traceFirst ? '・1地点・診断'
+      : stationOverride !== undefined ? (quick ? '・1地点・予備計測' : '・1地点・1回')
+      : quick ? '・予備計測' : '・各3回'
+    report.assessment = { budgetMs, scope: scope + sampleScope + (throughput ? '・制限解除指定' : '') + (traceDiagnostic ? '・トレース診断' : ''),
       result: assessment === 'pass' ? (throughput ? '制限解除指定の計測範囲で達成' : '計測範囲で達成')
         : assessment === 'hold' ? '判定保留' : '計測範囲で未達' }
     if (!report.native?.hardware || (!quick && !traceDiagnostic && !report.assessment.result.endsWith('計測範囲で達成'))) process.exitCode = 2
