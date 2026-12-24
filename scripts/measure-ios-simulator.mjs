@@ -34,11 +34,14 @@ const receiver = createServer((request, response) => {
     return
   }
   let body = ''
-  request.on('data', chunk => { body += chunk; if (body.length > 100000) request.destroy() })
+  request.on('data', chunk => { body += chunk; if (body.length > 2_000_000) request.destroy() })
   request.on('end', () => {
     try {
       const report = JSON.parse(body)
-      if (report.error) throw new Error(report.error)
+      if (report.error) {
+        console.error('iOSシミュレータ計測エラー:', JSON.stringify(report))
+        throw new Error(report.error)
+      }
       if (!Array.isArray(report.results) || report.results.length !== 3
         || report.guardrailChecks?.length !== 6 || !Number.isFinite(report.mobileEstimate?.totalBytes)
         || !Number.isFinite(report.gpuMemory?.peak) || !Number.isFinite(report.gpuMemory?.framebufferEstimate)) {

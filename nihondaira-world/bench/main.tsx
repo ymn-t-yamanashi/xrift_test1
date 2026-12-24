@@ -498,8 +498,9 @@ function RenderProbe() {
     shadowSamples: [] as Array<{ station: number; draws: number; triangles: number }>,
     shadowValidation: null as null | { staticDifference: number; movingDifference: number },
     breakdowns: [] as Array<{ distance: number; meshes: unknown; draws: unknown }>,
+    overBudgetCount: 0,
     overBudgetFrames: [] as OverBudgetFrame[],
-    results: [] as Array<{ distance: number; overBudgetFrames: OverBudgetFrame[]; metrics: ReturnType<FrameSamples['summarize']> }>, done: false })
+    results: [] as Array<{ distance: number; overBudgetCount: number; overBudgetFrames?: OverBudgetFrame[]; metrics: ReturnType<FrameSamples['summarize']> }>, done: false })
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
@@ -630,9 +631,12 @@ function RenderProbe() {
       current.gpuSamples.push(...current.gpuTimer.poll())
     if (current.previous && sampling && (!hardware || now > current.sampleStart)) {
       const interval = now - current.lastTime
-      if (interval > 1000 / 120) current.overBudgetFrames.push({ frame: current.frame,
-        fromRouteDistance: current.previousRouteDistance, toRouteDistance: routeDistance,
-        direction: routeDirection, interval })
+      if (interval > 1000 / 120) {
+        current.overBudgetCount++
+        if (traceBench) current.overBudgetFrames.push({ frame: current.frame,
+          fromRouteDistance: current.previousRouteDistance, toRouteDistance: routeDistance,
+          direction: routeDirection, interval })
+      }
       if (traceBench && now - current.lastTime > 1000 / 120 && slowFrames.current.length < 100) {
         const id = slowFrames.current.length
         if (previousFrameStart.current > 0) performance.mark(`xrift-frame-start-${id}`, { startTime: previousFrameStart.current })
@@ -741,10 +745,12 @@ function RenderProbe() {
 
     if (current.gpuTimer) current.gpuSamples.push(...current.gpuTimer.poll())
     const gpuTimes = current.gpuSamples.sort((a, b) => a - b)
-    current.results.push({ distance: stations[current.station], overBudgetFrames: current.overBudgetFrames, metrics: { ...current.samples.summarize(),
+    current.results.push({ distance: stations[current.station], overBudgetCount: current.overBudgetCount,
+      ...(traceBench ? { overBudgetFrames: current.overBudgetFrames } : {}), metrics: { ...current.samples.summarize(),
       gpuSamples: gpuTimes.length, gpuP95Ms: gpuTimes.length ? gpuTimes[Math.ceil(gpuTimes.length * 0.95) - 1] : null,
       gpuMaxMs: gpuTimes.length ? gpuTimes[gpuTimes.length - 1] : null, shadowUpdates: current.shadowUpdates } })
     current.shadowUpdates = 0
+    current.overBudgetCount = 0
     current.gpuTimer?.dispose()
     current.gpuTimer = null
     current.gpuSamples = []
