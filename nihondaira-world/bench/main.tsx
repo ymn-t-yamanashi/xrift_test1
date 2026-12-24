@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
-import { BoxGeometry, Color, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
+import { BoxGeometry, Color, Mesh, MeshBasicMaterial, Vector3, Vector4, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
 import { LAYERS, XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
 import { World } from '../src/World'
@@ -21,7 +21,7 @@ import { getHorizonGroundHeight, HORIZON_HEIGHT_DATUM } from '../src/shizuokaHor
 import { FUJI_HEIGHT_DATUM, getFujiProjection } from '../src/fujiLandscape'
 import { getIzuProjection } from '../src/izuLandscape'
 import { addSceneBeforeRender } from '../src/sceneBeforeRender'
-import { COURSE_END_DISTANCE_METERS, TUNNEL } from '../src/route'
+import { COURSE_END_DISTANCE_METERS, COURSE_START_DISTANCE_METERS, SPAWN_DISTANCE_METERS, TUNNEL } from '../src/route'
 import { getSunShadowAnchor, SUN_OFFSET } from '../src/sunShadow'
 import { createDistancePostPlacements } from '../src/distancePosts'
 import { getRoadsidePulloutPoint } from '../src/roadsidePullout'
@@ -87,9 +87,20 @@ if (precompileScene && !traceBench) throw new Error('シーンの事前コンパ
 const prewarmRoute = new URLSearchParams(location.search).get('prewarm-route') === '1'
 const shaderPrecompileState = { ready: !precompileScene, durationMs: null as number | null,
   programCount: null as number | null, parallelCompile: false, error: null as string | null }
-const routePrewarmState = { ready: !prewarmRoute, distances: [] as number[], renderMs: [] as number[],
+const routePrewarmState = { ready: !prewarmRoute, distances: [] as number[], eyeHeights: [] as number[], renderMs: [] as number[],
   startedAt: null as number | null, durationMs: null as number | null }
-const routePrewarmSpacingMeters = 50
+const getRoutePrewarmDistances = (step: number) => {
+  const distances: number[] = []
+  for (let distance = COURSE_START_DISTANCE_METERS; distance < COURSE_END_DISTANCE_METERS; distance += step)
+    distances.push(distance)
+  distances.push(COURSE_END_DISTANCE_METERS)
+  return distances
+}
+const routePrewarmSamples = prewarmRoute ? [
+  ...getRoutePrewarmDistances(50).map(distance => ({ distance, eyeHeight: 1.65 })),
+  ...getRoutePrewarmDistances(100).map(distance => ({ distance, eyeHeight: 13.65 })),
+  ...[1.65, 13.65].map(eyeHeight => ({ distance: SPAWN_DISTANCE_METERS, eyeHeight })),
+] : []
 const selectedForestCellSize = new URLSearchParams(location.search).get('forest-cell-size')
 const forestCellSize: 64 | 96 = selectedForestCellSize === '64' ? 64 : 96
 if (selectedForestCellSize && selectedForestCellSize !== '64' && selectedForestCellSize !== '96')
@@ -565,7 +576,7 @@ function VegetationPreview() {
   return null
 }
 
-function RenderProbe() {
+function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
   const { world, rapier } = useRapier()
   const { teleport } = useTeleport()
   const frameStart = useRef(0)
@@ -578,10 +589,45 @@ function RenderProbe() {
   const previousUploads = useRef<ReturnType<ReturnType<typeof createGlSubmitTrace>['finish']>>([])
   const sceneTree = useRef<ReturnType<typeof getSceneTreeStats> | null>(null)
   const sunScratch = useRef({ anchor: new Vector3(), offset: new Vector3(...SUN_OFFSET) })
+  const routePrewarmCamera = useRef<{ position: Vector3; quaternion: import('three').Quaternion } | null>(null)
+  const routePrewarmInitialView = useRef(false)
   useFrame(() => {
     if (traceBench) { previousFrameStart.current = frameStart.current; frameStart.current = performance.now() }
   }, -1000)
+  useFrame(({ camera, gl, scene }) => {
+    if (!prewarmRoute || routePrewarmState.ready) return
+    scene.userData.xriftRouteWarmupSkipShadowUpdate = false
+    if (gl.xr.isPresenting) {
+      if (routePrewarmCamera.current) {
+        camera.position.copy(routePrewarmCamera.current.position)
+        camera.quaternion.copy(routePrewarmCamera.current.quaternion)
+        camera.updateMatrixWorld()
+      }
+      if (worldRoot.current) worldRoot.current.visible = true
+      routePrewarmState.ready = true
+      return
+    }
+    if (!routePrewarmCamera.current) routePrewarmCamera.current = {
+      position: camera.position.clone(), quaternion: camera.quaternion.clone(),
+    }
+    const sample = routePrewarmSamples[routePrewarmState.distances.length]
+    if (!sample) {
+      camera.position.copy(routePrewarmCamera.current.position)
+      camera.quaternion.copy(routePrewarmCamera.current.quaternion)
+      camera.updateMatrixWorld()
+      routePrewarmInitialView.current = true
+      if (worldRoot.current) worldRoot.current.visible = true
+      return
+    }
+    const point = getRoadRenderPointAtDistance(sample.distance)
+    const ahead = getRoadRenderPointAtDistance(Math.min(COURSE_END_DISTANCE_METERS, sample.distance + 18))
+    camera.position.set(point.x, point.y + sample.eyeHeight, point.z)
+    camera.lookAt(ahead.x, ahead.y + sample.eyeHeight - 0.25, ahead.z)
+    camera.updateMatrixWorld()
+    if (worldRoot.current) worldRoot.current.visible = true
+  }, -101)
   const state = useRef({ station: 0, frame: 0, lastTime: 0, lastRenderStart: 0, lastRenderEnd: 0,
+    lastBeforeRender: 0,
     previous: null as FrameCounters | null, gpuFrameResults: new Map<number, number>(),
     previousRouteDistance: stations[0],
     stationStart: 0, sampleStart: 0, renderer: null as string | null, gpuSamples: [] as number[],
@@ -602,62 +648,84 @@ function RenderProbe() {
     results: [] as Array<{ distance: number; overBudgetCount: number; routeWindow?: { frames: number; overBudgetCount: number };
       overBudgetFrames?: OverBudgetFrame[]; metrics: ReturnType<FrameSamples['summarize']> & {
         gpuQueryPending: number; gpuQuerySkipped: number; gpuQueryDisjoint: number } }>, done: false })
+  const cameraMotion = useRef({ distance: stations[0], direction: null as number | null })
+  // 移動カメラはワールドのフレーム処理より先に更新し、同じ視点で可視判定する。
+  useFrame(({ camera }) => {
+    const current = state.current
+    if (current.done || (prewarmRoute && !routePrewarmState.ready)) return
+    const view = views[current.station]
+    if (current.frame === 0) {
+      current.stationStart = performance.now()
+      teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
+    }
+    if (motionBench === 'walk' || motionBench === 'fly') {
+      const elapsed = Math.max(0, performance.now() - current.stationStart - 2000) / 1000
+      const end = 6985.531, movement = getBenchmarkRouteMotion(stations[current.station], elapsed,
+        motionBench === 'walk' ? 3 : 20, end)
+      const height = motionBench === 'fly' ? 12 : 0
+      const point = getRoadRenderPointAtDistance(movement.distanceMeters)
+      const ahead = getRoadRenderPointAtDistance(Math.max(0, Math.min(end, movement.distanceMeters + movement.direction * 18)))
+      camera.position.set(point.x, point.y + 1.65 + height, point.z)
+      camera.lookAt(ahead.x, ahead.y + 1.4 + height, ahead.z)
+      cameraMotion.current.distance = movement.distanceMeters
+      cameraMotion.current.direction = movement.direction
+    } else {
+      camera.position.copy(view.position)
+      camera.lookAt(view.target)
+      cameraMotion.current.distance = stations[current.station]
+      cameraMotion.current.direction = null
+    }
+    camera.updateMatrixWorld()
+  }, -100)
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
     if (current.done) return
     if (precompileScene && !shaderPrecompileState.ready) return
     if (prewarmRoute && !routePrewarmState.ready) {
       if (routePrewarmState.startedAt === null) routePrewarmState.startedAt = performance.now()
-      const start = stations[current.station]
-      const eyeHeight = motionBench === 'fly' ? 13.65 : 1.65
-      const distance = Math.min(COURSE_END_DISTANCE_METERS, routePrewarmState.distances.length * routePrewarmSpacingMeters)
-      const point = getRoadRenderPointAtDistance(distance)
-      const ahead = getRoadRenderPointAtDistance(Math.min(COURSE_END_DISTANCE_METERS, distance + 18))
-      camera.position.set(point.x, point.y + eyeHeight, point.z)
-      camera.lookAt(ahead.x, ahead.y + eyeHeight - 0.25, ahead.z)
-      camera.updateMatrixWorld()
+      const index = routePrewarmState.distances.length
+      const finalInitialView = routePrewarmInitialView.current && index >= routePrewarmSamples.length
+      if (index >= routePrewarmSamples.length && !finalInitialView) return
+      const viewport = gl.getViewport(new Vector4())
+      const scissor = gl.getScissor(new Vector4())
+      const scissorTest = gl.getScissorTest()
+      const renderTarget = gl.getRenderTarget()
+      if (index > 0 && !finalInitialView) scene.userData.xriftRouteWarmupSkipShadowUpdate = true
+      if (worldRoot.current) worldRoot.current.visible = true
       const renderStart = performance.now()
-      gl.render(scene, camera)
-      routePrewarmState.distances.push(distance)
+      try {
+        gl.setRenderTarget(null)
+        gl.setScissor(0, 0, 1, 1)
+        gl.setScissorTest(true)
+        gl.render(scene, camera)
+      } finally {
+        gl.setRenderTarget(renderTarget)
+        gl.setViewport(viewport)
+        gl.setScissor(scissor)
+        gl.setScissorTest(scissorTest)
+        scene.userData.xriftRouteWarmupSkipShadowUpdate = false
+      }
       routePrewarmState.renderMs.push(performance.now() - renderStart)
-      const reset = getRoadRenderPointAtDistance(start)
-      const resetAhead = getRoadRenderPointAtDistance(Math.min(COURSE_END_DISTANCE_METERS, start + 18))
-      camera.position.set(reset.x, reset.y + eyeHeight, reset.z)
-      camera.lookAt(resetAhead.x, resetAhead.y + eyeHeight - 0.25, resetAhead.z)
-      camera.updateMatrixWorld()
-      if (distance === COURSE_END_DISTANCE_METERS) {
+      if (finalInitialView) {
         routePrewarmState.durationMs = performance.now() - routePrewarmState.startedAt
         routePrewarmState.ready = true
         performance.mark('xrift-route-prewarm-complete')
+      } else {
+        const sample = routePrewarmSamples[index]
+        routePrewarmState.distances.push(sample.distance)
+        routePrewarmState.eyeHeights.push(sample.eyeHeight)
+        if (worldRoot.current) worldRoot.current.visible = false
       }
       return
     }
     if (sceneTreeBench && !sceneTree.current && current.frame >= warmupFrames) sceneTree.current = getSceneTreeStats(scene)
     if (traceBench && !glTrace.current) glTrace.current = createGlSubmitTrace(gl.getContext())
-    if (current.frame === 0) current.stationStart = performance.now()
     if (nativeBench && current.renderer === null) current.renderer = getWebGlRenderer(gl.getContext())
     const hardware = nativeBench && isHardwareRenderer(current.renderer ?? '')
     if (hardware && !current.gpuTimer) current.gpuTimer = createGpuFrameTimer(gl.getContext())
     const view = views[current.station]
-    let routeDistance = stations[current.station]
-    let routeDirection: number | null = null
-    if (current.frame === 0) teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
-    // 描画計測は物理プレイヤーの落下や移動に左右されない固定視点で行う。
-    if (motionBench === 'walk' || motionBench === 'fly') {
-      const elapsed = Math.max(0, performance.now() - current.stationStart - 2000) / 1000
-      const end = 6985.531, movement = getBenchmarkRouteMotion(stations[current.station], elapsed,
-        motionBench === 'walk' ? 3 : 20, end)
-      const station = movement.distanceMeters, direction = movement.direction, height = motionBench === 'fly' ? 12 : 0
-      routeDistance = station
-      routeDirection = direction
-      const point = getRoadRenderPointAtDistance(station)
-      const ahead = getRoadRenderPointAtDistance(Math.max(0, Math.min(end, station + direction * 18)))
-      camera.position.set(point.x, point.y + 1.65 + height, point.z)
-      camera.lookAt(ahead.x, ahead.y + 1.4 + height, ahead.z)
-    } else {
-      camera.position.copy(view.position)
-      camera.lookAt(view.target)
-    }
+    const routeDistance = cameraMotion.current.distance
+    const routeDirection = cameraMotion.current.direction
     camera.updateMatrixWorld()
     const sun = current.sun ??= (scene.getObjectByName('WorldSun') as DirectionalLight | undefined) ?? null
     if (sun?.isDirectionalLight) {
@@ -785,7 +853,7 @@ function RenderProbe() {
         performance.mark(`xrift-slow-${id}-${(now - current.lastTime).toFixed(1)}ms`)
         slowFrames.current.push({ startStation: stations[current.station], fromRouteDistance: current.previousRouteDistance,
           toRouteDistance: routeDistance, direction: routeDirection, frame: current.frame, interval,
-          renderFrameId, previousSubmit: current.previous.submit, beforeRender: now - frameStart.current,
+          renderFrameId, previousSubmit: current.previous.submit, beforeRender: current.lastBeforeRender,
           gpuTimeMs: current.gpuFrameResults.get(renderFrameId) ?? null, previousUploads: previousUploads.current })
       }
       current.samples.push(interval, current.previous)
@@ -837,6 +905,7 @@ function RenderProbe() {
       })
     }
     const start = performance.now()
+    if (traceBench) current.lastBeforeRender = start - frameStart.current
     const timeGpu = sampling && !!current.gpuTimer && (traceBench || current.samples.length % 30 === 0)
     if (timeGpu) current.gpuTimer?.begin(current.station * 1_000_000 + current.frame)
     gl.render(scene, camera)
@@ -919,6 +988,7 @@ function RenderProbe() {
     current.sampleStart = 0
     current.station += 1
     current.frame = 0
+    current.lastBeforeRender = 0
     current.lastTime = 0
     current.previous = null
     current.samples = new FrameSamples()
@@ -955,15 +1025,24 @@ function RenderProbe() {
   return null
 }
 
+function BenchmarkScene() {
+  const worldRoot = useRef<Group>(null)
+  return <>
+    <GpuMemoryProbe />
+    <ProgramQueryProbe />
+    <group ref={worldRoot}>
+      <World quality={new URLSearchParams(location.search).get('full') === '1' ? 'full' : 'auto'}
+        benchmarkForestCellSize={forestCellSize} benchmarkTerrainBatchSize={terrainBatchSize} benchmarkIzuChunkSize={izuChunkSize} />
+    </group>
+    {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || izuPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || windowPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || upperJunctionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe worldRoot={worldRoot} />}
+  </>
+}
+
 createRoot(document.getElementById('root')!).render(
   <XRiftProvider baseUrl="/">
     <DevEnvironment physicsConfig={config.world.physics} camera={config.world.camera}
       outputBufferType={config.world.outputBufferType} worldStorageKey="nihondaira-render-benchmark">
-      <GpuMemoryProbe />
-      <ProgramQueryProbe />
-      <World quality={new URLSearchParams(location.search).get('full') === '1' ? 'full' : 'auto'}
-        benchmarkForestCellSize={forestCellSize} benchmarkTerrainBatchSize={terrainBatchSize} benchmarkIzuChunkSize={izuChunkSize} />
-      {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || izuPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || windowPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || upperJunctionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe />}
+      <BenchmarkScene />
     </DevEnvironment>
   </XRiftProvider>,
 )

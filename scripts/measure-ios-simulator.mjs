@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const execute = promisify(execFile)
 const device = process.argv[2]
 const endurance = process.argv.includes('--endurance')
+const prewarmRoute = process.argv.includes('--prewarm-route')
 const motion = process.argv.includes('--motion-walk') ? 'walk' : 'fly'
 if (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly')) {
   throw new Error('徒歩・飛行の計測方式は1つだけ指定してください')
@@ -44,7 +45,9 @@ const receiver = createServer((request, response) => {
       }
       if (!Array.isArray(report.results) || report.results.length !== 3
         || report.guardrailChecks?.length !== 6 || !Number.isFinite(report.mobileEstimate?.totalBytes)
-        || !Number.isFinite(report.gpuMemory?.peak) || !Number.isFinite(report.gpuMemory?.framebufferEstimate)) {
+        || !Number.isFinite(report.gpuMemory?.peak) || !Number.isFinite(report.gpuMemory?.framebufferEstimate)
+        || (prewarmRoute && (!report.routePrewarm?.ready || !Number.isFinite(report.routePrewarm.durationMs)
+          || !Array.isArray(report.routePrewarm.distances) || report.routePrewarm.distances.length < 2))) {
         throw new Error('描画検証結果が不足しています')
       }
       response.writeHead(200).end('ok')
@@ -79,11 +82,13 @@ try {
     url.searchParams.set(key, value)
   }
   if (endurance) url.searchParams.set('endurance', '1')
+  if (prewarmRoute) url.searchParams.set('prewarm-route', '1')
   await execute('xcrun', ['simctl', 'openurl', device, url.href])
   timer = setTimeout(() => rejectReport(new Error('Safariの計測結果を受信できませんでした')), 300000)
   const report = await reportPromise
   console.log(JSON.stringify({ device, scope: 'iOSシミュレータのSafari・実機の保証なし', endurance, motion,
     viewport: report.viewport, pixelRatio: report.pixelRatio, renderer: report.native?.renderer,
+    routePrewarm: report.routePrewarm,
     gpuMemory: report.gpuMemory, mobileEstimate: report.mobileEstimate, shaderErrors: report.shaderErrors,
     guardrailChecks: report.guardrailChecks, results: report.results }, null, 2))
   if (report.shaderErrors?.length || report.mobileEstimate.totalBytes > 60_000_000
