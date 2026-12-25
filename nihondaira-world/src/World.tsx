@@ -34,7 +34,7 @@ import { createTunnelLiningGeometry } from './tunnelLining'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
 import { getSummitPaintHeight, getSummitRoadGroundHeight } from './summitRoadSurface'
 import { getJunctionPedestrianFenceRuns } from './junctionPedestrianFence'
-import { getSummitVirtualFencePath, isSummitVirtualFenceStation } from './summitVirtualFence'
+import { getSummitVirtualFencePath, isSummitVirtualFenceStation, prewarmSummitVirtualFencePaths } from './summitVirtualFence'
 import { getRoadMeshSampleIndices } from './roadMeshSampling'
 import { createRoadEdgeGeometry } from './roadEdgeGeometry'
 import { createWhiteCenterLineGeometry } from './whiteCenterLineGeometry'
@@ -1888,10 +1888,7 @@ const HillsideStoneWall = ({ points }: { points: readonly RoadPoint[] }) => {
 
 const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   const poleTexture = useMemo(createUtilityPoleTexture, [])
-  const layout = useMemo(() => {
-    const index = getRouteSegmentIndex(points)
-    return createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, index).height)
-  }, [points])
+  const layout = useMemo(() => createWindowedUtilityLayout(points), [points])
   const wireGeometry = useMemo(() => createUtilityWireGeometry(layout.spans), [layout])
   const wireCells = useMemo(() => partitionIndexedGeometry(wireGeometry), [wireGeometry])
   const wireMaterial = useMemo(() => new MeshStandardMaterial({ color: '#303735', roughness: 0.85 }), [])
@@ -1924,6 +1921,14 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
       {wireCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={wireMaterial} dispose={null} />)}
     </group>
   )
+}
+
+const createWindowedUtilityLayout = (windowPoints: readonly RoadPoint[]) => {
+  const routeIndex = getRouteSegmentIndex(ROAD_RENDER_POINTS)
+  const first = windowPoints[0]?.distanceMeters ?? 0
+  const last = windowPoints[windowPoints.length - 1]?.distanceMeters ?? first
+  return createUtilityLayout(ROAD_RENDER_POINTS,
+    (x, z) => getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height, [first, last])
 }
 
 const createEmptyRoadSurfaceGeometry = () => {
@@ -3056,7 +3061,7 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   const trees = useMemo(() => {
     const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
     const stationRange = [points[0]?.distanceMeters ?? 0, points[points.length - 1]?.distanceMeters ?? Infinity] as const
-    const utilities = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, route).height)
+    const utilities = createWindowedUtilityLayout(points)
     const canPlace = (x: number, z: number, scale: number) =>
       shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
     const candidates = [...createAerialCanopyTrees(canPlace, stationRange), ...createOuterCanopyTrees(canPlace, stationRange)]
@@ -3168,7 +3173,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   useFrame(({ camera }) => { camera.getWorldPosition(billboardCamera) }, -11)
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
-    const utilityLayout = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, routeSegmentIndex).height)
+    const utilityLayout = createWindowedUtilityLayout(points)
     const parkingLayout = getSummitParkingLayout(points)
     const museumSign = OBSERVED_THEATRE_MUSEUM_SIGN
     const museumFrame = getRouteFrame(points, museumSign.distanceMeters)
@@ -3751,6 +3756,9 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
 }
 
 const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40, initialLoadingMode = 'incremental', initialLoadingSliceMs = 4, initialLoadingFocusDistanceMeters, onPrepared }) => {
+  useEffect(() => {
+    prewarmSummitVirtualFencePaths(ROAD_RENDER_POINTS)
+  }, [])
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const gl = useThree(state => state.gl)
   const scene = useThree(state => state.scene)

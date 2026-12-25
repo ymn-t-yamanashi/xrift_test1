@@ -20,6 +20,22 @@ const ground = (x, z) => data.getTerrainHeight(x, z, points, index).height
 const { poles, spans } = data.createUtilityLayout(points, ground)
 assert.equal(poles.length, spans.length + 1)
 assert.ok(spans.length > 30)
+const remoteGroundQueries = { count: 0 }
+const remoteLayout = data.createUtilityLayout(points, (x, z) => {
+  remoteGroundQueries.count++
+  return ground(x, z)
+}, [6350, 6650])
+assert.deepEqual(remoteLayout, { poles: [], spans: [] }, '遠方の表示窓で電柱を作らないでください')
+assert.equal(remoteGroundQueries.count, 0, '遠方の表示窓で電線の地形照合をしないでください')
+const windowRange = [2850, 3150]
+const windowLayout = data.createUtilityLayout(points, ground, windowRange)
+const poleMargin = (poles[poles.length - 1].distance - poles[0].distance) / 45 + 6
+assert.ok(windowLayout.poles.length > 0 && windowLayout.poles.length < poles.length, '近距離窓だけの電柱を選んでください')
+assert.ok(windowLayout.poles.every(pole => pole.distance >= windowRange[0] - poleMargin && pole.distance <= windowRange[1] + poleMargin),
+  '表示窓の外へ電柱を配置しないでください')
+assert.deepEqual(windowLayout.poles, poles.filter(pole =>
+  pole.distance >= windowRange[0] - poleMargin && pole.distance <= windowRange[1] + poleMargin),
+'表示窓内の電柱座標を全線形から維持してください')
 for (const pole of poles) {
   const [x, y, z] = pole.base
   assert.ok(pole.height >= data.UTILITY_POLE_HEIGHT, '電柱が基準高さより低くなっています')

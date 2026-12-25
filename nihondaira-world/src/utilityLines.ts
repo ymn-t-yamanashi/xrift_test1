@@ -9,6 +9,8 @@ export const UTILITY_WIRE_SEGMENTS = 8
 const WIRE_HEIGHT = 8.1
 const POLE_START = PREVIOUS_ROUTE_START_OFFSET_METERS + 100
 const POLE_END = PREVIOUS_ROUTE_START_OFFSET_METERS + 2100
+const POLE_SPACING_METERS = (POLE_END - POLE_START) / 45
+const ROUTE_WINDOW_POLE_MARGIN_METERS = POLE_SPACING_METERS + 6
 type Point3 = [number, number, number]
 
 export interface UtilityPole {
@@ -27,12 +29,20 @@ export interface UtilitySpan {
 }
 
 // 電柱の位置と間隔は景観用の推定。地表高さを参照して根元を埋める。
-export const createUtilityLayout = (points: readonly RoadPoint[], groundHeight: (x: number, z: number) => number) => {
+export const createUtilityLayout = (points: readonly RoadPoint[], groundHeight: (x: number, z: number) => number,
+  routeWindowMeters?: readonly [startMeters: number, endMeters: number]) => {
   const poles: UtilityPole[] = []
   const spanCount = 45
+  if (points.length < 2) return { poles, spans: [] as UtilitySpan[] }
+  const routeStart = routeWindowMeters?.[0] ?? points[0].distanceMeters
+  const routeEnd = routeWindowMeters?.[1] ?? points[points.length - 1].distanceMeters
+  if (!Number.isFinite(routeStart) || !Number.isFinite(routeEnd) || routeStart > routeEnd)
+    throw new RangeError('電柱の表示駅程範囲が不正です')
   for (let i = 0; i <= spanCount; i += 1) {
     const distance = POLE_START + (POLE_END - POLE_START) * i / spanCount
       + (i === 0 || i === spanCount ? 0 : Math.sin(i * 1.73) * 3)
+    if (distance < routeStart - ROUTE_WINDOW_POLE_MARGIN_METERS
+      || distance > routeEnd + ROUTE_WINDOW_POLE_MARGIN_METERS) continue
     const frame = getRoadRenderPointAtDistance(distance, points)
     const nx = -Math.cos(frame.heading), nz = Math.sin(frame.heading)
     const offset = getRoadSurfaceWidthAtDistance(distance) / 2 + 3.2
