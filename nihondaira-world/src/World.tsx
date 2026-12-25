@@ -73,7 +73,7 @@ import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionS
 import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
 import { JUNCTION_GAP } from './plateauJunctionData'
 import { UPPER_JUNCTION_BARRIERS, UPPER_JUNCTION_GAP, UPPER_JUNCTION_RINGS } from './plateauUpperJunctionData'
-import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
+import { createMappedBuildingGeometry, isNearMappedBuilding, type MappedBuildingBounds } from './mappedBuildings'
 import { createBuildingSurfaceTexture } from './buildingSurface'
 import { createBuildingFacadeSurfaceTexture } from './buildingFacadeSurface'
 import { createBuildingGlassMaterial } from './buildingGlass'
@@ -2490,8 +2490,13 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
 const MappedBuildings = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: TerrainGeometryResult }) => {
+  const bounds = useMemo<MappedBuildingBounds>(() => {
+    const grid = getTerrainPlacementGrid(points)
+    return { minX: grid.minX, maxX: grid.minX + grid.cellsX * grid.stepX,
+      minZ: grid.minZ, maxZ: grid.minZ + grid.cellsZ * grid.stepZ }
+  }, [points])
   const geometry = useMemo(() => createMappedBuildingGeometry(points, getRouteSegmentIndex(points),
-    [terrain.terrain, ...(terrain.distant ? [terrain.distant] : []), terrain.drainage]), [points, terrain])
+    [terrain.terrain, ...(terrain.distant ? [terrain.distant] : []), terrain.drainage], bounds), [points, terrain, bounds])
   const bodyCells = useMemo(() => partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS), [geometry])
   const glassCells = useMemo(() => partitionIndexedGeometry(geometry.glass, RENDER_CELL_SIZE_METERS), [geometry])
   const surface = useMemo(createBuildingSurfaceTexture, [])
@@ -3102,20 +3107,25 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
     }
     return { broadleaf, conifer, trunks }
   }, [points])
-  const resources = useMemo(() => {
-    const make = (species: 'broadleaf' | 'conifer', entries: SpatialInstance[]) => {
+  const templates = useMemo(() => {
+    const make = (species: 'broadleaf' | 'conifer') => {
       const geometry = createDistantWoodlandGeometry(species)
       const baked = bakeTreeBillboard([{ geometry }])
       const surface = new MeshStandardMaterial({ map: surfaceTexture, vertexColors: true, roughness: 1, side: DoubleSide })
       const billboard = createTreeBillboardMaterial(baked.texture, cameraPosition)
       const fade = createCanopyFadeMaterials(surface, surface, billboard, localCamera, 38, false, 380, 2.6, 60, undefined, true)
-      const cells = groupSpatialInstances(entries, cellSize).map(({ entries: cell }) =>
-        createBudgetTreeCell(cell, geometry, baked.geometry, fade.near.surface, fade.far.surface, 50, 380))
-      const batches = createBudgetTreeBatches(cells)
-      return { geometry, baked, surface, billboard, fade, cells, batches }
+      return { geometry, baked, surface, billboard, fade }
     }
-    return [make('broadleaf', trees.broadleaf), make('conifer', trees.conifer)]
-  }, [trees, cameraPosition, localCamera, surfaceTexture, cellSize])
+    return [make('broadleaf'), make('conifer')]
+  }, [cameraPosition, localCamera, surfaceTexture])
+  const resources = useMemo(() => templates.map((template, species) => {
+    const entries = species === 0 ? trees.broadleaf : trees.conifer
+    const cells = groupSpatialInstances(entries, cellSize).map(({ entries: cell }) =>
+      createBudgetTreeCell(cell, template.geometry, template.baked.geometry, template.fade.near.surface,
+        template.fade.far.surface, 50, 380))
+    const batches = createBudgetTreeBatches(cells)
+    return { ...template, cells, batches }
+  }), [templates, trees, cellSize])
   const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [])
   const lastXr = useRef(false)
   useFrame(({ camera, gl }) => {
@@ -3157,10 +3167,14 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
     for (const r of resources) {
       r.batches.forEach(batch => batch.dispose())
       r.cells.forEach(cell => cell.dispose())
-      disposeCanopyFadeMaterials(r.fade); r.geometry.dispose(); r.baked.geometry.dispose()
-      r.baked.texture.dispose(); r.surface.dispose(); r.billboard.dispose()
     }
   }, [resources])
+  useEffect(() => () => {
+    for (const template of templates) {
+      disposeCanopyFadeMaterials(template.fade); template.geometry.dispose(); template.baked.geometry.dispose()
+      template.baked.texture.dispose(); template.surface.dispose(); template.billboard.dispose()
+    }
+  }, [templates])
   useEffect(() => () => { surfaceTexture.dispose() }, [surfaceTexture])
   return <group ref={root}>
     <TreeTrunkColliders trees={trees.trunks} cellSize={512} />
@@ -4080,7 +4094,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
             {routeWindowOverlapsRange(routePoints, ROADSIDE_PULLOUT.from - 80, ROADSIDE_PULLOUT.to + 80)
               && <RoadsidePullout points={routePoints} normalTexture={roadNormalTexture} />}
             {inWindow(digitalTowerDistance, 80) && <DigitalTower points={routePoints} />}
-            <MappedBuildings points={routePoints} terrain={terrain} />
+            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} />
           </>}
           {mountStage >= 5 && <>
             <CurveWarningSigns points={routePoints} />
@@ -4101,7 +4115,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
           </>}
           {mountStage >= 6 && budgetGraphics && <MobileRoadsideGrass points={routePoints} />}
           {mountStage >= 7 && (budgetGraphics
-            ? <MobileForest points={routePoints} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} />
+            ? <MobileForest key="mobile-forest" points={routePoints} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} />
             : <Forest points={routePoints} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />)}
           {mountStage >= ROUTE_MOUNT_FINAL_STAGE && <>
             {!budgetGraphics && <RoadLeafLitter points={routePoints} />}

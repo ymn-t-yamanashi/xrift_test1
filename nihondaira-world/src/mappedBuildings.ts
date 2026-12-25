@@ -28,6 +28,10 @@ interface BuildingSite {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
 }
 
+export interface MappedBuildingBounds {
+  minX: number; maxX: number; minZ: number; maxZ: number
+}
+
 const signedArea = (p: readonly XY[]) => p.reduce((sum, a, i) => {
   const b = p[(i + 1) % p.length]
   return sum + a[0] * b[1] - b[0] * a[1]
@@ -109,6 +113,21 @@ export const getMappedBuildingSites = () => {
   return sites
 }
 
+// Only build footprints that overlap the active terrain window.
+export const getMappedBuildingSitesInBounds = (bounds: MappedBuildingBounds) => {
+  const allSites = getMappedBuildingSites()
+  const candidates = new Set<BuildingSite>()
+  const minCellX = Math.floor(bounds.minX / CELL), maxCellX = Math.floor(bounds.maxX / CELL)
+  const minCellZ = Math.floor(bounds.minZ / CELL), maxCellZ = Math.floor(bounds.maxZ / CELL)
+  for (let x = minCellX; x <= maxCellX; x += 1) for (let z = minCellZ; z <= maxCellZ; z += 1) {
+    for (const site of cells.get(`${x}:${z}`) ?? []) {
+      if (site.bounds.maxX >= bounds.minX && site.bounds.minX <= bounds.maxX
+        && site.bounds.maxZ >= bounds.minZ && site.bounds.minZ <= bounds.maxZ) candidates.add(site)
+    }
+  }
+  return allSites.filter(site => candidates.has(site))
+}
+
 // 樹冠や低木が建物へ入り込まないよう、外形とその周囲を調べる。
 export const isNearMappedBuilding = (x: number, z: number, margin = 0, excludeId?: number) => {
   getMappedBuildingSites()
@@ -150,6 +169,7 @@ export const getMappedBuildingBaseHeight = (
 // PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
 export const createMappedBuildingGeometry = (
   points: readonly RoadPoint[], index: RouteSegmentIndexNode, terrainSurfaces?: readonly BufferGeometry[],
+  bounds?: MappedBuildingBounds,
 ) => {
   const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
@@ -182,7 +202,7 @@ export const createMappedBuildingGeometry = (
   const windowRevealColor = frameColor.clone().multiplyScalar(0.8)
   const equipmentWall = new Color('#a6a599'), equipmentBase = new Color('#696b65')
   const grille = new Color('#515958'), grilleSlat = new Color('#848b86')
-  const sites = getMappedBuildingSites()
+  const sites = bounds ? getMappedBuildingSitesInBounds(bounds) : getMappedBuildingSites()
   const terrainIndex = terrainSurfaces ? createWindowTerrainIndex(terrainSurfaces, sites.map(site => site.bounds)) : null
   const ground = (x: number, z: number) => {
     const h = getTerrainHeight(x, z, points, index)

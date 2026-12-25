@@ -88,40 +88,23 @@ export const getSummitVirtualFencePath = (points: readonly RoadPoint[], side: nu
   return path
 }
 
-// 地形追従点をフレーム単位で少量ずつ計算し、頂上到達前に同期生成を済ませる。
+// 地形追従点の重い計算を描画スレッドから外し、頂上到達前に形状を受け取る。
 export const prewarmSummitVirtualFencePaths = (points: readonly RoadPoint[]) => {
-  if (typeof window === 'undefined' || pathsBeingWarmed.has(points)) return
+  if (typeof Worker === 'undefined' || pathsBeingWarmed.has(points)) return
   const cache = getCachedPaths(points)
   if (cache.has(-1) && cache.has(1)) return
   pathsBeingWarmed.add(points)
 
   const sides = ([-1, 1] as const).filter(side => !cache.has(side))
-  let sideIndex = 0
-  let current = getSamples(sides[sideIndex])
-  let groundHeights: number[] = []
-  let sampleIndex = 0
-  let readGround = createGroundReader(points)
-
-  const runSlice = () => {
-    const stopAt = Math.min(sampleIndex + 2, current.samples.length)
-    for (; sampleIndex < stopAt; sampleIndex++) {
-      const sample = current.samples[sampleIndex]
-      groundHeights.push(readGround(sample.x, sample.z))
-    }
-    if (sampleIndex < current.samples.length) {
-      window.requestAnimationFrame(runSlice)
-      return
-    }
-
-    cache.set(sides[sideIndex], makePath(points, sides[sideIndex], current.samples, current.distance, groundHeights))
-    sideIndex++
-    if (sideIndex >= sides.length) return
-    current = getSamples(sides[sideIndex])
-    groundHeights = []
-    sampleIndex = 0
-    readGround = createGroundReader(points)
-    window.requestAnimationFrame(runSlice)
+  const worker = new Worker(new URL('./summitVirtualFence.worker.ts', import.meta.url), { type: 'module' })
+  worker.onmessage = (event: MessageEvent<{ paths: Array<[number, SummitVirtualFencePoint[]]> }>) => {
+    for (const [side, path] of event.data.paths) cache.set(side, path)
+    worker.terminate()
   }
-
-  window.requestAnimationFrame(runSlice)
+  worker.onerror = () => {
+    pathsBeingWarmed.delete(points)
+    worker.terminate()
+  }
+  const workerPoints = points.filter(point => point.distanceMeters >= FROM - 300 && point.distanceMeters <= TO + 300)
+  worker.postMessage({ sides, points: workerPoints })
 }
