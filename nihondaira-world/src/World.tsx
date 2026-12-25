@@ -38,7 +38,7 @@ import { getRoadMeshSampleIndices } from './roadMeshSampling'
 import { createRoadEdgeGeometry } from './roadEdgeGeometry'
 import { createWhiteCenterLineGeometry } from './whiteCenterLineGeometry'
 import { getLandUseTint } from './landUseTint'
-import { createTerrainGeometry } from './terrainGeometry'
+import { createTerrainGeometry, createTerrainGeometryInSlices, type TerrainGeometryResult } from './terrainGeometry'
 import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
 import { createRetainingWallColliders, createRetainingWallGeometry, getRetainingWallFrame, RETAINING_WALLS } from './retainingWallGeometry'
 import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
@@ -50,7 +50,7 @@ import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeM
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { compactGeometry, createRoadOcclusion, isOccludedFromAllViews, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, createRoadOcclusionInSlices, isOccludedFromAllViews, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
 import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
@@ -113,7 +113,7 @@ import { drawCurveWarningSign, type CurveWarningKind } from './warningSignAppear
 import { createSpeedSignMountGeometry, SPEED_SIGN_ASSEMBLY } from './speedSignAssembly'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
-import { createRoadParkingCollision, splitSummitTerrainCollision, type CollisionMesh } from './roadParkingCollision'
+import { createRoadParkingCollision, splitSummitTerrainCollision, splitSummitTerrainCollisionInSlices, type CollisionMesh, type SummitTerrainCollisionSplit } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainNormalTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
@@ -130,6 +130,16 @@ export interface WorldProps {
   benchmarkForestCellSize?: 64 | 96
   benchmarkTerrainBatchSize?: 384 | 480
   benchmarkIzuChunkSize?: 20 | 40 | 80
+  initialLoadingMode?: 'incremental' | 'synchronous'
+  initialLoadingSliceMs?: number
+}
+
+export type LoadedWorldProps = WorldProps & { onPrepared?: () => void }
+
+type PreparedTerrainScene = {
+  terrain: TerrainGeometryResult
+  roadOcclusion?: RoadOcclusion
+  summitCollision: SummitTerrainCollisionSplit
 }
 
 interface SegmentDecoration {
@@ -2363,7 +2373,7 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
-const MappedBuildings = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: ReturnType<typeof createTerrainGeometry> }) => {
+const MappedBuildings = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: TerrainGeometryResult }) => {
   const geometry = useMemo(() => createMappedBuildingGeometry(points, getRouteSegmentIndex(points),
     [terrain.terrain, ...(terrain.distant ? [terrain.distant] : []), terrain.drainage]), [points, terrain])
   const bodyCells = useMemo(() => partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS), [geometry])
@@ -2455,7 +2465,7 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
 }
 
 const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion, batchSize = 384 }: {
-  woodlandMaterial: Material; geometries: ReturnType<typeof createTerrainGeometry>; terrainCollision: CollisionMesh; mobile?: boolean
+  woodlandMaterial: Material; geometries: TerrainGeometryResult; terrainCollision: CollisionMesh; mobile?: boolean
   roadOcclusion?: RoadOcclusion; batchSize?: 384 | 480
 }) => {
   const scene = useThree((state) => state.scene)
@@ -3583,14 +3593,19 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40 }) => {
+const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40, initialLoadingMode = 'incremental', initialLoadingSliceMs = 4, onPrepared }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const gl = useThree(state => state.gl)
+  const scene = useThree(state => state.scene)
   const setDpr = useThree(state => state.setDpr)
   const initialDpr = useThree(state => state.viewport.initialDpr)
   const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
   const sceneryRef = useRef<Group | null>(null)
+  const [preparedTerrain, setPreparedTerrain] = useState<PreparedTerrainScene | null>(null)
+  const [terrainError, setTerrainError] = useState<Error | null>(null)
+  const [mountStage, setMountStage] = useState(0)
+  const terrain = preparedTerrain?.terrain ?? null
   useEffect(() => {
     const mobileViewport = window.matchMedia('(pointer: coarse) and (max-width: 900px)')
     const applyDpr = () => {
@@ -3608,22 +3623,58 @@ const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, qua
     }
   }, [budgetGraphics, gl, initialDpr, setDpr])
   useLayoutEffect(() => {
-    if (!sceneryRef.current) return
+    if (mountStage < 6 || !sceneryRef.current) return
     return pruneSceneryInteractionRaycasts(sceneryRef.current, [LAYERS.INTERACTABLE, LAYERS.GRABBABLE])
-  }, [])
+  }, [mountStage])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
-  const terrain = useMemo(() => createTerrainGeometry(ROAD_RENDER_POINTS, true, budgetGraphics), [budgetGraphics])
-  const roadOcclusion = useMemo(() => budgetGraphics
-    ? createRoadOcclusion(terrain.terrain, ROAD_RENDER_POINTS, getTerrainPlacementGrid(ROAD_RENDER_POINTS))
-    : undefined, [budgetGraphics, terrain])
-  const summitCollision = useMemo(() => {
-    const result = splitSummitTerrainCollision(
-      budgetGraphics ? terrain.collisionSurface ?? terrain.distant ?? terrain.terrain : terrain.terrain, parking,
-    )
-    // Collision arrays now own their compact copy; release the temporary, much larger index.
-    if (budgetGraphics && terrain.collisionSurface) terrain.collisionSurface.setIndex(null)
-    return result
-  }, [budgetGraphics, terrain, parking])
+  useEffect(() => {
+    const controller = new AbortController()
+    setPreparedTerrain(null)
+    setTerrainError(null)
+    const prepare = async () => {
+      const sliceMs = Math.min(8, Math.max(1, initialLoadingSliceMs))
+      const terrain = initialLoadingMode === 'incremental'
+        ? await createTerrainGeometryInSlices(ROAD_RENDER_POINTS, true, budgetGraphics,
+          { maxSliceMs: sliceMs, signal: controller.signal })
+        : createTerrainGeometry(ROAD_RENDER_POINTS, true, budgetGraphics)
+      const roadOcclusion = budgetGraphics
+        ? initialLoadingMode === 'incremental'
+          ? await createRoadOcclusionInSlices(terrain.terrain, ROAD_RENDER_POINTS,
+            getTerrainPlacementGrid(ROAD_RENDER_POINTS), { maxSliceMs: sliceMs, signal: controller.signal })
+          : createRoadOcclusion(terrain.terrain, ROAD_RENDER_POINTS, getTerrainPlacementGrid(ROAD_RENDER_POINTS))
+        : undefined
+      const collisionTerrain = budgetGraphics ? terrain.collisionSurface ?? terrain.distant ?? terrain.terrain : terrain.terrain
+      const summitCollision = initialLoadingMode === 'incremental'
+        ? await splitSummitTerrainCollisionInSlices(collisionTerrain, parking, 12,
+          { maxSliceMs: sliceMs, signal: controller.signal })
+        : splitSummitTerrainCollision(collisionTerrain, parking)
+      // Collision arrays now own their compact copy; release the temporary, much larger index.
+      if (budgetGraphics && terrain.collisionSurface) terrain.collisionSurface.setIndex(null)
+      if (!controller.signal.aborted) setPreparedTerrain({ terrain, roadOcclusion, summitCollision })
+    }
+    void prepare().catch(error => {
+      if (!controller.signal.aborted) setTerrainError(error instanceof Error ? error : new Error(String(error)))
+    })
+    return () => controller.abort()
+  }, [budgetGraphics, initialLoadingMode, initialLoadingSliceMs, parking])
+  const roadOcclusion = preparedTerrain?.roadOcclusion
+  const summitCollision = preparedTerrain?.summitCollision ?? null
+  useEffect(() => {
+    if (!terrain) { setMountStage(0); return }
+    let stage = 0
+    let timer = 0
+    let frame = 0
+    const scheduleNext = () => {
+      frame = window.requestAnimationFrame(() => { timer = window.setTimeout(advance, 0) })
+    }
+    const advance = () => {
+      stage += 1
+      setMountStage(stage)
+      if (stage < 6) scheduleNext()
+    }
+    scheduleNext()
+    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
+  }, [terrain])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
@@ -3636,10 +3687,16 @@ const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, qua
   useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
-    if (!budgetGraphics || !qualityRoot.current) return
+    if (!budgetGraphics || !qualityRoot.current || !terrain || mountStage < 6) return
     const prepared = prepareMobileGraphics(qualityRoot.current, 0, { restoreFullQualityOnDispose: false })
     return () => prepared.dispose()
-  }, [budgetGraphics, terrain])
+  }, [budgetGraphics, mountStage, terrain])
+  useEffect(() => {
+    if (!terrain || !summitCollision || mountStage < 6) return
+    scene.userData.xriftWorldReady = true
+    onPrepared?.()
+    return () => { scene.userData.xriftWorldReady = false }
+  }, [mountStage, onPrepared, scene, summitCollision, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
@@ -3648,9 +3705,12 @@ const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, qua
   ]
   const spawnYaw = spawnFrame.heading * 180 / Math.PI + 180
 
+  if (terrainError) throw terrainError
+  if (!terrain || !summitCollision) return null
+
   return (
     <>
-      <group ref={qualityRoot}>
+      <group ref={qualityRoot} visible={mountStage >= 6}>
       <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
         <AmbientSound root={worldRootRef} />
@@ -3661,36 +3721,45 @@ const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, qua
         <group ref={sceneryRef} name="non-interactive-scenery">
           <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside}
             mobile={budgetGraphics} roadOcclusion={roadOcclusion} batchSize={benchmarkTerrainBatchSize} />
-          {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
-          <DistantLandscape />
-          <FujiLandscape worldRootRef={worldRootRef} />
-          <IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} />
-          <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} mobile={budgetGraphics} />
-          <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
-          <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
-          <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
-          <DigitalTower points={ROAD_RENDER_POINTS} />
-          <MappedBuildings points={ROAD_RENDER_POINTS} terrain={terrain} />
-          <CurveWarningSigns points={ROAD_RENDER_POINTS} />
-          <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
-          {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
-          {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
-          <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
-          <ObservedPerformingArtsParkSign points={ROAD_RENDER_POINTS} />
-          <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
-          <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
-          <UtilityPoles points={ROAD_RENDER_POINTS} />
-          {budgetGraphics && <MobileRoadsideGrass points={ROAD_RENDER_POINTS} />}
-          {budgetGraphics ? <MobileForest points={ROAD_RENDER_POINTS} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} /> :
-            <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />}
-          {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}
-          {!budgetGraphics && <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />}
-          <KilometerPosts points={ROAD_RENDER_POINTS} />
-          <Tunnel points={ROAD_RENDER_POINTS} />
-          <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
+          {mountStage >= 1 && <>
+            {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
+            <DistantLandscape />
+            <FujiLandscape worldRootRef={worldRootRef} />
+            <IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} />
+            <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} mobile={budgetGraphics} />
+            <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+          </>}
+          {mountStage >= 2 && <>
+            <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
+            <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
+            <DigitalTower points={ROAD_RENDER_POINTS} />
+            <MappedBuildings points={ROAD_RENDER_POINTS} terrain={terrain} />
+          </>}
+          {mountStage >= 3 && <>
+            <CurveWarningSigns points={ROAD_RENDER_POINTS} />
+            <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
+            {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
+            {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
+            <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
+            <ObservedPerformingArtsParkSign points={ROAD_RENDER_POINTS} />
+            <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
+            <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
+            <UtilityPoles points={ROAD_RENDER_POINTS} />
+          </>}
+          {mountStage >= 4 && budgetGraphics && <MobileRoadsideGrass points={ROAD_RENDER_POINTS} />}
+          {mountStage >= 5 && (budgetGraphics
+            ? <MobileForest points={ROAD_RENDER_POINTS} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} />
+            : <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />)}
+          {mountStage >= 6 && <>
+            {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}
+            {!budgetGraphics && <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />}
+            <KilometerPosts points={ROAD_RENDER_POINTS} />
+            <Tunnel points={ROAD_RENDER_POINTS} />
+            <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
+          </>}
         </group>
 
-        <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />
+        {mountStage >= 6 && <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />}
       </group>
       </group>
     </>
@@ -3698,6 +3767,6 @@ const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, qua
 }
 
 // 高品質へ戻すときは、破棄済みのモバイル用テクスチャを再利用せず世界を作り直す。
-export const World: React.FC<WorldProps> = (props) => (
+export const World: React.FC<LoadedWorldProps> = (props) => (
   <WorldScene key={props.quality === 'full' ? 'full-quality' : 'budget-quality'} {...props} />
 )

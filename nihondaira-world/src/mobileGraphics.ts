@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, DataUtils, Float16BufferAttribute, InstancedBufferGeometry, Vector3, type Material, type Mesh, type Object3D, type Texture } from 'three'
 import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
 export const ROAD_OCCLUSION_MAX_DISTANCE_METERS = 700
@@ -177,19 +178,32 @@ const makeRoadOcclusion = (points: readonly RoadPoint[], route: RouteSegmentInde
   }
 }
 
-// 遮蔽判定が必要とする高さだけを保持し、巨大な地形属性を描画後まで抱えない。
-export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly RoadPoint[], grid: {
+type RoadOcclusionGrid = {
   minX: number; minZ: number; stepX: number; stepZ: number; cellsX: number; cellsZ: number
-}) => {
+}
+type RoadOcclusionFn = ReturnType<typeof makeRoadOcclusion>
+
+// 遮蔽判定が必要とする高さだけを保持し、巨大な地形属性を描画後まで抱えない。
+function* createRoadOcclusionSteps(terrain: BufferGeometry, points: readonly RoadPoint[], grid: RoadOcclusionGrid): Generator<void, RoadOcclusionFn, undefined> {
   const p = terrain.getAttribute('position'), route = getRouteSegmentIndex(points)
   const { cellsX, cellsZ, stepX, stepZ, minX, minZ } = grid
   const minima = new Float32Array(cellsX * cellsZ)
   const gridHeights = new Float32Array((cellsX + 1) * (cellsZ + 1))
   const vertex = (x: number, z: number) => z * (cellsX + 1) + x
-  for (let z = 0; z <= cellsZ; z++) for (let x = 0; x <= cellsX; x++) gridHeights[vertex(x, z)] = p.getY(vertex(x, z))
-  for (let z = 0; z < cellsZ; z++) for (let x = 0; x < cellsX; x++) {
-    const a = vertex(x, z)
-    minima[z * cellsX + x] = Math.min(gridHeights[a], gridHeights[a + 1], gridHeights[a + cellsX + 1], gridHeights[a + cellsX + 2])
+  for (let z = 0; z <= cellsZ; z++) {
+    for (let x = 0; x <= cellsX; x++) {
+      gridHeights[vertex(x, z)] = p.getY(vertex(x, z))
+      if ((x + 1) % 16 === 0) yield
+    }
+    yield
+  }
+  for (let z = 0; z < cellsZ; z++) {
+    for (let x = 0; x < cellsX; x++) {
+      const a = vertex(x, z)
+      minima[z * cellsX + x] = Math.min(gridHeights[a], gridHeights[a + 1], gridHeights[a + cellsX + 1], gridHeights[a + cellsX + 2])
+      if ((x + 1) % 16 === 0) yield
+    }
+    yield
   }
   // 細分点や路肩の低い頂点も含め、格子の下限を求める。
   for (let i = (cellsX + 1) * (cellsZ + 1); i < p.count; i++) {
@@ -198,9 +212,18 @@ export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly Ro
       const iCell = z * cellsX + x
       minima[iCell] = Math.min(minima[iCell], p.getY(i))
     }
+    if ((i + 1) % 1024 === 0) yield
   }
   return makeRoadOcclusion(points, route, grid, minima, gridHeights)
 }
+
+export const createRoadOcclusion = (terrain: BufferGeometry, points: readonly RoadPoint[], grid: RoadOcclusionGrid) =>
+  finishIncrementalBuild(createRoadOcclusionSteps(terrain, points, grid))
+
+export const createRoadOcclusionInSlices = (
+  terrain: BufferGeometry, points: readonly RoadPoint[], grid: RoadOcclusionGrid,
+  options: { maxSliceMs?: number; signal?: AbortSignal; onSliceComplete?: (durationMs: number) => void } = {},
+) => runIncrementalBuild(createRoadOcclusionSteps(terrain, points, grid), options)
 
 export type RoadOcclusion = ReturnType<typeof createRoadOcclusion>
 

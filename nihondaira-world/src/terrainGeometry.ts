@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Float32BufferAttribute } from 'three'
+import { BufferAttribute, BufferGeometry } from 'three'
 import { WORLD_CONFIG } from './constants'
 import { getRouteSegmentIndex } from './routeSpatialIndex'
 import { getTerrainHeight } from './terrainHeight'
@@ -11,10 +11,55 @@ import { createDrainageGeometry } from './terrainShoulder'
 import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import type { RoadPoint } from './route'
-import { createDistantTerrainGeometry } from './terrainSimplification'
-import { createBudgetTerrainGeometry } from './terrainBudget'
+import { createDistantTerrainGeometrySteps } from './terrainSimplification'
+import { createBudgetTerrainGeometrySteps } from './terrainBudget'
+import { copyFloat32Steps, copyUint32Steps, finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
-export const createTerrainGeometry = (points: readonly RoadPoint[], includeDistant = false, budget = false) => {
+export type TerrainGeometryResult = {
+  terrain: BufferGeometry
+  drainage: BufferGeometry
+  distant: BufferGeometry | null
+  canopySurface: BufferGeometry | null
+  collisionSurface: BufferGeometry | null
+}
+
+function* computeTerrainNormalsSteps(geometry: BufferGeometry): Generator<void, void, undefined> {
+  const position = geometry.getAttribute('position'), index = geometry.getIndex()
+  if (!index) throw new Error('地形法線を生成するインデックスがありません')
+  const normals = new Float32Array(position.count * 3)
+  for (let triangle = 0; triangle < index.count; triangle += 3) {
+    const a = index.getX(triangle), b = index.getX(triangle + 1), c = index.getX(triangle + 2)
+    const abx = position.getX(a) - position.getX(b)
+    const aby = position.getY(a) - position.getY(b)
+    const abz = position.getZ(a) - position.getZ(b)
+    const cbx = position.getX(c) - position.getX(b)
+    const cby = position.getY(c) - position.getY(b)
+    const cbz = position.getZ(c) - position.getZ(b)
+    const nx = cby * abz - cbz * aby
+    const ny = cbz * abx - cbx * abz
+    const nz = cbx * aby - cby * abx
+    for (const vertex of [a, b, c]) {
+      const offset = vertex * 3
+      normals[offset] += nx
+      normals[offset + 1] += ny
+      normals[offset + 2] += nz
+    }
+    if ((triangle / 3 + 1) % 512 === 0) yield
+  }
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3))
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    const offset = vertex * 3
+    const length = Math.hypot(normals[offset], normals[offset + 1], normals[offset + 2]) || 1
+    normals[offset] /= length
+    normals[offset + 1] /= length
+    normals[offset + 2] /= length
+    if ((vertex + 1) % 4096 === 0) yield
+  }
+}
+
+export function* createTerrainGeometrySteps(
+  points: readonly RoadPoint[], includeDistant = false, budget = false,
+): Generator<void, TerrainGeometryResult, undefined> {
   const routeSegmentIndex = getRouteSegmentIndex(points)
   const grid = getTerrainPlacementGrid(points)
   const { cellsX, cellsZ } = grid
@@ -32,7 +77,9 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
       vertices.push(x, getTerrainMeshVertexHeight(x, z, points, routeSegmentIndex, terrainSample), z)
       roadDistances.push(terrainSample.distanceToRoad)
       roadClearances.push(getTerrainCutClearance(x, z, points, terrainSample))
+      if ((xIndex + 1) % 4 === 0) yield
     }
+    yield
   }
 
   const addedGridVertices = new Map<number, number>()
@@ -109,7 +156,9 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
       for (const [a, b, c] of getTerrainCellTriangles(grid, xIndex, zIndex, points, routeSegmentIndex)) {
         appendTerrainTriangle([vertex(a), vertex(b), vertex(c)])
       }
+      if ((xIndex + 1) % 4 === 0) yield
     }
+    yield
   }
   if (cellStarts) cellStarts[cellsX * cellsZ] = indices.length
 
@@ -119,15 +168,14 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
   const drainageGeometry = createDrainageGeometry(vertices, channelIndices, channelUvs)
 
   const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  // setAttribute() has copied the source values. Drop the large staging arrays before
-  // allocating normals and the simplified terrain variants.
+  geometry.setAttribute('position', new BufferAttribute(yield* copyFloat32Steps(vertices), 3))
+  // Drop the large staging arrays before allocating normals and simplified terrain variants.
   vertices = []
-  geometry.setIndex(indices)
+  geometry.setIndex(new BufferAttribute(yield* copyUint32Steps(indices), 1))
   indices = []
   roadClearances = []
   clippedEdgeVertices = new Map()
-  geometry.computeVertexNormals()
+  yield* computeTerrainNormalsSteps(geometry)
   const normals = geometry.getAttribute('normal')
   const position = geometry.getAttribute('position')
   const uvs = new Float32Array(position.count * 2)
@@ -143,11 +191,31 @@ export const createTerrainGeometry = (points: readonly RoadPoint[], includeDista
     colors[index * 3] = tint[0] * landUse[0] * vegetation[0] * slope[0]
     colors[index * 3 + 1] = tint[1] * landUse[1] * vegetation[1] * slope[1]
     colors[index * 3 + 2] = tint[2] * landUse[2] * vegetation[2] * slope[2]
+    if ((index + 1) % 256 === 0) yield
   }
   geometry.setAttribute('uv', new BufferAttribute(uvs, 2))
   geometry.setAttribute('color', new BufferAttribute(colors, 3))
-  const distant = cellStarts ? (budget ? createBudgetTerrainGeometry : createDistantTerrainGeometry)(geometry, cellsX, cellsZ, cellStarts, roadDistances) : null
-  const canopySurface = cellStarts && budget ? createBudgetTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances, 'canopy') : null
-  const collisionSurface = cellStarts && budget ? createBudgetTerrainGeometry(geometry, cellsX, cellsZ, cellStarts, roadDistances, 'collision') : null
+  let distant: BufferGeometry | null = null
+  if (cellStarts) distant = yield* (budget
+    ? createBudgetTerrainGeometrySteps(geometry, cellsX, cellsZ, cellStarts, roadDistances)
+    : createDistantTerrainGeometrySteps(geometry, cellsX, cellsZ, cellStarts, roadDistances))
+  let canopySurface: BufferGeometry | null = null
+  let collisionSurface: BufferGeometry | null = null
+  if (cellStarts && budget) {
+    canopySurface = yield* createBudgetTerrainGeometrySteps(geometry, cellsX, cellsZ, cellStarts, roadDistances, 'canopy')
+    collisionSurface = yield* createBudgetTerrainGeometrySteps(geometry, cellsX, cellsZ, cellStarts, roadDistances, 'collision')
+  }
   return { terrain: geometry, drainage: drainageGeometry, distant, canopySurface, collisionSurface }
+}
+
+export const createTerrainGeometry = (points: readonly RoadPoint[], includeDistant = false, budget = false) => {
+  return finishIncrementalBuild(createTerrainGeometrySteps(points, includeDistant, budget))
+}
+
+export const createTerrainGeometryInSlices = async (
+  points: readonly RoadPoint[], includeDistant = false, budget = false,
+  options: { maxSliceMs?: number; signal?: AbortSignal; onSliceComplete?: (durationMs: number) => void;
+    onStepComplete?: (durationMs: number, stepIndex: number) => void } = {},
+): Promise<TerrainGeometryResult> => {
+  return runIncrementalBuild(createTerrainGeometrySteps(points, includeDistant, budget), options)
 }

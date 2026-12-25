@@ -599,7 +599,7 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
     if (traceBench) { previousFrameStart.current = frameStart.current; frameStart.current = performance.now() }
   }, -1000)
   useFrame(({ camera, gl, scene }) => {
-    if (!prewarmRoute || routePrewarmState.ready) return
+    if (!scene.userData.xriftWorldReady || !prewarmRoute || routePrewarmState.ready) return
     scene.userData.xriftRouteWarmupSkipShadowUpdate = false
     if (gl.xr.isPresenting) {
       if (routePrewarmCamera.current) {
@@ -654,9 +654,9 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
         gpuQueryPending: number; gpuQuerySkipped: number; gpuQueryDisjoint: number } }>, done: false })
   const cameraMotion = useRef({ distance: stations[0], direction: null as number | null })
   // 移動カメラはワールドのフレーム処理より先に更新し、同じ視点で可視判定する。
-  useFrame(({ camera }) => {
+  useFrame(({ camera, scene }) => {
     const current = state.current
-    if (current.done || (prewarmRoute && !routePrewarmState.ready)) return
+    if (!scene.userData.xriftWorldReady || current.done || (prewarmRoute && !routePrewarmState.ready)) return
     const view = views[current.station]
     if (current.frame === 0) {
       current.stationStart = performance.now()
@@ -683,7 +683,7 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
   }, -100)
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
-    if (current.done) return
+    if (!scene.userData.xriftWorldReady || current.done) return
     if (precompileScene && !shaderPrecompileState.ready) return
     if (prewarmRoute && !routePrewarmState.ready) {
       if (routePrewarmState.startedAt === null) routePrewarmState.startedAt = performance.now()

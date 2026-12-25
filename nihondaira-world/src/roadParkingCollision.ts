@@ -1,12 +1,14 @@
 import type { BufferGeometry } from 'three'
 import type { createSummitParkingSurface } from './summitParkingSurface'
+import { copyFloat32Steps, copyUint32Steps, finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 export type CollisionMesh = [Float32Array, Uint32Array]
+export type SummitTerrainCollisionSplit = { outside: CollisionMesh; patch: CollisionMesh }
 
 // 駐車場周辺の地形を道路と同じ衝突面へまとめ、接地センサーの重複終了を防ぐ。
-export const splitSummitTerrainCollision = (
+function* splitSummitTerrainCollisionSteps(
   terrain: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, margin = 12,
-) => {
+): Generator<void, SummitTerrainCollisionSplit, undefined> {
   const position = terrain.getAttribute('position'), index = terrain.getIndex()!
   const p = parking.surface.getAttribute('position'), { centerX, centerZ, heading } = parking.layout
   const cos = Math.cos(heading), sin = Math.sin(heading)
@@ -47,12 +49,26 @@ export const splitSummitTerrainCollision = (
       && Math.max(az, bz, cz) >= minZ && Math.min(az, bz, cz) <= maxZ) {
       patchIndices.push(patchVertex(a), patchVertex(b), patchVertex(c))
     } else outside.push(outsideVertex(a), outsideVertex(b), outsideVertex(c))
+    if ((i / 3 + 1) % 128 === 0) yield
   }
+  const outsidePositionBuffer = yield* copyFloat32Steps(outsidePositions)
+  const outsideIndexBuffer = yield* copyUint32Steps(outside)
+  const patchPositionBuffer = yield* copyFloat32Steps(patchPositions)
+  const patchIndexBuffer = yield* copyUint32Steps(patchIndices)
   return {
-    outside: [Float32Array.from(outsidePositions), Uint32Array.from(outside)] as CollisionMesh,
-    patch: [Float32Array.from(patchPositions), Uint32Array.from(patchIndices)] as CollisionMesh,
+    outside: [outsidePositionBuffer, outsideIndexBuffer],
+    patch: [patchPositionBuffer, patchIndexBuffer],
   }
 }
+
+export const splitSummitTerrainCollision = (
+  terrain: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, margin = 12,
+) => finishIncrementalBuild(splitSummitTerrainCollisionSteps(terrain, parking, margin))
+
+export const splitSummitTerrainCollisionInSlices = (
+  terrain: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, margin = 12,
+  options: { maxSliceMs?: number; signal?: AbortSignal; onSliceComplete?: (durationMs: number) => void } = {},
+) => runIncrementalBuild(splitSummitTerrainCollisionSteps(terrain, parking, margin), options)
 
 // 道路と駐車場を同じ衝突形状にして、入口で接地判定が途切れるのを防ぐ。
 export const createRoadParkingCollision = (

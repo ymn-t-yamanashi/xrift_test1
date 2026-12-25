@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
-import type { WorldProps } from './World'
+import type { LoadedWorldProps, WorldProps } from './World'
 
 type Stage = 'starting' | 'loading' | 'building' | 'prewarming' | 'ready' | 'error'
 const DEFAULT_WORLD_POSITION: [number, number, number] = [0, 0, 0]
@@ -267,18 +267,17 @@ class WorldLoadBoundary extends Component<{ children: ReactNode; onError: () => 
 }
 
 function MountedWorld({ world: Scene, onReady, ...props }: WorldProps & {
-  world: React.ComponentType<WorldProps>; onReady: () => void
+  world: React.ComponentType<LoadedWorldProps>; onReady: () => void
 }) {
-  useEffect(onReady, [onReady])
-  return <Scene {...props} />
+  return <Scene {...props} onPrepared={onReady} />
 }
 
 export function World(props: WorldProps) {
   const [stage, setStage] = useState<Stage>('starting')
-  const [scene, setScene] = useState<React.ComponentType<WorldProps> | null>(null)
+  const [scene, setScene] = useState<React.ComponentType<LoadedWorldProps> | null>(null)
   const worldRoot = useRef<Group>(null)
   const [dismissed, setDismissed] = useState(false)
-  const pendingScene = useRef<React.ComponentType<WorldProps> | null>(null)
+  const pendingScene = useRef<React.ComponentType<LoadedWorldProps> | null>(null)
   const frames = useRef(0)
   const readyTime = useRef(0)
   const alive = useRef(true)
