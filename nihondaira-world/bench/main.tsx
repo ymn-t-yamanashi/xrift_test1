@@ -74,6 +74,8 @@ const hillsideBench = new URLSearchParams(location.search).get('hillside') === '
 const orchard = new URLSearchParams(location.search).get('orchard') === '1'
 const thicketBench = new URLSearchParams(location.search).get('thicket') === '1'
 const tunnelBench = new URLSearchParams(location.search).get('tunnel') === '1'
+const tunnelComparisonBench = new URLSearchParams(location.search).get('tunnel-comparison') === '1'
+if (tunnelComparisonBench && !tunnelBench) throw new Error('トンネル比較はトンネル計測と組み合わせてください')
 const nativeBench = new URLSearchParams(location.search).get('native') === '1'
 const quickBench = nativeBench && new URLSearchParams(location.search).get('quick') === '1'
 const enduranceBench = nativeBench && new URLSearchParams(location.search).get('endurance') === '1'
@@ -198,7 +200,9 @@ function ProgramQueryProbe() {
 }
 
 const nativeDuration = enduranceBench ? 30000 : quickBench ? 5000 : 30000
-const baseStations = tunnelBench ? [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
+const baseStations = tunnelBench ? tunnelComparisonBench
+  ? [TUNNEL.fromMeters - 62, TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12, TUNNEL.toMeters + 62]
+  : [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
   : thicketBench ? [1190, 3700, 4215] : hillsideBench ? [3200, 4215, 6200] : orchard ? [2249, 2294, 2300] : vegetation ? [696, 3400, 6641.735]
   : widthTransition ? [5699.113, 5719.113, 5739.113] : [2288, 3400, 4560]
 if (selectedStation !== undefined) baseStations.splice(0, baseStations.length, selectedStation)

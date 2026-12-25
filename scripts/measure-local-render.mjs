@@ -12,6 +12,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const quick = process.argv.includes('--native-quick')
 const throughput = process.argv.includes('--native-throughput')
 const native = quick || throughput || process.argv.includes('--native')
+const tunnelComparison = process.argv.includes('--tunnel-comparison')
+if (tunnelComparison && !native) throw new Error('--tunnel-comparison にはネイティブ計測モードが必要です')
 if (process.argv.includes('--scene-tree') && !quick) throw new Error('--scene-tree は予備計測専用です')
 const traceIndex = process.argv.indexOf('--chrome-trace')
 const tracePath = traceIndex < 0 ? null : process.argv[traceIndex + 1]
@@ -151,7 +153,8 @@ const receiver = createServer((request, response) => {
         || !Array.isArray(report.routePrewarm.distances) || report.routePrewarm.distances.length < 2)) {
         throw new Error('経路の事前描画検証に失敗しました: ' + JSON.stringify(report.routePrewarm))
       }
-      const stationCount = traceFirst ? 1 : stationRepetitions ?? (stationOverride !== undefined ? 1 : native && !quick ? 9 : 3)
+      const baseStationCount = tunnelComparison ? 5 : 3
+      const stationCount = traceFirst ? 1 : stationRepetitions ?? (stationOverride !== undefined ? 1 : baseStationCount * (native && !quick ? 3 : 1))
       if (!Array.isArray(report.results) || report.results.length !== stationCount
         || report.results.some(({ metrics }) => !Number.isFinite(metrics?.frameMeanMs) || metrics.drawCalls <= 0)
         || (routeWindow && report.results.some(({ routeWindow: measured }) => !Number.isInteger(measured?.frames)
@@ -205,8 +208,19 @@ try {
   }
   if (!ready) throw new Error('Viteの起動を確認できません')
   const endpoint = `http://127.0.0.1:${reportPort}/report/${token}`
-  const url = `http://127.0.0.1:${port}/bench/?report=${encodeURIComponent(endpoint)}${process.argv.includes('--walking') ? '&walking=1' : ''}${process.argv.includes('--jump') ? '&jump=1' : ''}${process.argv.includes('--diagnose') ? '&diagnose=1' : ''}${process.argv.includes('--shadow-cache') ? '&shadow-cache=cache' : ''}${process.argv.includes('--shadow-always') ? '&shadow-cache=always' : ''}${process.argv.includes('--shadow-validate') ? '&shadow-cache=validate' : ''}${process.argv.includes('--width-transition') ? '&width-transition=1' : ''}${process.argv.includes('--vegetation') ? '&vegetation=1' : ''}${process.argv.includes('--hillside') ? '&hillside=1' : ''}${process.argv.includes('--orchard') ? '&orchard=1' : ''}${process.argv.includes('--tunnel') ? '&tunnel=1' : ''}${process.argv.includes('--thicket') ? '&thicket=1' : ''}`
-  const browserUrl = new URL(url)
+  const browserUrl = new URL(`http://127.0.0.1:${port}/bench/`)
+  browserUrl.searchParams.set('report', endpoint)
+  for (const [flag, key, value] of [
+    ['--walking', 'walking', '1'], ['--jump', 'jump', '1'], ['--diagnose', 'diagnose', '1'],
+    ['--shadow-cache', 'shadow-cache', 'cache'], ['--shadow-always', 'shadow-cache', 'always'],
+    ['--shadow-validate', 'shadow-cache', 'validate'], ['--width-transition', 'width-transition', '1'],
+    ['--vegetation', 'vegetation', '1'], ['--hillside', 'hillside', '1'], ['--orchard', 'orchard', '1'],
+    ['--tunnel', 'tunnel', '1'], ['--thicket', 'thicket', '1'],
+  ]) if (process.argv.includes(flag)) browserUrl.searchParams.set(key, value)
+  if (tunnelComparison) {
+    browserUrl.searchParams.set('tunnel', '1')
+    browserUrl.searchParams.set('tunnel-comparison', '1')
+  }
   if (native) browserUrl.searchParams.set('native', '1')
   if (process.argv.includes('--memory')) browserUrl.searchParams.set('memory', '1')
   if (process.argv.includes('--mobile')) browserUrl.searchParams.set('mobile', '1')
@@ -256,7 +270,7 @@ try {
   if (native) {
     const budgetMs = 1000 / 120
     const assessment = traceDiagnostic ? 'hold' : assessNativeRender(report.results, { quick, hardware: report.native?.hardware })
-    const scope = motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
+    const scope = tunnelComparison ? 'トンネル前後5地点' : motion ? (motion === 'walk' ? '徒歩速度の移動カメラ' : '飛行速度の移動カメラ') : '固定3地点'
     const sampleScope = traceFirst ? '・1地点・診断'
       : stationRepetitions !== undefined ? `・1地点・${stationRepetitions}回`
       : stationOverride !== undefined ? (quick ? '・1地点・予備計測' : '・1地点・1回')

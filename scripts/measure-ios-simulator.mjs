@@ -11,12 +11,15 @@ const execute = promisify(execFile)
 const device = process.argv[2]
 const endurance = process.argv.includes('--endurance')
 const prewarmRoute = process.argv.includes('--prewarm-route')
+const tunnelComparison = process.argv.includes('--tunnel-comparison')
+const tunnel = process.argv.includes('--tunnel') || tunnelComparison
+const expectedStationCount = tunnelComparison ? 5 : 3
 const motion = process.argv.includes('--motion-walk') ? 'walk' : 'fly'
 if (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly')) {
   throw new Error('徒歩・飛行の計測方式は1つだけ指定してください')
 }
 if (process.platform !== 'darwin' || !device || !/^[0-9a-f-]{36}$/i.test(device)) {
-  throw new Error('使い方: node scripts/measure-ios-simulator.mjs <起動済みシミュレータのUUID>')
+  throw new Error('使い方: node scripts/measure-ios-simulator.mjs <起動済みシミュレータのUUID> [--endurance] [--prewarm-route] [--motion-walk|--motion-fly] [--tunnel|--tunnel-comparison]')
 }
 const devices = JSON.parse((await execute('xcrun', ['simctl', 'list', 'devices', 'booted', '--json'])).stdout)
 if (!Object.values(devices.devices).flat().some(entry => entry.udid === device && entry.state === 'Booted')) {
@@ -43,7 +46,7 @@ const receiver = createServer((request, response) => {
         console.error('iOSシミュレータ計測エラー:', JSON.stringify(report))
         throw new Error(report.error)
       }
-      if (!Array.isArray(report.results) || report.results.length !== 3
+      if (!Array.isArray(report.results) || report.results.length !== expectedStationCount
         || report.guardrailChecks?.length !== 6 || !Number.isFinite(report.mobileEstimate?.totalBytes)
         || !Number.isFinite(report.gpuMemory?.peak) || !Number.isFinite(report.gpuMemory?.framebufferEstimate)
         || (prewarmRoute && (!report.routePrewarm?.ready || !Number.isFinite(report.routePrewarm.durationMs)
@@ -83,10 +86,12 @@ try {
   }
   if (endurance) url.searchParams.set('endurance', '1')
   if (prewarmRoute) url.searchParams.set('prewarm-route', '1')
+  if (tunnel) url.searchParams.set('tunnel', '1')
+  if (tunnelComparison) url.searchParams.set('tunnel-comparison', '1')
   await execute('xcrun', ['simctl', 'openurl', device, url.href])
   timer = setTimeout(() => rejectReport(new Error('Safariの計測結果を受信できませんでした')), 300000)
   const report = await reportPromise
-  console.log(JSON.stringify({ device, scope: 'iOSシミュレータのSafari・実機の保証なし', endurance, motion,
+  console.log(JSON.stringify({ device, scope: 'iOSシミュレータのSafari・実機の保証なし', endurance, prewarmRoute, tunnel, tunnelComparison, motion,
     viewport: report.viewport, pixelRatio: report.pixelRatio, renderer: report.native?.renderer,
     routePrewarm: report.routePrewarm,
     gpuMemory: report.gpuMemory, mobileEstimate: report.mobileEstimate, shaderErrors: report.shaderErrors,
