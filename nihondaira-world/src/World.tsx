@@ -1117,18 +1117,32 @@ const ObservedSharpCurveSigns = ({ points }: { points: readonly RoadPoint[] }) =
 }
 
 const makePavementNumberTextureInSlices = async (text: string, color: string, seed: number, signal: AbortSignal) => {
+  const startedAt = performance.now()
+  const trace = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('frame-trace')
+  const record = (phase: string, from: number, to: number) => {
+    if (trace) performance.measure(`xrift-pavement-${phase}-${seed}`, { start: from, end: to })
+  }
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 512
-  const context = canvas.getContext('2d')
+  const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return null
 
+  let phaseStartedAt = performance.now()
   drawPavementNumber(context, text, color, canvas.width)
+  record('draw', phaseStartedAt, performance.now())
+  phaseStartedAt = performance.now()
   const image = context.getImageData(0, 0, canvas.width, canvas.height)
+  record('readback', phaseStartedAt, performance.now())
+  phaseStartedAt = performance.now()
   await applyPavementNumberWearInSlices(image.data, canvas.width, canvas.height, seed,
     { maxSliceMs: 2, signal })
+  record('wear', phaseStartedAt, performance.now())
   if (signal.aborted) return null
+  phaseStartedAt = performance.now()
   context.putImageData(image, 0, 0)
+  record('upload', phaseStartedAt, performance.now())
+  record('total', startedAt, performance.now())
 
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace

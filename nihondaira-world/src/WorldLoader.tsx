@@ -27,7 +27,18 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
   const active = useRef(true)
   const initialViewReady = useRef(false)
   const warmupStartedAt = useRef<number | null>(null)
+  const sampleRenderMs = useRef<number[]>([])
+  const sampleGapMs = useRef<number[]>([])
+  const lastSampleRenderedAt = useRef<number | null>(null)
+  const shaderCompileStarted = useRef(false)
+  const shaderCompileReady = useRef(false)
+  const shaderCompileTiming = useRef<{
+    callMs: number; waitMs: number; materialCount: number; trackedProgramCount: number
+    skippedProgramCount: number; pendingProgramCount: number; parallelCompile: boolean
+  } | null>(null)
   const scene = useThree(state => state.scene)
+  const renderer = useThree(state => state.gl)
+  const camera = useThree(state => state.camera)
   const initialPose = useRef<{
     camera: Camera; parent: Camera['parent']; position: Vector3; quaternion: Quaternion
     worldPosition: Vector3; worldQuaternion: Quaternion
@@ -90,6 +101,70 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     }
     camera.updateMatrixWorld()
   }, [])
+  const recordWarmup = useCallback(() => {
+    scene.userData.xriftRouteWarmup = {
+      sampleCount: samples.current?.length ?? 0,
+      renderedSamples: sampleRenderMs.current.length,
+      durationMs: warmupStartedAt.current === null ? 0 : performance.now() - warmupStartedAt.current,
+      sampleRenderMs: [...sampleRenderMs.current],
+      sampleGapMs: [...sampleGapMs.current],
+      shaderCompile: shaderCompileTiming.current,
+    }
+  }, [scene])
+  useEffect(() => {
+    const world = root.current
+    if (!loaded || !world || shaderCompileStarted.current) return
+    shaderCompileStarted.current = true
+    const visible = world.visible
+    world.visible = true
+    const startedAt = performance.now()
+    let cancelled = false
+    try {
+      const materials = renderer.compile(world, camera, scene)
+      const callMs = performance.now() - startedAt
+      const parallelCompile = renderer.extensions.has('KHR_parallel_shader_compile')
+      if (parallelCompile) renderer.getContext().flush()
+      const programs = [...materials].flatMap(material => {
+        const properties = renderer.properties.get(material) as {
+          currentProgram?: { isReady?: () => boolean }
+        }
+        return typeof properties.currentProgram?.isReady === 'function' ? [properties.currentProgram] : []
+      })
+      const waitStartedAt = performance.now()
+      const finishCompile = (pendingProgramCount: number) => {
+        shaderCompileTiming.current = {
+          callMs, waitMs: performance.now() - waitStartedAt, materialCount: materials.size,
+          trackedProgramCount: programs.length, skippedProgramCount: materials.size - programs.length,
+          pendingProgramCount, parallelCompile,
+        }
+        shaderCompileReady.current = true
+      }
+      if (!parallelCompile || programs.length === 0) {
+        finishCompile(0)
+      } else {
+        const checkReady = () => {
+          if (cancelled) return
+          const pendingProgramCount = programs.filter(program => program.isReady?.() !== true).length
+          if (pendingProgramCount === 0 || performance.now() - waitStartedAt >= 3000) {
+            finishCompile(pendingProgramCount)
+            return
+          }
+          window.requestAnimationFrame(checkReady)
+        }
+        window.requestAnimationFrame(checkReady)
+      }
+    } catch {
+      world.visible = visible
+      active.current = false
+      onError()
+      return
+    }
+    world.visible = visible
+    return () => {
+      cancelled = true
+      shaderCompileStarted.current = false
+    }
+  }, [camera, loaded, onError, renderer, root, scene])
   useEffect(() => {
     // React StrictMode can replay effects after a warm-up frame has started.
     if (active.current && initialPose.current && root.current) root.current.visible = false
@@ -104,20 +179,17 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     if (!active.current) return
     restoreCamera(camera)
     if (root.current) root.current.visible = true
-    scene.userData.xriftRouteWarmup = {
-      sampleCount: samples.current?.length ?? 0,
-      renderedSamples: sampleIndex.current,
-      durationMs: warmupStartedAt.current === null ? 0 : performance.now() - warmupStartedAt.current,
-    }
+    recordWarmup()
     active.current = false
     onComplete()
-  }, [onComplete, restoreCamera, root, scene])
+  }, [onComplete, recordWarmup, restoreCamera, root])
 
   // LOD判定より前に視点を移す。通常描画の優先度は奪わない。
   useFrame(({ camera, gl, scene }) => {
     scene.userData.xriftRouteWarmupSkipShadowUpdate = false
     if (!active.current) return
     if (warmupStartedAt.current === null) warmupStartedAt.current = performance.now()
+    if (!shaderCompileReady.current) return
     if (initialPose.current && initialPose.current.camera !== camera) {
       finish(initialPose.current.camera)
       return
@@ -151,12 +223,15 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
   // 既定framebufferを1px scissorで描き、本番と同じ出力設定を保ちながらピクセル処理を絞る。
   useFrame(({ camera, gl, scene }) => {
     if (!active.current || !loaded || !samples.current) return
+    if (!shaderCompileReady.current) return
     if (gl.xr.isPresenting) { finish(camera); return }
     const finalInitialView = initialViewReady.current && sampleIndex.current >= samples.current.length
     if (sampleIndex.current >= samples.current.length && !finalInitialView) return
     if (sampleIndex.current > 0 && !finalInitialView) {
       scene.userData.xriftRouteWarmupSkipShadowUpdate = true
     }
+    const renderStartedAt = performance.now()
+    if (lastSampleRenderedAt.current !== null) sampleGapMs.current.push(renderStartedAt - lastSampleRenderedAt.current)
     const viewport = gl.getViewport(new Vector4())
     const scissor = gl.getScissor(new Vector4())
     const scissorTest = gl.getScissorTest()
@@ -175,6 +250,9 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       gl.setScissor(scissor)
       gl.setScissorTest(scissorTest)
     }
+    const renderCompletedAt = performance.now()
+    sampleRenderMs.current.push(renderCompletedAt - renderStartedAt)
+    lastSampleRenderedAt.current = renderCompletedAt
     if (failed) {
       scene.userData.xriftRouteWarmupSkipShadowUpdate = false
       restoreCamera(camera)
@@ -187,6 +265,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     scene.userData.xriftRouteWarmupSkipShadowUpdate = true
     queueMicrotask(() => { scene.userData.xriftRouteWarmupSkipShadowUpdate = false })
     if (finalInitialView) {
+      recordWarmup()
       active.current = false
       onComplete()
     } else {
