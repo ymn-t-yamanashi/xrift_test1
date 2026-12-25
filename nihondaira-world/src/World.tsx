@@ -3585,9 +3585,28 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
 
 const WorldScene: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40 }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
+  const gl = useThree(state => state.gl)
+  const setDpr = useThree(state => state.setDpr)
+  const initialDpr = useThree(state => state.viewport.initialDpr)
   const qualityRoot = useRef<Group>(null)
   const worldRootRef = useRef<Group | null>(null)
   const sceneryRef = useRef<Group | null>(null)
+  useEffect(() => {
+    const mobileViewport = window.matchMedia('(pointer: coarse) and (max-width: 900px)')
+    const applyDpr = () => {
+      // XR owns its framebuffer resolution. Re-evaluate inline rendering after the session ends.
+      if (gl.xr.isPresenting) return
+      setDpr(budgetGraphics && mobileViewport.matches ? Math.min(initialDpr, 1.5) : initialDpr)
+    }
+    applyDpr()
+    mobileViewport.addEventListener('change', applyDpr)
+    gl.xr.addEventListener('sessionend', applyDpr)
+    return () => {
+      mobileViewport.removeEventListener('change', applyDpr)
+      gl.xr.removeEventListener('sessionend', applyDpr)
+      if (!gl.xr.isPresenting) setDpr(initialDpr)
+    }
+  }, [budgetGraphics, gl, initialDpr, setDpr])
   useLayoutEffect(() => {
     if (!sceneryRef.current) return
     return pruneSceneryInteractionRaycasts(sceneryRef.current, [LAYERS.INTERACTABLE, LAYERS.GRABBABLE])
