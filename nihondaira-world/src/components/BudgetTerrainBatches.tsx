@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Vector3, type BufferGeometry, type Group, type Mesh } from 'three'
 import { createStaticGeometryBatches, mergeStaticGeometryEntries, type StaticGeometryEntry } from '../staticGeometryBatches'
-import { isOccludedFromAllViews, type RoadOcclusion } from '../mobileGraphics'
+import { isOccludedFromAllViews, ROAD_OCCLUSION_MAX_DISTANCE_METERS, type RoadOcclusion } from '../mobileGraphics'
 import { cacheStaticMeshGroup } from '../staticMeshGroup'
 import { addSceneBeforeRender, isSceneBeforeRenderActive } from '../sceneBeforeRender'
 import { createMultiViewFrustum } from '../geometryVisibility'
@@ -103,7 +103,8 @@ export const BudgetTerrainBatches = ({ entries, roadOcclusion, batchSize = 384, 
           const moved = !cached || (cameraPosition.x - cached.x) ** 2
             + (cameraPosition.y - cached.y) ** 2 + (cameraPosition.z - cached.z) ** 2 >= 0.25
           let blocked = cached?.blocked ?? false
-          if (!roadOcclusion || distance < 65 || distance > 495 || (renderer.xr.isPresenting && eyeCount === 0)) {
+          if (!roadOcclusion || distance < 65 || distance > ROAD_OCCLUSION_MAX_DISTANCE_METERS - 5
+            || (renderer.xr.isPresenting && eyeCount === 0)) {
             blocked = false
             occlusionByMesh.set(mesh, { x: cameraPosition.x, y: cameraPosition.y, z: cameraPosition.z, blocked })
           } else if (moved) {

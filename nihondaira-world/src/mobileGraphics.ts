@@ -3,6 +3,7 @@ import { getRouteSegmentIndex, getNearestRouteProjection, type RouteSegmentIndex
 import type { RoadPoint } from './route'
 
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
+export const ROAD_OCCLUSION_MAX_DISTANCE_METERS = 700
 export const MOBILE_TEXTURE_MAX_SIZE = 96
 let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; sourceCpuBytesReleased: number; sourceTextureCpuBytesRetainedEstimate: number; sourceTextureCpuBytesReleasedEstimate: number; geometryBreakdown: Record<string, number> } | undefined
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
@@ -128,7 +129,7 @@ const makeRoadOcclusion = (points: readonly RoadPoint[], route: RouteSegmentInde
     if (!roadView) return false
     const min = bounds.min, max = bounds.max, cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2
     const dx = cx - camera.x, dz = cz - camera.z, distance = Math.hypot(dx, dz)
-    if (distance < 60 || distance > 500) return false
+    if (distance < 60 || distance > ROAD_OCCLUSION_MAX_DISTANCE_METERS) return false
     let blocked = 0
     for (let d = 12; d < distance - 24; d += 12) {
       const t = d / distance, x = camera.x + dx * t, z = camera.z + dz * t
