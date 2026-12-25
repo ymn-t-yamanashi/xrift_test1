@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { build } from '../nihondaira-world/node_modules/esbuild/lib/main.js'
 const bundle = await build({ stdin: {
   contents: `export * from './mobileGraphics'; export * from './budgetTreeLod'; export * from './geometryVisibility'; export { useWorldTerrainUv, TERRAIN_TEXTURE_METERS } from './terrainSurface'; export { BufferGeometry, Float32BufferAttribute, Vector3, Mesh, PerspectiveCamera,
-    MeshStandardMaterial, DataTexture, Group, RGBAFormat, InstancedMesh, InstancedBufferGeometry, Matrix4, BoxGeometry, MeshBasicMaterial, Color } from 'three'`,
+    MeshStandardMaterial, DataTexture, Group, RGBAFormat, FloatType, InstancedMesh, InstancedBufferGeometry, Matrix4, BoxGeometry, MeshBasicMaterial, Color } from 'three'`,
   resolveDir: new URL('../nihondaira-world/src/', import.meta.url).pathname,
 }, bundle: true, platform: 'node', format: 'esm', write: false })
 const d = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
@@ -179,6 +179,19 @@ assert.ok(prepared.estimatedStaticBytes > 0 && prepared.estimatedStaticBytes <= 
 prepared.dispose(); assert.equal(d.getMobileGraphicsEstimate(), undefined)
 assert.equal(mesh.geometry, sparse, '元の形状を復元')
 assert.equal(material.normalMap, auxiliary); assert.equal(texture.image.width, 256)
+const floatTextureData = new Float32Array(128 * 64 * 4)
+const floatTexture = new d.DataTexture(floatTextureData, 128, 64, d.RGBAFormat, d.FloatType)
+const uniformTextureData = new Uint8Array(32 * 16 * 4)
+const uniformTexture = new d.DataTexture(uniformTextureData, 32, 16, d.RGBAFormat)
+const measuredMaterial = new d.MeshBasicMaterial({ map: floatTexture })
+measuredMaterial.uniforms = { customMap: { value: uniformTexture } }
+const measuredRoot = new d.Group(), measuredMesh = new d.Mesh(new d.BoxGeometry(), measuredMaterial)
+measuredRoot.add(measuredMesh)
+const measured = d.prepareMobileGraphics(measuredRoot, 0, { restoreFullQualityOnDispose: false })
+assert.equal(floatTexture.image.width, 128, '縮小できないFloat32 DataTextureの元寸法を維持')
+assert.equal(d.getMobileGraphicsEstimate().textureBytes, floatTextureData.byteLength + uniformTextureData.byteLength,
+  'Float32 DataTextureと保護されたuniform textureを実際の配列サイズで計上')
+measured.dispose(); measuredMesh.geometry.dispose(); measuredMaterial.dispose(); floatTexture.dispose(); uniformTexture.dispose()
 const discardMap = new d.DataTexture(new Uint8Array(256 * 256 * 4), 256, 256, d.RGBAFormat)
 const discardNormal = new d.DataTexture(new Uint8Array(128 * 128 * 4), 128, 128, d.RGBAFormat)
 const discardMaterial = new d.MeshStandardMaterial({ map: discardMap, normalMap: discardNormal })
@@ -226,6 +239,18 @@ terrainPrepared.dispose()
 assert.equal(terrainMesh.geometry, compactTerrainMesh, '解放済みの元形状へ戻していません')
 assert.equal(terrainMesh.geometry.getAttribute('position').count, 3)
 terrainMesh.material.dispose(); terrainMesh.geometry.dispose()
+const retainedSource = new d.BufferGeometry()
+retainedSource.setAttribute('position', new d.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3))
+retainedSource.setAttribute('normal', new d.Float32BufferAttribute([0,0,1, 0,0,1, 0,0,1], 3))
+const retainedPositionBytes = retainedSource.getAttribute('position').array.byteLength
+const releasableNormalBytes = retainedSource.getAttribute('normal').array.byteLength
+const retainedRoot = new d.Group(), retainedMaterial = new d.MeshBasicMaterial()
+const retainedMesh = new d.Mesh(retainedSource, retainedMaterial); retainedMesh.name = 'terrain'; retainedRoot.add(retainedMesh)
+const retainedPrepared = d.prepareMobileGraphics(retainedRoot)
+assert.equal(d.getMobileGraphicsEstimate().sourceCpuBytesReleased, releasableNormalBytes,
+  '描画用形状が引き続き参照する位置バッファを解放量から除外')
+assert.ok(retainedPrepared.estimatedStaticBytes > retainedPositionBytes)
+retainedPrepared.dispose(); retainedMaterial.dispose(); retainedMesh.geometry.dispose()
 const nearGeometry = new d.BoxGeometry(1, 2, 1), farGeometry = new d.BoxGeometry(1, 1, 1)
 const treeMaterial = new d.MeshBasicMaterial()
 const cell = d.createBudgetTreeCell([{ matrix: new d.Matrix4().makeTranslation(10, 0, 10), color: new d.Color(0xffffff) }],

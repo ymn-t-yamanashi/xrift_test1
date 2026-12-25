@@ -9,13 +9,13 @@ let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; text
 export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
 const releasedMobileCpuBuffers = new WeakSet<object>()
 
-// モバイル描画へ複製した後、地形構築だけに使った元バッファを解放する。
-export const releaseMobileTerrainSourceBuffers = (...sources: Array<BufferGeometry | null | undefined>) => {
-  const geometries = [...new Set(sources.filter((geometry): geometry is BufferGeometry => !!geometry))]
+const releaseSourceBuffers = (sources: readonly BufferGeometry[], retainedBuffers: ReadonlySet<object>) => {
+  const geometries = [...new Set(sources)]
   let total = Math.max(0, ...geometries.map(geometry => Number(geometry.userData.mobileSourceCpuBytesReleased) || 0))
   for (const geometry of geometries) for (const attribute of [...Object.values(geometry.attributes), geometry.index]) {
-    if (attribute && !releasedMobileCpuBuffers.has(attribute.array.buffer)) {
-      releasedMobileCpuBuffers.add(attribute.array.buffer)
+    const buffer = attribute?.array.buffer
+    if (attribute && buffer && !retainedBuffers.has(buffer) && !releasedMobileCpuBuffers.has(buffer)) {
+      releasedMobileCpuBuffers.add(buffer)
       total += attribute.array.byteLength
     }
   }
@@ -25,6 +25,27 @@ export const releaseMobileTerrainSourceBuffers = (...sources: Array<BufferGeomet
     geometry.userData.mobileSourceCpuBytesReleased = total
   }
   return total
+}
+
+// モバイル描画へ複製した後、地形構築だけに使った元バッファを解放する。
+export const releaseMobileTerrainSourceBuffers = (...sources: Array<BufferGeometry | null | undefined>) => {
+  return releaseSourceBuffers(sources.filter((geometry): geometry is BufferGeometry => !!geometry), new Set())
+}
+
+const textureImageBytes = (image: unknown): number => {
+  if (Array.isArray(image)) return image.reduce((total, face) => total + textureImageBytes(face), 0)
+  if (!image || typeof image !== 'object') return 0
+  const source = image as { width?: number; height?: number; data?: unknown }
+  if (ArrayBuffer.isView(source.data)) return source.data.byteLength
+  return (Number(source.width) || 0) * (Number(source.height) || 0) * 4
+}
+
+const estimateTextureBytes = (texture: Texture) => {
+  if ((texture as Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) return 0
+  const baseBytes = textureImageBytes(texture.image)
+  if (!baseBytes) return 0
+  const mipmaps = (texture as Texture & { mipmaps?: unknown[] }).mipmaps
+  return Math.ceil(baseBytes * (texture.generateMipmaps || (mipmaps?.length ?? 0) > 0 ? 4 / 3 : 1))
 }
 
 // 既定では端末を問わず同じメモリ予算を使う。高品質版は比較計測用。
@@ -276,7 +297,7 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
     texture.dispose()
     texture.image = null
   }
-  let textureBytes = 0, geometryBytes = 0
+  let geometryBytes = 0
   for (const texture of textures) {
     const image = texture.image as { width: number; height: number; data?: Uint8Array }
     if (!image?.width || !image.height || (texture as Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) continue
@@ -308,10 +329,15 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       }
       texture.needsUpdate = true
     }
-    textureBytes += w * h * 4 * (texture.generateMipmaps ? 4 / 3 : 1)
+  }
+  const accountedTextures = new Set([...textures, ...protectedTextures])
+  const textureBytes = [...accountedTextures].reduce((total, texture) => total + estimateTextureBytes(texture), 0)
+  const retainedSourceBuffers = new Set<object>()
+  for (const geometry of new Set(geometries.values())) for (const attribute of [...Object.values(geometry.attributes), geometry.index]) {
+    if (attribute) retainedSourceBuffers.add(attribute.array.buffer)
   }
   const sourceCpuBytesReleased = Math.max(initialSourceCpuBytesReleased,
-    releaseMobileTerrainSourceBuffers(...releasableSources))
+    releaseSourceBuffers([...releasableSources], retainedSourceBuffers))
   const retainedSourceImages = new Set<object>()
   for (const texture of sourceTextures) {
     const image = texture.image
