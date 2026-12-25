@@ -18,6 +18,7 @@ import { SHIZUOKA_ROAD_ELEVATION_DATUM } from './shizuokaRoadProfile'
 import { getBuildingEntrance, getBuildingStairRailSegments } from './buildingEntrance'
 import { BUILDING_WINDOW_DETAIL_ROAD_DISTANCE, createWindowTerrainIndex, getBuildingWindowRecess,
   getRenderedWindowTerrainMaximum, getWindowTerrainMaximum, isBuildingWindowClear } from './buildingWindowClearance'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 type XY = readonly [number, number]
 interface BuildingSite {
@@ -167,10 +168,10 @@ export const getMappedBuildingBaseHeight = (
 }
 
 // PLATEAUのLOD1高さを保ち、住宅の屋根形状など未記録の細部を推定する。
-export const createMappedBuildingGeometry = (
+const createMappedBuildingGeometrySteps = function* (
   points: readonly RoadPoint[], index: RouteSegmentIndexNode, terrainSurfaces?: readonly BufferGeometry[],
   bounds?: MappedBuildingBounds,
-) => {
+): Generator<void, { body: BufferGeometry; glass: BufferGeometry }, undefined> {
   const body = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const glass = { positions: [] as number[], colors: [] as number[], indices: [] as number[], uvs: [] as number[] }
   const facadeIndices: number[] = []
@@ -238,6 +239,7 @@ export const createMappedBuildingGeometry = (
     return false
   }
   for (const site of sites) {
+    yield
     const { outline } = site
     const edges: { a: XY; b: XY; length: number; bottom: number[] }[] = []
     let highest = -Infinity
@@ -465,3 +467,13 @@ export const createMappedBuildingGeometry = (
   if (facadeIndices.length) bodyGeometry.addGroup(facadeStart, facadeIndices.length, 1)
   return { body: bodyGeometry, glass: geometry(glass) }
 }
+
+export const createMappedBuildingGeometry = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, terrainSurfaces?: readonly BufferGeometry[],
+  bounds?: MappedBuildingBounds,
+) => finishIncrementalBuild(createMappedBuildingGeometrySteps(points, index, terrainSurfaces, bounds))
+
+export const createMappedBuildingGeometryInSlices = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode, terrainSurfaces?: readonly BufferGeometry[],
+  bounds?: MappedBuildingBounds, options: { maxSliceMs?: number; signal?: AbortSignal } = {},
+) => runIncrementalBuild(createMappedBuildingGeometrySteps(points, index, terrainSurfaces, bounds), options)

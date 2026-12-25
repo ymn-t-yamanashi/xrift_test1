@@ -1,7 +1,9 @@
 import type { Matrix4 } from 'three'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 export type TreeTrunkKind = 'tree' | 'distant' | 'woodland'
 export interface TreeTrunkInstance { matrix: Matrix4; kind: TreeTrunkKind }
+type TreeTrunkColliderCell = { key: string; args: [Float32Array, Uint32Array] }
 
 // 描画用の幹と同じローカル座標を使い、枝葉を含まない固定衝突面を作る。
 const rings: Record<TreeTrunkKind, readonly (readonly [number, number])[]> = {
@@ -10,11 +12,14 @@ const rings: Record<TreeTrunkKind, readonly (readonly [number, number])[]> = {
   woodland: [[-0.15, 0.36], [6, 0.16]],
 }
 
-export const createTreeTrunkColliders = (trees: readonly TreeTrunkInstance[], cellSize = 128) => {
+const createTreeTrunkColliderSteps = function* (trees: readonly TreeTrunkInstance[], cellSize = 128):
+  Generator<void, TreeTrunkColliderCell[], undefined> {
   if (!Number.isFinite(cellSize) || cellSize <= 0) throw new RangeError('区画幅は正の有限値が必要です')
   const cells = new Map<string, { vertices: number[]; indices: number[] }>()
   const sides = 6
-  for (const { matrix, kind } of trees) {
+  for (let i = 0; i < trees.length; i += 1) {
+    if (i > 0 && i % 32 === 0) yield
+    const { matrix, kind } = trees[i]
     const m = matrix.elements, key = `${Math.floor(m[12] / cellSize)}:${Math.floor(m[14] / cellSize)}`
     let cell = cells.get(key)
     if (!cell) { cell = { vertices: [], indices: [] }; cells.set(key, cell) }
@@ -35,3 +40,10 @@ export const createTreeTrunkColliders = (trees: readonly TreeTrunkInstance[], ce
     key, args: [Float32Array.from(vertices), Uint32Array.from(indices)] as [Float32Array, Uint32Array],
   }))
 }
+
+export const createTreeTrunkColliders = (trees: readonly TreeTrunkInstance[], cellSize = 128) =>
+  finishIncrementalBuild(createTreeTrunkColliderSteps(trees, cellSize))
+
+export const createTreeTrunkCollidersInSlices = (trees: readonly TreeTrunkInstance[], cellSize = 128,
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {}) =>
+  runIncrementalBuild(createTreeTrunkColliderSteps(trees, cellSize), options)

@@ -9,6 +9,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
 import type { RoadPoint } from './route'
 import { isOuterCanopyCovered } from './aerialCanopy'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 export const FOREST_INFILL_SPACING = 10
 export const FOREST_INFILL_MIN_DISTANCE = 25
@@ -34,11 +35,11 @@ export interface ForestInfillTree {
 }
 
 // 公開土地利用の森林域を優先し、道路近傍の既存樹木から山側へ林冠をつなぐ。
-export const createForestInfill = (
+const createForestInfillSteps = function* (
   points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   existing: readonly { x: number; z: number }[],
   canPlace: (x: number, y: number, z: number, scale: number) => boolean = () => true,
-) => {
+): Generator<void, ForestInfillTree[], undefined> {
   const grid = getTerrainPlacementGrid(points), spacing = FOREST_INFILL_SPACING
   const trees: ForestInfillTree[] = []
   const occupied = new Map<string, { x: number; z: number }[]>()
@@ -59,6 +60,7 @@ export const createForestInfill = (
   existing.forEach(({ x, z }) => insert(x, z))
   const maxX = grid.minX + grid.cellsX * grid.stepX, maxZ = grid.minZ + grid.cellsZ * grid.stepZ
   for (let row = Math.floor(grid.minZ / spacing); row <= Math.floor(maxZ / spacing); row += 1) {
+    yield
     for (let col = Math.floor(grid.minX / spacing); col <= Math.floor(maxX / spacing); col += 1) {
       const x = (col + 0.5 + (random(col, row, 1) - 0.5) * 0.85) * spacing
       const z = (row + 0.5 + (random(col, row, 2) - 0.5) * 0.85) * spacing
@@ -89,6 +91,19 @@ export const createForestInfill = (
   }
   return trees
 }
+
+export const createForestInfill = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  existing: readonly { x: number; z: number }[],
+  canPlace: (x: number, y: number, z: number, scale: number) => boolean = () => true,
+) => finishIncrementalBuild(createForestInfillSteps(points, index, existing, canPlace))
+
+export const createForestInfillInSlices = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  existing: readonly { x: number; z: number }[],
+  canPlace: (x: number, y: number, z: number, scale: number) => boolean = () => true,
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {},
+) => runIncrementalBuild(createForestInfillSteps(points, index, existing, canPlace), options)
 
 // 遠景用の樹冠と幹を一つの共有形状にまとめる。
 export const createDistantWoodlandGeometry = (species: 'broadleaf' | 'conifer', variant = 0) => {

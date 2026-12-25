@@ -9,6 +9,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementGrid, getTerrainPlacementHeight } from './terrainPlacement'
 import { isNearNonForestVegetation } from './vegetationMap'
 import { createBroadleafFringe } from './forestGeometry'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 // 周辺地形の描画三角形上に森林区分の林冠を配置する。
 export const createSurroundingWoodland = (surface: BufferGeometry, points: readonly RoadPoint[]) => {
@@ -89,9 +90,9 @@ export const createHorizonWoodland = (points: readonly RoadPoint[]) => {
 }
 
 // 道路から離れた既存地形にも公開森林区分を反映し、既存樹木との間隔を確保する。
-export const createTerrainWoodland = (points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+const createTerrainWoodlandSteps = function* (points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   existing: readonly { x: number; z: number }[],
-  canPlace: (x: number, y: number, z: number, radius: number) => boolean) => {
+  canPlace: (x: number, y: number, z: number, radius: number) => boolean): Generator<void, SpatialInstance[], undefined> {
   const grid = getTerrainPlacementGrid(points), spacing = HORIZON_WOODLAND_SPACING, clearance = 9
   const maxX = grid.minX + grid.cellsX * grid.stepX, maxZ = grid.minZ + grid.cellsZ * grid.stepZ
   const occupied = new Map<string, { x: number; z: number }[]>()
@@ -109,7 +110,9 @@ export const createTerrainWoodland = (points: readonly RoadPoint[], index: Route
     return true
   }
   const instances: SpatialInstance[] = [], transform = new Object3D()
-  for (let iz = 0; grid.minZ + iz * spacing < maxZ; iz++) for (let ix = 0; grid.minX + ix * spacing < maxX; ix++) {
+  for (let iz = 0; grid.minZ + iz * spacing < maxZ; iz++) {
+    yield
+    for (let ix = 0; grid.minX + ix * spacing < maxX; ix++) {
     const x = grid.minX + (ix + 0.5 + (random(ix, iz, 21) - 0.5) * 0.8) * spacing
     const z = grid.minZ + (iz + 0.5 + (random(ix, iz, 22) - 0.5) * 0.8) * spacing
     const edge = Math.min(x - grid.minX, maxX - x, z - grid.minZ, maxZ - z)
@@ -128,9 +131,21 @@ export const createTerrainWoodland = (points: readonly RoadPoint[], index: Route
     const shade = 0.82 + random(ix, iz, 27) * 0.24
     instances.push({ matrix: transform.matrix.clone(), color: new Color().setRGB(shade, shade, shade) })
     insert(x, z)
+    }
   }
   return instances
 }
+
+export const createTerrainWoodland = (points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  existing: readonly { x: number; z: number }[],
+  canPlace: (x: number, y: number, z: number, radius: number) => boolean) =>
+  finishIncrementalBuild(createTerrainWoodlandSteps(points, index, existing, canPlace))
+
+export const createTerrainWoodlandInSlices = (points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  existing: readonly { x: number; z: number }[],
+  canPlace: (x: number, y: number, z: number, radius: number) => boolean,
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {}) =>
+  runIncrementalBuild(createTerrainWoodlandSteps(points, index, existing, canPlace), options)
 
 export const createHorizonWoodlandGeometry = (detailed = false) => {
   const positions: number[] = [], colors: number[] = [], uvs: number[] = []

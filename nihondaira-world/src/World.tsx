@@ -5,9 +5,9 @@ import { pruneSceneryInteractionRaycasts } from './sceneryRaycast'
 import { createDistanceLodHierarchy, disposeDistanceLodHierarchy } from './spatialLodHierarchy'
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
-import type { ArrayCamera, InstancedMesh, Material, PointLight, Texture } from 'three'
+import type { ArrayCamera, Camera, InstancedMesh, Material, PointLight, Scene, Texture, WebGLRenderer } from 'three'
 import type { Group } from 'three'
 import { BudgetTerrainBatches } from './components/BudgetTerrainBatches'
 import { addSceneBeforeRender, isSceneBeforeRenderActive } from './sceneBeforeRender'
@@ -20,7 +20,7 @@ import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CO
 import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { findNearestRoutePointIndex, getRoutePointWindow, routeWindowContainsDistance, routeWindowContainsRange, routeWindowOverlapsRange } from './routeStreaming'
 import { getRouteFrame } from './routeFrame'
-import { createTreeTrunkColliders, type TreeTrunkInstance } from './treeTrunkCollision'
+import { createTreeTrunkColliders, createTreeTrunkCollidersInSlices, type TreeTrunkInstance } from './treeTrunkCollision'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
@@ -60,7 +60,7 @@ import { createCultivatedPlants, createTeaHedgeGeometry, createTeaSprigGeometry,
 import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from './vegetationMap'
 import { getDistantForestTint, getForestCanopyColor } from './vegetationAppearance'
 import { getVegetationGroundTint } from './vegetationGroundTint'
-import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, createNearWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
+import { createForestInfill, createForestInfillInSlices, createDistantWoodlandGeometry, createDistantWoodlandTexture, createNearWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
 import { createRoadsideGrass, createRoadsideGrassGeometry, createRoadsideGrassInSlices } from './roadsideGrass'
 import { createMobileRoadsideGrassBatches, createMobileRoadsideGrassCellsInSlices, createMobileRoadsideGrassMaterial, createRoadsideGrassSlopeSampler } from './mobileRoadsideGrass'
 import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGroundCover'
@@ -73,7 +73,8 @@ import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionS
 import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
 import { JUNCTION_GAP } from './plateauJunctionData'
 import { UPPER_JUNCTION_BARRIERS, UPPER_JUNCTION_GAP, UPPER_JUNCTION_RINGS } from './plateauUpperJunctionData'
-import { createMappedBuildingGeometry, isNearMappedBuilding, type MappedBuildingBounds } from './mappedBuildings'
+import { createMappedBuildingGeometry, createMappedBuildingGeometryInSlices, isNearMappedBuilding,
+  type MappedBuildingBounds } from './mappedBuildings'
 import { createBuildingSurfaceTexture } from './buildingSurface'
 import { createBuildingFacadeSurfaceTexture } from './buildingFacadeSurface'
 import { createBuildingGlassMaterial } from './buildingGlass'
@@ -82,17 +83,18 @@ import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches
 import { createWoodlandTrees } from './woodland'
 import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
 import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
-import { MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS, partitionIndexedGeometry, RENDER_CELL_SIZE_METERS, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
+import { MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS, partitionIndexedGeometry, partitionIndexedGeometryInSlices,
+  RENDER_CELL_SIZE_METERS, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createGeometryVisibility } from './geometryVisibility'
 import { createWallVineGeometry } from './wallVines'
 import { createRoadsideThicket, createThicketGeometry, createThicketInstances, createRoadsideShrubGeometry, createDistantRoadsideShrubGeometry, createDistantThicketGeometry } from './roadsideThicket'
 import { createFallenLeafGeometry, createRoadLeafLitter } from './roadLeafLitter'
 import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPatchMatrix } from './forestLeafLitter'
-import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
-import { createShizuokaSurroundings } from './shizuokaSurroundings'
+import { createShizuokaHorizonGeometryInSlices } from './shizuokaHorizon'
+import { createShizuokaSurroundingsInSlices } from './shizuokaSurroundings'
 import { createSeaMaterial } from './seaAtmosphere'
 import { createDistantForestCanopyInSlices } from './distantForestCanopy'
-import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
+import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, createTerrainWoodlandInSlices, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
 import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES, ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
@@ -1940,6 +1942,54 @@ const createEmptyRoadSurfaceGeometry = () => {
   return geometry
 }
 
+const compileSceneShadersWithoutBlocking = (renderer: WebGLRenderer, scene: Scene, camera: Camera,
+  root: Group, onReady: () => void) => {
+  let active = true, timer: number | null = null
+  const startedAt = performance.now()
+  const maxWaitMs = 5000
+  const wasVisible = root.visible
+  try {
+    root.visible = true
+    renderer.compile(scene, camera)
+  } catch (error) {
+    console.error('シェーダーの非同期準備に失敗しました', error)
+    root.visible = wasVisible
+    onReady()
+    return () => { active = false }
+  }
+  root.visible = wasVisible
+  const waitForPrograms = () => {
+    if (!active) return
+    const programs = renderer.info.programs as unknown as Array<{ isReady?: () => boolean }> | null
+    let pendingProgramCount = 0
+    try {
+      pendingProgramCount = programs?.filter(program => {
+        try { return Boolean(program.isReady && !program.isReady()) }
+        catch { return true }
+      }).length ?? 0
+    } catch {
+      pendingProgramCount = programs?.length ?? 0
+    }
+    if (pendingProgramCount === 0) {
+      onReady()
+      return
+    }
+    if (performance.now() - startedAt >= maxWaitMs) {
+      console.warn('シェーダー準備が制限時間を超えたため、ワールド表示を続行します', {
+        pendingProgramCount, programCount: programs?.length ?? 0, waitedMs: Math.round(performance.now() - startedAt),
+      })
+      onReady()
+      return
+    }
+    timer = window.setTimeout(waitForPrograms, 10)
+  }
+  waitForPrograms()
+  return () => {
+    active = false
+    if (timer !== null) window.clearTimeout(timer)
+  }
+}
+
 const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile, stage }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture; mobile: boolean; stage: number }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
@@ -2489,30 +2539,61 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
-const MappedBuildings = ({ points, terrain }: { points: readonly RoadPoint[]; terrain: TerrainGeometryResult }) => {
+const MappedBuildings = ({ points, terrain, onPrepared }: {
+  points: readonly RoadPoint[]; terrain: TerrainGeometryResult; onPrepared: () => void
+}) => {
+  const [built, setBuilt] = useState<{ points: readonly RoadPoint[]; terrain: TerrainGeometryResult;
+    geometry: ReturnType<typeof createMappedBuildingGeometry> } | null>(null)
+  const [failure, setFailure] = useState<{ points: readonly RoadPoint[]; terrain: TerrainGeometryResult; error: Error } | null>(null)
   const bounds = useMemo<MappedBuildingBounds>(() => {
     const grid = getTerrainPlacementGrid(points)
     return { minX: grid.minX, maxX: grid.minX + grid.cellsX * grid.stepX,
       minZ: grid.minZ, maxZ: grid.minZ + grid.cellsZ * grid.stepZ }
   }, [points])
-  const geometry = useMemo(() => createMappedBuildingGeometry(points, getRouteSegmentIndex(points),
-    [terrain.terrain, ...(terrain.distant ? [terrain.distant] : []), terrain.drainage], bounds), [points, terrain, bounds])
-  const bodyCells = useMemo(() => partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS), [geometry])
-  const glassCells = useMemo(() => partitionIndexedGeometry(geometry.glass, RENDER_CELL_SIZE_METERS), [geometry])
+  useEffect(() => {
+    const controller = new AbortController()
+    void createMappedBuildingGeometryInSlices(points, getRouteSegmentIndex(points),
+      [terrain.terrain, ...(terrain.distant ? [terrain.distant] : []), terrain.drainage], bounds,
+      { maxSliceMs: 2, signal: controller.signal }).then(geometry => {
+      if (controller.signal.aborted) {
+        geometry.body.dispose(); geometry.glass.dispose()
+        return
+      }
+      setBuilt({ points, terrain, geometry})
+    }).catch(error => {
+      if (!controller.signal.aborted) setFailure({ points, terrain,
+        error: error instanceof Error ? error : new Error(String(error)) })
+    })
+    return () => controller.abort()
+  }, [points, terrain, bounds])
+  const buildError = failure?.points === points && failure.terrain === terrain ? failure.error : null
+  if (buildError) throw buildError
+  const geometry = built?.points === points && built.terrain === terrain ? built.geometry : null
+  const bodyCells = useMemo(() => geometry ? partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS) : [], [geometry])
+  const glassCells = useMemo(() => geometry ? partitionIndexedGeometry(geometry.glass, RENDER_CELL_SIZE_METERS) : [], [geometry])
   const surface = useMemo(createBuildingSurfaceTexture, [])
   const facade = useMemo(createBuildingFacadeSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: surface, vertexColors: true, roughness: 0.93, side: DoubleSide }), [surface])
   const facadeMaterial = useMemo(() => new MeshStandardMaterial({ map: facade, vertexColors: true, roughness: 0.94, side: DoubleSide }), [facade])
   const glassMaterial = useMemo(createBuildingGlassMaterial, [])
-  const collider = useMemo(() => [Float32Array.from(geometry.body.getAttribute('position').array),
-    Uint32Array.from(geometry.body.getIndex()!.array)] as [Float32Array, Uint32Array], [geometry])
+  const collider = useMemo(() => {
+    const position = geometry?.body.getAttribute('position'), indices = geometry?.body.getIndex()
+    return position && indices && position.count >= 3 && indices.count >= 3
+      ? [position.array, indices.array] as [ArrayLike<number>, ArrayLike<number>] : null
+  }, [geometry])
   useEffect(() => () => {
     bodyCells.forEach(({ geometry }) => geometry.dispose())
     glassCells.forEach(({ geometry }) => geometry.dispose())
-    geometry.body.dispose(); geometry.glass.dispose(); material.dispose(); facadeMaterial.dispose(); glassMaterial.dispose(); surface.dispose(); facade.dispose()
-  }, [geometry, bodyCells, glassCells, material, facadeMaterial, glassMaterial, surface, facade])
+    geometry?.body.dispose(); geometry?.glass.dispose()
+  }, [geometry, bodyCells, glassCells])
+  useEffect(() => () => {
+    material.dispose(); facadeMaterial.dispose(); glassMaterial.dispose(); surface.dispose(); facade.dispose()
+  }, [material, facadeMaterial, glassMaterial, surface, facade])
+  useLayoutEffect(() => { if (geometry) onPrepared() }, [geometry, onPrepared])
   return <>
-    <RigidBody type="fixed" colliders={false} friction={1} restitution={0}><TrimeshCollider args={collider} /></RigidBody>
+    <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
+      {collider && <TrimeshCollider args={collider} />}
+    </RigidBody>
     {bodyCells.map(({ key, geometry }) => <mesh key={key} name="building-body" geometry={geometry}
       material={[material, facadeMaterial]} castShadow receiveShadow dispose={null} />)}
     {glassCells.map(({ key, geometry }) => <mesh key={key} name="building-glass" geometry={geometry}
@@ -2619,10 +2700,49 @@ const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobil
       renderCells.current?.children.forEach((child) => { child.visible = true })
     }
   }, [scene, visibility, mobile])
-  const horizon = useMemo(() => createShizuokaHorizonGeometry(points), [points])
-  const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
-  const surroundings = useMemo(() => createShizuokaSurroundings(points), [points])
-  const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
+  const emptyDistantGeometry = useMemo(createEmptyRoadSurfaceGeometry, [])
+  const [distantTerrainBuild, setDistantTerrainBuild] = useState<{
+    points: readonly RoadPoint[]; horizon: BufferGeometry; surroundings: BufferGeometry
+    horizonCells: ReturnType<typeof partitionIndexedGeometry>
+    surroundingCells: ReturnType<typeof partitionIndexedGeometry>
+  } | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    const build = async () => {
+      let horizon: BufferGeometry | null = null, surroundings: BufferGeometry | null = null
+      let horizonCells: ReturnType<typeof partitionIndexedGeometry> = []
+      let surroundingCells: ReturnType<typeof partitionIndexedGeometry> = []
+      const dispose = () => {
+        horizonCells.forEach(({ geometry }) => geometry.dispose())
+        surroundingCells.forEach(({ geometry }) => geometry.dispose())
+        horizon?.dispose(); surroundings?.dispose()
+      }
+      try {
+        horizon = await createShizuokaHorizonGeometryInSlices(points, { maxSliceMs: 2, signal: controller.signal })
+        surroundings = await createShizuokaSurroundingsInSlices(points, { maxSliceMs: 2, signal: controller.signal })
+        horizonCells = await partitionIndexedGeometryInSlices(horizon, 960, { maxSliceMs: 2, signal: controller.signal })
+        surroundingCells = await partitionIndexedGeometryInSlices(surroundings, 960, { maxSliceMs: 2, signal: controller.signal })
+        if (controller.signal.aborted) dispose()
+        else setDistantTerrainBuild({ points, horizon, surroundings, horizonCells, surroundingCells })
+      } catch (error) {
+        dispose()
+        if (!controller.signal.aborted) console.error('遠景地形の分割生成に失敗しました', error)
+      }
+    }
+    void build()
+    return () => controller.abort()
+  }, [points])
+  useEffect(() => () => {
+    if (!distantTerrainBuild) return
+    distantTerrainBuild.horizonCells.forEach(({ geometry }) => geometry.dispose())
+    distantTerrainBuild.surroundingCells.forEach(({ geometry }) => geometry.dispose())
+    distantTerrainBuild.horizon.dispose(); distantTerrainBuild.surroundings.dispose()
+  }, [distantTerrainBuild])
+  useEffect(() => () => { emptyDistantGeometry.dispose() }, [emptyDistantGeometry])
+  const horizon = distantTerrainBuild?.horizon ?? emptyDistantGeometry
+  const surroundings = distantTerrainBuild?.surroundings ?? emptyDistantGeometry
+  const horizonCells = distantTerrainBuild?.horizonCells ?? []
+  const surroundingCells = distantTerrainBuild?.surroundingCells ?? []
   const [forestCanopyBuild, setForestCanopyBuild] = useState<{
     points: readonly RoadPoint[]; geometries: TerrainGeometryResult; horizon: BufferGeometry
     surroundings: BufferGeometry; mobile: boolean; surfaces: BufferGeometry[]
@@ -2721,8 +2841,6 @@ const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobil
     forestCanopyCells.forEach(({ geometry }) => geometry.dispose())
     forestCanopyMaterial.dispose()
     forestCanopyTexture.dispose()
-    horizon.dispose()
-    surroundings.dispose()
     geometries.terrain.dispose()
     geometries.distant?.dispose()
     geometries.canopySurface?.dispose()
@@ -2908,7 +3026,18 @@ const WoodlandInstances = ({ instances, material }: { instances: readonly Spatia
 }
 
 const TreeTrunkColliders = ({ trees, cellSize = 128 }: { trees: readonly TreeTrunkInstance[]; cellSize?: number }) => {
-  const cells = useMemo(() => createTreeTrunkColliders(trees, cellSize), [trees, cellSize])
+  const [build, setBuild] = useState<{ trees: readonly TreeTrunkInstance[]; cellSize: number;
+    cells: ReturnType<typeof createTreeTrunkColliders> } | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void createTreeTrunkCollidersInSlices(trees, cellSize, { maxSliceMs: 2, signal: controller.signal }).then(cells => {
+      if (!controller.signal.aborted) setBuild({ trees, cellSize, cells })
+    }).catch(error => {
+      if (!controller.signal.aborted) console.error('幹の衝突形状の分割生成に失敗しました', error)
+    })
+    return () => controller.abort()
+  }, [trees, cellSize])
+  const cells = build?.trees === trees && build.cellSize === cellSize ? build.cells : []
   return <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
     {cells.map(({ key, args }) => <TrimeshCollider key={key} args={args} />)}
   </RigidBody>
@@ -3054,6 +3183,128 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
     <primitive key={key} object={group} />)}</group>
 }
 
+type MobileForestTreeInstances = {
+  broadleaf: SpatialInstance[]; conifer: SpatialInstance[]; trunks: TreeTrunkInstance[]
+}
+type MobileForestTemplate = {
+  geometry: BufferGeometry; baked: ReturnType<typeof bakeTreeBillboard>; surface: MeshStandardMaterial
+  billboard: ReturnType<typeof createTreeBillboardMaterial>; fade: CanopyFadeMaterials
+}
+type MobileForestResource = MobileForestTemplate & {
+  cells: ReturnType<typeof createBudgetTreeCell>[]; batches: ReturnType<typeof createBudgetTreeBatches>
+}
+
+const EMPTY_MOBILE_FOREST_TREES: MobileForestTreeInstances = { broadleaf: [], conifer: [], trunks: [] }
+
+const disposeMobileForestResources = (resources: readonly MobileForestResource[]) => {
+  for (const resource of resources) {
+    resource.batches.forEach(batch => batch.dispose())
+    resource.cells.forEach(cell => cell.dispose())
+  }
+}
+
+const createMobileForestResourcesInSlices = async (templates: readonly MobileForestTemplate[],
+  trees: MobileForestTreeInstances, cellSize: number, signal: AbortSignal) => {
+  const resources: MobileForestResource[] = []
+  const cells: ReturnType<typeof createBudgetTreeCell>[] = []
+  const batches: ReturnType<typeof createBudgetTreeBatches> = []
+  let sliceStartedAt = performance.now()
+  const pauseIfNeeded = async () => {
+    if (signal.aborted) throw new Error('樹木区画の生成を中止しました')
+    if (performance.now() - sliceStartedAt < 2) return
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    sliceStartedAt = performance.now()
+    if (signal.aborted) throw new Error('樹木区画の生成を中止しました')
+  }
+  try {
+    for (let species = 0; species < templates.length; species += 1) {
+      const template = templates[species], entries = species === 0 ? trees.broadleaf : trees.conifer
+      const grouped = new Map<string, SpatialInstance[]>()
+      for (const entry of entries) {
+        await pauseIfNeeded()
+        const elements = entry.matrix.elements
+        const key = `${Math.floor(elements[12] / cellSize)}:${Math.floor(elements[14] / cellSize)}`
+        const group = grouped.get(key)
+        if (group) group.push(entry)
+        else grouped.set(key, [entry])
+      }
+      const cellsForSpecies: ReturnType<typeof createBudgetTreeCell>[] = []
+      for (const entriesInCell of grouped.values()) {
+        await pauseIfNeeded()
+        const cell = createBudgetTreeCell(entriesInCell, template.geometry, template.baked.geometry,
+          template.fade.near.surface, template.fade.far.surface, 50, 380)
+        cellsForSpecies.push(cell); cells.push(cell)
+      }
+      const speciesBatches = createBudgetTreeBatches(cellsForSpecies)
+      batches.push(...speciesBatches)
+      resources.push({ ...template, cells: cellsForSpecies, batches: speciesBatches })
+    }
+    if (signal.aborted) throw new Error('樹木区画の生成を中止しました')
+    return resources
+  } catch (error) {
+    batches.forEach(batch => batch.dispose())
+    cells.forEach(cell => cell.dispose())
+    throw error
+  }
+}
+
+const createMobileForestTreeInstancesInSlices = async (points: readonly RoadPoint[], signal: AbortSignal) => {
+  let sliceStartedAt = performance.now()
+  const pauseIfNeeded = async () => {
+    if (signal.aborted) throw new Error('森林生成を中止しました')
+    if (performance.now() - sliceStartedAt < 2) return
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    sliceStartedAt = performance.now()
+    if (signal.aborted) throw new Error('森林生成を中止しました')
+  }
+  const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
+  const stationRange = [points[0]?.distanceMeters ?? 0, points[points.length - 1]?.distanceMeters ?? Infinity] as const
+  const utilities = createWindowedUtilityLayout(points)
+  const canPlace = (x: number, z: number, scale: number) =>
+    shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
+  const candidates = [...createAerialCanopyTrees(canPlace, stationRange), ...createOuterCanopyTrees(canPlace, stationRange)]
+  const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], trunks: TreeTrunkInstance[] = []
+  const positions: Array<{ x: number; z: number }> = []
+  for (const tree of candidates) {
+    await pauseIfNeeded()
+    const ground = getTerrainHeight(tree.x, tree.z, points, route)
+    const y = getTerrainPlacementHeight(tree.x, tree.z, points, route, ground)
+    const vertical = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm, tree.heightConfidence)
+    if (!isTreeClearOfUtilityLines(tree.x, y, tree.z, tree.scale, utilities,
+      tree.scale * Math.max(1, tree.crownWidthFactor), vertical)) continue
+    const scale = new Vector3(...getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.9, vertical / tree.scale))
+    const matrix = new Matrix4().compose(new Vector3(tree.x, y, tree.z),
+      getTreeGrowthRotation(tree.x, tree.z, tree.foliageHue * Math.PI * 2, tree.species,
+        scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
+    const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), 0.8 + tree.foliageLightness * 0.2) }
+    ;(tree.species === 'broadleaf' ? broadleaf : conifer).push(entry)
+    trunks.push({ matrix, kind: 'tree' }); positions.push({ x: tree.x, z: tree.z })
+  }
+  const infill = await createForestInfillInSlices(points, route, positions, (x, y, z, scale) =>
+    canPlace(x, z, scale) && isTreeClearOfUtilityLines(x, y, z, scale, utilities), { maxSliceMs: 2, signal })
+  sliceStartedAt = performance.now()
+  for (const tree of infill) {
+    await pauseIfNeeded()
+    const scale = new Vector3(...tree.scale)
+    const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
+      getTreeGrowthRotation(tree.x, tree.z, tree.yaw, tree.species, scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
+    const color = getDistantForestTint(getForestCommunity(tree.x, tree.z), tree.shade)
+    ;(tree.species === 'broadleaf' ? broadleaf : conifer).push({ matrix, color })
+    trunks.push({ matrix, kind: tree.near ? 'tree' : 'distant' })
+    positions.push(tree)
+  }
+  const woodland = await createTerrainWoodlandInSlices(points, route, positions, (x, y, z, radius) =>
+    canPlace(x, z, radius) && isTreeClearOfUtilityLines(x, y, z, radius, utilities), { maxSliceMs: 2, signal })
+  sliceStartedAt = performance.now()
+  for (const tree of woodland) {
+    await pauseIfNeeded()
+    const matrix = tree.matrix.clone().scale(new Vector3(3.8, 3.8, 3.8))
+    broadleaf.push({ ...tree, matrix })
+    trunks.push({ matrix, kind: 'distant' })
+  }
+  return { broadleaf, conifer, trunks }
+}
+
 // 道路周辺と林内の樹木を共有バッファで描く。
 const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   points: readonly RoadPoint[]; roadOcclusion: RoadOcclusion; cellSize?: 64 | 96
@@ -3063,50 +3314,17 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   const localCamera = useMemo(() => new Vector3(), [])
   const localEyePositions = useMemo(() => [new Vector3(), new Vector3()], [])
   const surfaceTexture = useMemo(createNearWoodlandTexture, [])
-  const trees = useMemo(() => {
-    const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
-    const stationRange = [points[0]?.distanceMeters ?? 0, points[points.length - 1]?.distanceMeters ?? Infinity] as const
-    const utilities = createWindowedUtilityLayout(points)
-    const canPlace = (x: number, z: number, scale: number) =>
-      shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
-    const candidates = [...createAerialCanopyTrees(canPlace, stationRange), ...createOuterCanopyTrees(canPlace, stationRange)]
-    const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], trunks: TreeTrunkInstance[] = []
-    const positions: Array<{ x: number; z: number }> = []
-    for (const tree of candidates) {
-      const ground = getTerrainHeight(tree.x, tree.z, points, route)
-      const y = getTerrainPlacementHeight(tree.x, tree.z, points, route, ground)
-      const vertical = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm, tree.heightConfidence)
-      if (!isTreeClearOfUtilityLines(tree.x, y, tree.z, tree.scale, utilities,
-        tree.scale * Math.max(1, tree.crownWidthFactor), vertical)) continue
-      const scale = new Vector3(...getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.9, vertical / tree.scale))
-      const matrix = new Matrix4().compose(new Vector3(tree.x, y, tree.z),
-        getTreeGrowthRotation(tree.x, tree.z, tree.foliageHue * Math.PI * 2, tree.species,
-          scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
-      const entry = { matrix, color: getDistantForestTint(getForestCommunity(tree.x, tree.z), 0.8 + tree.foliageLightness * 0.2) }
-      ;(tree.species === 'broadleaf' ? broadleaf : conifer).push(entry)
-      trunks.push({ matrix, kind: 'tree' }); positions.push({ x: tree.x, z: tree.z })
-    }
-    const infill = createForestInfill(points, route, positions, (x, y, z, scale) =>
-      canPlace(x, z, scale) && isTreeClearOfUtilityLines(x, y, z, scale, utilities))
-    for (const tree of infill) {
-      const scale = new Vector3(...tree.scale)
-      const matrix = new Matrix4().compose(new Vector3(tree.x, tree.y, tree.z),
-        getTreeGrowthRotation(tree.x, tree.z, tree.yaw, tree.species, scale.y * (tree.species === 'broadleaf' ? 3.30 : 4.08)), scale)
-      const color = getDistantForestTint(getForestCommunity(tree.x, tree.z), tree.shade)
-      ;(tree.species === 'broadleaf' ? broadleaf : conifer).push({ matrix, color })
-      trunks.push({ matrix, kind: tree.near ? 'tree' : 'distant' })
-      positions.push(tree)
-    }
-    const woodland = createTerrainWoodland(points, route, positions, (x, y, z, radius) =>
-      canPlace(x, z, radius) && isTreeClearOfUtilityLines(x, y, z, radius, utilities))
-    // 林内用の配置は約12mの樹形を前提とするため、共有広葉樹の高さと幅を合わせる。
-    for (const tree of woodland) {
-      const matrix = tree.matrix.clone().scale(new Vector3(3.8, 3.8, 3.8))
-      broadleaf.push({ ...tree, matrix })
-      trunks.push({ matrix, kind: 'distant' })
-    }
-    return { broadleaf, conifer, trunks }
+  const [treeBuild, setTreeBuild] = useState<{ points: readonly RoadPoint[]; trees: MobileForestTreeInstances } | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void createMobileForestTreeInstancesInSlices(points, controller.signal).then(trees => {
+      if (!controller.signal.aborted) setTreeBuild({ points, trees })
+    }).catch(error => {
+      if (!controller.signal.aborted) console.error('森林の分割生成に失敗しました', error)
+    })
+    return () => controller.abort()
   }, [points])
+  const trees = treeBuild?.points === points ? treeBuild.trees : EMPTY_MOBILE_FOREST_TREES
   const templates = useMemo(() => {
     const make = (species: 'broadleaf' | 'conifer') => {
       const geometry = createDistantWoodlandGeometry(species)
@@ -3118,14 +3336,23 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
     }
     return [make('broadleaf'), make('conifer')]
   }, [cameraPosition, localCamera, surfaceTexture])
-  const resources = useMemo(() => templates.map((template, species) => {
-    const entries = species === 0 ? trees.broadleaf : trees.conifer
-    const cells = groupSpatialInstances(entries, cellSize).map(({ entries: cell }) =>
-      createBudgetTreeCell(cell, template.geometry, template.baked.geometry, template.fade.near.surface,
-        template.fade.far.surface, 50, 380))
-    const batches = createBudgetTreeBatches(cells)
-    return { ...template, cells, batches }
-  }), [templates, trees, cellSize])
+  const [resourceBuild, setResourceBuild] = useState<{
+    templates: readonly MobileForestTemplate[]; trees: MobileForestTreeInstances; cellSize: number
+    resources: MobileForestResource[]
+  } | null>(null)
+  useEffect(() => {
+    setResourceBuild(null)
+    const controller = new AbortController()
+    void createMobileForestResourcesInSlices(templates, trees, cellSize, controller.signal).then(resources => {
+      if (controller.signal.aborted) disposeMobileForestResources(resources)
+      else setResourceBuild({ templates, trees, cellSize, resources })
+    }).catch(error => {
+      if (!controller.signal.aborted) console.error('樹木描画区画の分割生成に失敗しました', error)
+    })
+    return () => controller.abort()
+  }, [templates, trees, cellSize])
+  const resources = resourceBuild?.templates === templates && resourceBuild.trees === trees
+    && resourceBuild.cellSize === cellSize ? resourceBuild.resources : []
   const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [])
   const lastXr = useRef(false)
   useFrame(({ camera, gl }) => {
@@ -3164,11 +3391,8 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
     }
   }, -1)
   useEffect(() => () => {
-    for (const r of resources) {
-      r.batches.forEach(batch => batch.dispose())
-      r.cells.forEach(cell => cell.dispose())
-    }
-  }, [resources])
+    if (resourceBuild) disposeMobileForestResources(resourceBuild.resources)
+  }, [resourceBuild])
   useEffect(() => () => {
     for (const template of templates) {
       disposeCanopyFadeMaterials(template.fade); template.geometry.dispose(); template.baked.geometry.dispose()
@@ -3776,6 +4000,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const gl = useThree(state => state.gl)
   const scene = useThree(state => state.scene)
+  const camera = useThree(state => state.camera)
   const setDpr = useThree(state => state.setDpr)
   const initialDpr = useThree(state => state.viewport.initialDpr)
   const qualityRoot = useRef<Group>(null)
@@ -3783,9 +4008,14 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const sceneryRef = useRef<Group | null>(null)
   const [preparedTerrain, setPreparedTerrain] = useState<PreparedTerrainScene | null>(null)
   const [terrainError, setTerrainError] = useState<Error | null>(null)
+  const [mappedBuildingsReadyFor, setMappedBuildingsReadyFor] = useState<{
+    points: readonly RoadPoint[]; terrain: TerrainGeometryResult
+  } | null>(null)
   const [mountStage, setMountStage] = useState(0)
   const [sceneVisible, setSceneVisible] = useState(false)
   const [farLandscapeStage, setFarLandscapeStage] = useState(0)
+  const [farLandscapeCompiledStage, setFarLandscapeCompiledStage] = useState(0)
+  const farLandscapeRoots = useRef<Array<Group | null>>([null, null, null])
   const mountedWindowCenter = useRef<number | null>(null)
   const pendingMountStageStart = useRef<number | null>(null)
   const defaultFocus = Math.min(ROUTE_LENGTH_METERS, Math.max(0,
@@ -3802,7 +4032,19 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const nextStreamCheckAt = useRef(0)
   const terrain = preparedTerrain?.terrain ?? null
   const routePoints = preparedTerrain?.points ?? []
+  const mappedBuildingsReady = mappedBuildingsReadyFor?.points === routePoints
+    && mappedBuildingsReadyFor.terrain === terrain
+  const markMappedBuildingsReady = useCallback(() => {
+    if (terrain) setMappedBuildingsReadyFor({ points: routePoints, terrain })
+  }, [routePoints, terrain])
   activeFocus.current = preparedTerrain?.centerDistanceMeters ?? null
+  useEffect(() => {
+    const developmentBuild = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true
+    if (!budgetGraphics || developmentBuild) return
+    const previous = gl.debug.checkShaderErrors
+    gl.debug.checkShaderErrors = false
+    return () => { gl.debug.checkShaderErrors = previous }
+  }, [budgetGraphics, gl])
   useEffect(() => {
     const mobileViewport = window.matchMedia('(pointer: coarse) and (max-width: 900px)')
     const applyDpr = () => {
@@ -3971,24 +4213,37 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       stage += 1
       pendingMountStageStart.current = performance.now()
       setMountStage(stage)
-      if (stage === ROUTE_MOUNT_FINAL_STAGE) setSceneVisible(true)
-      else scheduleNext()
+      if (stage < ROUTE_MOUNT_FINAL_STAGE) scheduleNext()
     }
     if (stage === 0) {
       pendingMountStageStart.current = performance.now()
       stage = 1
       setMountStage(stage)
     }
-    if (stage === ROUTE_MOUNT_FINAL_STAGE) setSceneVisible(true)
-    else scheduleNext()
+    if (stage < ROUTE_MOUNT_FINAL_STAGE) scheduleNext()
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
   }, [preparedTerrain, terrain])
   useEffect(() => {
-    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || farLandscapeStage >= 3) return
+    const root = qualityRoot.current
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || sceneVisible || !root) return
+    return compileSceneShadersWithoutBlocking(gl, scene, camera, root, () => setSceneVisible(true))
+  }, [camera, gl, mountStage, scene, sceneVisible])
+  useEffect(() => {
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneVisible || farLandscapeStage >= 3
+      || farLandscapeCompiledStage !== farLandscapeStage) return
     const timer = window.setTimeout(() => setFarLandscapeStage(stage => Math.min(3, stage + 1)),
       farLandscapeStage === 0 ? 1000 : 250)
     return () => window.clearTimeout(timer)
-  }, [farLandscapeStage, mountStage])
+  }, [farLandscapeCompiledStage, farLandscapeStage, mountStage, sceneVisible])
+  useEffect(() => {
+    if (farLandscapeStage <= farLandscapeCompiledStage) return
+    const root = farLandscapeRoots.current[farLandscapeCompiledStage]
+    if (!root) return
+    const nextStage = farLandscapeCompiledStage + 1
+    return compileSceneShadersWithoutBlocking(gl, scene, camera, root, () => {
+      setFarLandscapeCompiledStage(stage => Math.max(stage, nextStage))
+    })
+  }, [camera, farLandscapeCompiledStage, farLandscapeStage, gl, scene])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
@@ -4001,7 +4256,8 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
-    if (!budgetGraphics || !qualityRoot.current || !terrain || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
+    if (!budgetGraphics || !qualityRoot.current || !terrain || !mappedBuildingsReady
+      || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
     const streamingMetrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
     } | undefined
@@ -4010,10 +4266,17 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     const startedAt = performance.now()
     const prepared = prepareMobileGraphics(qualityRoot.current, 0, { restoreFullQualityOnDispose: false })
     metrics?.phases?.push({ name: 'mobile-graphics', durationMs: performance.now() - startedAt })
+    if (streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters && metrics?.phases) {
+      const history = scene.userData.xriftStreamingHistory as Array<{
+        centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
+      }> | undefined
+      const entry = history?.slice().reverse().find(item => item.centerDistanceMeters === preparedTerrain?.centerDistanceMeters)
+      if (entry) entry.phases = [...metrics.phases]
+    }
     return () => prepared.dispose()
-  }, [budgetGraphics, mountStage, preparedTerrain, scene, terrain])
+  }, [budgetGraphics, mappedBuildingsReady, mountStage, preparedTerrain, scene, terrain])
   useLayoutEffect(() => {
-    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain) return
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain || !sceneVisible) return
     const metrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; startedAt?: number; completedAt?: number; totalMs?: number
       status?: string; phases?: Array<{ name: string; durationMs: number }>
@@ -4032,10 +4295,10 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       entry.totalMs = metrics.totalMs
       entry.phases = [...(metrics.phases ?? [])]
     }
-  }, [mountStage, preparedTerrain, scene])
+  }, [mountStage, preparedTerrain, scene, sceneVisible])
   useEffect(() => () => { scene.userData.xriftWorldReady = false }, [scene])
   useEffect(() => {
-    if (!terrain || !summitCollision || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
+    if (!terrain || !summitCollision || mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneVisible) return
     scene.userData.xriftWorldReady = true
     if (!loaderPrepared.current) {
       const metrics = scene.userData.xriftWorldLoading as {
@@ -4049,7 +4312,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       loaderPrepared.current = true
       onPrepared?.()
     }
-  }, [mountStage, onPrepared, scene, summitCollision, terrain])
+  }, [mountStage, onPrepared, scene, sceneVisible, summitCollision, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
@@ -4085,16 +4348,19 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
             {routeWindowOverlapsRange(routePoints, ROUTE_LENGTH_METERS - 120, ROUTE_LENGTH_METERS)
               && <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />}
           </>}
-          {farLandscapeStage >= 1 && <DistantLandscape />}
-          {farLandscapeStage >= 2 && <FujiLandscape worldRootRef={worldRootRef} />}
-          {farLandscapeStage >= 3 && <IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} />}
+          {farLandscapeStage >= 1 && <group ref={root => { farLandscapeRoots.current[0] = root }}
+            visible={farLandscapeCompiledStage >= 1}><DistantLandscape /></group>}
+          {farLandscapeStage >= 2 && <group ref={root => { farLandscapeRoots.current[1] = root }}
+            visible={farLandscapeCompiledStage >= 2}><FujiLandscape worldRootRef={worldRootRef} /></group>}
+          {farLandscapeStage >= 3 && <group ref={root => { farLandscapeRoots.current[2] = root }}
+            visible={farLandscapeCompiledStage >= 3}><IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} /></group>}
           {mountStage >= 4 && <>
             {routeWindowOverlapsRange(routePoints, ROADSIDE_PARKING_ENTRANCE.from - 80, ROADSIDE_PARKING_ENTRANCE.to + 80)
               && <RoadsideParking points={routePoints} normalTexture={roadNormalTexture} />}
             {routeWindowOverlapsRange(routePoints, ROADSIDE_PULLOUT.from - 80, ROADSIDE_PULLOUT.to + 80)
               && <RoadsidePullout points={routePoints} normalTexture={roadNormalTexture} />}
             {inWindow(digitalTowerDistance, 80) && <DigitalTower points={routePoints} />}
-            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} />
+            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} onPrepared={markMappedBuildingsReady} />
           </>}
           {mountStage >= 5 && <>
             <CurveWarningSigns points={routePoints} />
@@ -4127,7 +4393,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
           </>}
         </group>
 
-        {sceneVisible && <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />}
+        {mountStage >= ROUTE_MOUNT_FINAL_STAGE && <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />}
       </group>
       </group>
     </>

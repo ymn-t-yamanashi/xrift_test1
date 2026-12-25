@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { WORLD_CONFIG } from './constants'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 import { getLandUseTint } from './landUseTint'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { getRouteSegmentIndex, type RouteSegmentIndexNode } from './routeSpatialIndex'
@@ -71,7 +72,7 @@ export const getHorizonPlacementHeight = (x: number, z: number, bounds: ReturnTy
 }
 
 // 北側遠景は公開地表を使用し、既存地形との接続部で相対高さを連続させる。
-export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
+export function* createShizuokaHorizonGeometrySteps(points: readonly RoadPoint[]) {
   const bounds = getHorizonSeamBounds(points)
   const routeIndex = getRouteSegmentIndex(points)
   if (bounds.z <= grid.minZ + 160 || bounds.z >= grid.minZ + (grid.height - 1) * grid.step
@@ -84,17 +85,23 @@ export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
   const fineX = [...coarseX.filter((x) => x < bounds.minX),
     ...Array.from({ length: terrainColumns + 1 }, (_, i) => bounds.minX + (bounds.maxX - bounds.minX) * i / terrainColumns),
     ...coarseX.filter((x) => x > bounds.maxX)]
-  const appendRow = (z: number, xs: number[]) => xs.map((x) => {
-    const height = getHorizonVertexHeight(x, z, bounds, points, routeIndex)
-    const index = positions.length / 3
-    positions.push(x, height, z)
-    uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
-    const tint = getTerrainTint(x, z), land = getLandUseTint(x, z)
-    const vegetation = getVegetationGroundTint(x, z)
-    colors.push(tint[0] * land[0] * vegetation[0], tint[1] * land[1] * vegetation[1], tint[2] * land[2] * vegetation[2])
-    return { x, index }
-  })
-  const stitch = (a: ReturnType<typeof appendRow>, b: ReturnType<typeof appendRow>) => {
+  type HorizonVertex = { x: number; index: number }
+  const appendRow = function* (z: number, xs: number[]): Generator<void, HorizonVertex[], unknown> {
+    const row: Array<{ x: number; index: number }> = []
+    for (let i = 0; i < xs.length; i += 1) {
+      const x = xs[i], height = getHorizonVertexHeight(x, z, bounds, points, routeIndex)
+      const index = positions.length / 3
+      positions.push(x, height, z)
+      uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
+      const tint = getTerrainTint(x, z), land = getLandUseTint(x, z)
+      const vegetation = getVegetationGroundTint(x, z)
+      colors.push(tint[0] * land[0] * vegetation[0], tint[1] * land[1] * vegetation[1], tint[2] * land[2] * vegetation[2])
+      row.push({ x, index })
+      if ((i + 1) % 64 === 0) yield
+    }
+    return row
+  }
+  const stitch = (a: HorizonVertex[], b: HorizonVertex[]) => {
     let i = 0, j = 0
     while (i < a.length - 1 || j < b.length - 1) {
       if (j === b.length - 1 || (i < a.length - 1 && a[i + 1].x <= b[j + 1].x)) {
@@ -106,16 +113,18 @@ export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
       }
     }
   }
-  let previous = appendRow(grid.minZ, coarseX)
+  let previous = yield* appendRow(grid.minZ, coarseX)
   for (let z = grid.minZ + grid.step; z < bounds.z - 20; z += grid.step) {
-    const row = appendRow(z, coarseX)
+    const row = yield* appendRow(z, coarseX)
     stitch(previous, row)
     previous = row
+    yield
   }
   for (const [z, xs] of [[bounds.z - 10, coarseX], [bounds.z - 5, fineX], [bounds.z, fineX]] as const) {
-    const row = appendRow(z, xs)
+    const row = yield* appendRow(z, xs)
     stitch(previous, row)
     previous = row
+    yield
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
@@ -125,3 +134,10 @@ export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) => {
   geometry.computeVertexNormals()
   return geometry
 }
+
+export const createShizuokaHorizonGeometry = (points: readonly RoadPoint[]) =>
+  finishIncrementalBuild(createShizuokaHorizonGeometrySteps(points))
+
+export const createShizuokaHorizonGeometryInSlices = (points: readonly RoadPoint[],
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {}) =>
+  runIncrementalBuild(createShizuokaHorizonGeometrySteps(points), options)

@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
 import type { LoadedWorldProps, WorldProps } from './World'
@@ -71,8 +71,9 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
         }
       })
       setLoaded(true)
-    }).catch(() => {
+    }).catch(error => {
       if (!current) return
+      console.error('初期ルートの準備に失敗しました', error)
       active.current = false
       if (root.current) root.current.visible = false
       onError()
@@ -153,7 +154,8 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
         }
         window.requestAnimationFrame(checkReady)
       }
-    } catch {
+    } catch (error) {
+      console.error('初期表示のシェーダー準備に失敗しました', error)
       world.visible = visible
       active.current = false
       onError()
@@ -242,7 +244,8 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       gl.setScissor(0, 0, 1, 1)
       gl.setScissorTest(true)
       gl.render(scene, camera)
-    } catch {
+    } catch (error) {
+      console.error('初期ルートの描画に失敗しました', error)
       failed = true
     } finally {
       gl.setRenderTarget(renderTarget)
@@ -335,7 +338,10 @@ function LoadingDisplay({ stage }: { stage: Stage }) {
 class WorldLoadBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch() { this.props.onError() }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('XRiftワールドの読み込みに失敗しました', error, info.componentStack)
+    this.props.onError()
+  }
   render() { return this.state.failed ? null : this.props.children }
 }
 
@@ -407,7 +413,11 @@ export function World(props: WorldProps) {
       pendingScene.current = module.World
       frames.current = 0
       setStage('building')
-    }).catch(() => { if (active && alive.current) fail() })
+    }).catch(error => {
+      if (!active || !alive.current) return
+      console.error('ワールドモジュールの読み込みに失敗しました', error)
+      fail()
+    })
     return () => { active = false }
   }, [stage, fail])
   return (

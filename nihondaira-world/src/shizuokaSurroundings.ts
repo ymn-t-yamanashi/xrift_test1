@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 import { getLandUseTint } from './landUseTint'
 import { getRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint } from './route'
@@ -19,7 +20,7 @@ const maxX = source.minX + (source.width - 1) * source.step
 const maxZ = source.minZ + (source.height - 1) * source.step
 
 // 道路周辺の既存地形と北側遠景の境界を保ち、南・東・西を公開標高へ接続する。
-export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
+export function* createShizuokaSurroundingsSteps(points: readonly RoadPoint[]) {
   const grid = getTerrainPlacementGrid(points), index = getRouteSegmentIndex(points)
   const bounds = getHorizonSeamBounds(points)
   const east = grid.minX + grid.cellsX * grid.stepX, south = grid.minZ + grid.cellsZ * grid.stepZ
@@ -69,14 +70,19 @@ export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
     return result
   }
   type Vertex = { x: number; index: number; valid: boolean }
-  const row = (z: number, xs: readonly number[]): Vertex[] => xs.map(x => {
-    const y = height(x, z), i = positions.length / 3
-    positions.push(x, y ?? -85, z)
-    uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
-    const a = getTerrainTint(x, z), b = getLandUseTint(x, z), c = getVegetationGroundTint(x, z)
-    colors.push(a[0] * b[0] * c[0], a[1] * b[1] * c[1], a[2] * b[2] * c[2])
-    return { x, index: i, valid: y !== null }
-  })
+  const row = function* (z: number, xs: readonly number[]) {
+    const result: Vertex[] = []
+    for (let i = 0; i < xs.length; i += 1) {
+      const x = xs[i], y = height(x, z), vertexIndex = positions.length / 3
+      positions.push(x, y ?? -85, z)
+      uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
+      const a = getTerrainTint(x, z), b = getLandUseTint(x, z), c = getVegetationGroundTint(x, z)
+      colors.push(a[0] * b[0] * c[0], a[1] * b[1] * c[1], a[2] * b[2] * c[2])
+      result.push({ x, index: vertexIndex, valid: y !== null })
+      if ((i + 1) % 64 === 0) yield
+    }
+    return result
+  }
   const stitch = (a: Vertex[], b: Vertex[]) => {
     const tri = (p: Vertex, q: Vertex, r: Vertex) => {
       if (p.valid && q.valid && r.valid) indices.push(p.index, q.index, r.index)
@@ -91,17 +97,21 @@ export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
     }
   }
   for (const xs of [left, right]) {
-    let previous = row(grid.minZ, xs)
+    let previous = yield* row(grid.minZ, xs)
+    yield
     for (let j = 1; j <= grid.cellsZ; j++) {
-      const next = row(grid.minZ + j * grid.stepZ, xs)
+      const next = yield* row(grid.minZ + j * grid.stepZ, xs)
       stitch(previous, next); previous = next
+      yield
     }
   }
   const localX = Array.from({ length: grid.cellsX + 1 }, (_, i) => grid.minX + i * grid.stepX)
-  let previous = row(south, [...left.slice(0, -1), ...localX, ...right.slice(1)])
+  let previous = yield* row(south, [...left.slice(0, -1), ...localX, ...right.slice(1)])
+  yield
   for (let z = source.minZ + Math.ceil((south - source.minZ) / source.step) * source.step; z <= COAST_START_Z; z += source.step) {
-    const next = row(z, coarseX)
+    const next = yield* row(z, coarseX)
     stitch(previous, next); previous = next
+    yield
   }
   // 南側は行政区域の海岸線で切り抜き、海面まで連続する地表を使う。
   const coastOffset = positions.length / 3
@@ -113,8 +123,12 @@ export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
     uvs.push(x / TERRAIN_TEXTURE_METERS, z / TERRAIN_TEXTURE_METERS)
     const a = getTerrainTint(x, z), b = getLandUseTint(x, z), c = getVegetationGroundTint(x, z)
     colors.push(a[0] * b[0] * c[0], a[1] * b[1] * c[1], a[2] * b[2] * c[2])
+    if ((i / 3 + 1) % 512 === 0) yield
   }
-  for (const index of COAST_INDICES) indices.push(coastOffset + index)
+  for (let i = 0; i < COAST_INDICES.length; i += 1) {
+    indices.push(coastOffset + COAST_INDICES[i])
+    if ((i + 1) % 4096 === 0) yield
+  }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
@@ -122,3 +136,10 @@ export const createShizuokaSurroundings = (points: readonly RoadPoint[]) => {
   geometry.setIndex(indices); geometry.computeVertexNormals()
   return geometry
 }
+
+export const createShizuokaSurroundings = (points: readonly RoadPoint[]) =>
+  finishIncrementalBuild(createShizuokaSurroundingsSteps(points))
+
+export const createShizuokaSurroundingsInSlices = (points: readonly RoadPoint[],
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {}) =>
+  runIncrementalBuild(createShizuokaSurroundingsSteps(points), options)
