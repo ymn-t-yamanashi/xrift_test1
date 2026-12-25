@@ -30,7 +30,7 @@ export const createBudgetTerrainGeometry = (
         ? attribute.getComponent(a, axis) * (1 - u - w) + attribute.getComponent(b, axis) * u + attribute.getComponent(c, axis) * w
         : attribute.getComponent(d, axis) * (u + w - 1) + attribute.getComponent(b, axis) * (1 - w) + attribute.getComponent(c, axis) * (1 - u)
       // 表示地形・林冠・衝突面ごとの高さ誤差上限を適用する。
-      const maxHeightError = mode === 'collision' ? 2 : mode === 'canopy' ? 1.5 : 0.2
+      const maxHeightError = mode === 'collision' ? 2 : mode === 'canopy' ? 2.5 : 0.2
       if (Math.abs(p.getY(v) - interpolate(p, 1)) > maxHeightError) return false
       // 林冠と衝突面は地表の色・法線を使わない。
       if (mode !== 'terrain') continue
