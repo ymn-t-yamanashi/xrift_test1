@@ -65,7 +65,9 @@ export const getAerialCanopyPosition = (station: number, offset: number) => {
 // 樹冠候補から幹位置を近似する。植生区画と道路等の離隔を優先する。
 export const createAerialCanopyTrees = (
   canPlace: (x: number, z: number, scale: number) => boolean,
+  stationRange?: readonly [number, number],
 ) => AERIAL_CANOPY_CANDIDATES.flatMap(([station, offset], index) => {
+  if (stationRange && (station < stationRange[0] || station > stationRange[1])) return []
   const { x, z } = getAerialCanopyPosition(station, offset)
   const scale = Math.abs(offset) < 14
     ? 1.6 + variation(station, offset, 1) * 0.9
@@ -84,7 +86,9 @@ export const createAerialCanopyTrees = (
 
 export const createOuterCanopyTrees = (
   canPlace: (x: number, z: number, scale: number) => boolean,
+  stationRange?: readonly [number, number],
 ) => OUTER_CANOPY_CANDIDATES.flatMap(([station, offset], index) => {
+  if (stationRange && (station < stationRange[0] || station > stationRange[1])) return []
   const { x, z } = getAerialCanopyPosition(station, offset)
   const scale = 2.1 + variation(station, offset, 1) * 1.2
   const crownWidthFactor = getCanopyCrownWidthFactor(OUTER_CROWN_RADII_DM[index])

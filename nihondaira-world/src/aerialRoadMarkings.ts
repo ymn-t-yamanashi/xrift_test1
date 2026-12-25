@@ -4,6 +4,7 @@ import { getRoadWidthAtDistance, ROAD_SURFACE_Y_OFFSET_METERS } from './constant
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getObservedRoadCenterOffset } from './observedRoadCenters'
 import { getRoadCorridorNormalAtDistance, getRoadRenderPointAtDistance } from './roadGeometry'
+import { routeWindowContainsRange } from './routeStreaming'
 import type { RoadPoint } from './route'
 
 // オルソ画像上の横位置を、モデルの舗装面内に収める。
@@ -27,6 +28,8 @@ export const createAerialRoadChevronGeometry = (points: readonly RoadPoint[]) =>
       p.z + n.z * offset)
   }
   for (const { side, direction, marks } of AERIAL_ROAD_CHEVRON_SECTIONS) for (const [station, shift] of marks) {
+    const end = station + direction * 1.15
+    if (!routeWindowContainsRange(points, Math.min(station, end), Math.max(station, end), 2)) continue
     const path = getAerialChevronPath(station, shift, side, direction)
     for (let i = 1; i < path.length; i++) {
       const [a, u] = path[i - 1], [b, v] = path[i]

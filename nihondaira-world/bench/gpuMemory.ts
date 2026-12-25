@@ -1,14 +1,17 @@
 // WebGL に要求した領域の推定値。ドライバー内部領域と XR 合成器は含まない。
-export const trackGpuMemory = (gl: WebGL2RenderingContext) => {
+export const trackGpuMemory = (gl: WebGL2RenderingContext, getPeakContext?: () => unknown) => {
   const buffers = new Map<WebGLBuffer, number>(), textures = new Map<WebGLTexture, Map<string, number>>()
   const renderbuffers = new Map<WebGLRenderbuffer, number>(), restores: (() => void)[] = []
-  let peak = 0
+  let peak = 0, peakContext: unknown = null
   const bytes = () => ({
     buffers: [...buffers.values()].reduce((a, b) => a + b, 0),
     textures: [...textures.values()].reduce((a, m) => a + [...m.values()].reduce((x, y) => x + y, 0), 0),
     renderbuffers: [...renderbuffers.values()].reduce((a, b) => a + b, 0),
   })
-  const sample = () => { const v = bytes(); peak = Math.max(peak, v.buffers + v.textures + v.renderbuffers) }
+  const sample = () => {
+    const v = bytes(), total = v.buffers + v.textures + v.renderbuffers
+    if (total > peak) { peak = total; peakContext = getPeakContext?.() ?? null }
+  }
   const wrap = (name: keyof WebGL2RenderingContext, handler: (args: any[], result: any) => void) => {
     const original = gl[name] as (...args: any[]) => any
     if (typeof original !== 'function') return
@@ -89,7 +92,7 @@ export const trackGpuMemory = (gl: WebGL2RenderingContext) => {
   wrap('renderbufferStorageMultisample', ([, samples, format, width, height]) => renderbuffer(samples, format, width, height))
   wrap('deleteRenderbuffer', ([buffer]) => { renderbuffers.delete(buffer) })
   return {
-    snapshot: () => ({ ...bytes(), peak, framebufferEstimate: gl.drawingBufferWidth * gl.drawingBufferHeight * 8,
+    snapshot: () => ({ ...bytes(), peak, peakContext, framebufferEstimate: gl.drawingBufferWidth * gl.drawingBufferHeight * 8,
       scope: 'WebGLバッファ・テクスチャ・レンダーバッファの要求量。既定画面とXR合成器は別。' }),
     dispose: () => { for (const restore of restores.reverse()) restore() },
   }

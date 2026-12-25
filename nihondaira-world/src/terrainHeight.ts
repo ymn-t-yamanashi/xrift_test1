@@ -74,7 +74,8 @@ const getTerrainHeightWithCrossSection = (
 ) => {
   const base = getBaseTerrainHeight(x, z, points, index)
   const station = base.distanceMeters, distance = base.distanceToRoad, side = Math.sign(base.signedLateralDistance)
-  if (points.length < 2 || points[0].distanceMeters !== 0 || points[points.length - 1].distanceMeters < 6000 || !side) return base
+  const lo = Math.floor(station / 5) * 5, hi = lo + 5
+  if (points.length < 2 || !side || lo < points[0].distanceMeters || hi > points[points.length - 1].distanceMeters) return base
   const half = getRoadSurfaceWidthAtDistance(station) / 2
   let weight = getShizuokaCrossSectionWeight(station, distance, half)
   if (weight === 0) return base
@@ -82,7 +83,6 @@ const getTerrainHeightWithCrossSection = (
   if (delta === null) return base
   weight *= getNonlocalRoadClearanceWeight(x, z, points, distance, station)
   if (weight === 0) return base
-  const lo = Math.floor(station / 5) * 5, hi = lo + 5
   const a = getCrossSectionAnchor(lo, side, points, index), b = getCrossSectionAnchor(hi, side, points, index)
   if (a === null || b === null) return base
   const t = (station - lo) / 5
@@ -134,8 +134,8 @@ const getNearRoadGroundHeight = (
 ) => {
   const station = ground.distanceMeters, distance = ground.distanceToRoad
   const side = Math.sign(ground.signedLateralDistance)
-  if (!side || station < 45 || distance >= 55 || points[0].distanceMeters !== 0
-    || points[points.length - 1].distanceMeters < 6000) return ground
+  if (!side || station < 45 || distance >= 55 || station - 30 < points[0].distanceMeters
+    || station + 30 > points[points.length - 1].distanceMeters) return ground
   const half = getRoadSurfaceWidthAtDistance(station) / 2
   if (distance <= half + 1.5) return ground
   // 山頂舗装とその切土境界には路外補正を加えない。

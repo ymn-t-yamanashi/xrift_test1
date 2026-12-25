@@ -11,6 +11,9 @@ const bundle = await build({ stdin: {
     export { createSummitParkingSurface } from './summitParkingSurface'
     export { ROAD_RENDER_POINTS } from './roadGeometry'
     export { runIncrementalBuild } from './incrementalBuild'
+    export { createInitialRouteWarmupSamples } from './routeWarmup'
+    export { getRoutePointWindow, routeWindowContainsDistance, routeWindowOverlapsRange } from './routeStreaming'
+    export { COURSE_START_DISTANCE_METERS, COURSE_END_DISTANCE_METERS, SPAWN_DISTANCE_METERS } from './route'
     export { BufferGeometry } from 'three'
   `,
   resolveDir: sourceDir,
@@ -37,6 +40,27 @@ const disposeTerrain = (terrain) => {
 }
 
 const points = d.ROAD_RENDER_POINTS
+const initialWindow = d.getRoutePointWindow(points, d.SPAWN_DISTANCE_METERS, 450)
+const adjacentWindow = d.getRoutePointWindow(points, d.SPAWN_DISTANCE_METERS + 250, 450)
+assert.ok(initialWindow.points.length < points.length * 0.2, '初期区間が道路全体の20%未満に絞られていません')
+assert.ok(d.routeWindowContainsDistance(initialWindow.points, d.SPAWN_DISTANCE_METERS), '開始地点が初期区間にありません')
+assert.ok(!d.routeWindowContainsDistance(initialWindow.points, d.SPAWN_DISTANCE_METERS + 600), '未到達の遠方地点が初期区間に含まれます')
+assert.ok(d.routeWindowOverlapsRange(adjacentWindow.points, initialWindow.startDistanceMeters, initialWindow.endDistanceMeters),
+  '隣接する区間に切替用の重なりがありません')
+const warmupSamples = d.createInitialRouteWarmupSamples(
+  d.COURSE_START_DISTANCE_METERS, d.COURSE_END_DISTANCE_METERS, d.SPAWN_DISTANCE_METERS,
+)
+assert.ok(warmupSamples.length < 24, '初期描画のウォームアップが開始地点周辺に限定されていません')
+assert.ok(warmupSamples.every(({ distanceMeters }) =>
+  distanceMeters >= d.COURSE_START_DISTANCE_METERS && distanceMeters <= d.COURSE_END_DISTANCE_METERS
+    && Math.abs(distanceMeters - d.SPAWN_DISTANCE_METERS) <= 300), 'ウォームアップが経路全域を参照しています')
+assert.ok(warmupSamples.some(sample => sample.distanceMeters === d.SPAWN_DISTANCE_METERS && sample.eyeHeight === 1.65)
+  && warmupSamples.some(sample => sample.distanceMeters === d.SPAWN_DISTANCE_METERS && sample.eyeHeight === 13.65),
+  '開始地点の徒歩または飛行視点がウォームアップされません')
+const priorRouteSampleCount = Math.ceil((d.COURSE_END_DISTANCE_METERS - d.COURSE_START_DISTANCE_METERS) / 50)
+  + Math.ceil((d.COURSE_END_DISTANCE_METERS - d.COURSE_START_DISTANCE_METERS) / 100) + 4
+assert.ok(warmupSamples.length < priorRouteSampleCount * 0.15, '遠方ウォームアップ数が十分に減っていません')
+
 const syncTerrain = d.createTerrainGeometry(points, true, true)
 const expectedTerrainHash = await digestTerrain(syncTerrain)
 const parking = d.createSummitParkingSurface(points)

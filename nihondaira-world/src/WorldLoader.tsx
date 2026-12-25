@@ -1,7 +1,8 @@
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
 import type { LoadedWorldProps, WorldProps } from './World'
+import { createInitialRouteWarmupSamples } from './routeWarmup'
 
 type Stage = 'starting' | 'loading' | 'building' | 'prewarming' | 'ready' | 'error'
 const DEFAULT_WORLD_POSITION: [number, number, number] = [0, 0, 0]
@@ -16,14 +17,17 @@ const stages: Record<Stage, { percent: number; label: string }> = {
 
 type RouteWarmupSample = { position: Vector3; target: Vector3 }
 
-function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onComplete, onError }: {
+function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initialFocusDistanceMeters, onComplete, onError }: {
   root: { current: Group | null }; position?: [number, number, number]; scale?: number
+  initialFocusDistanceMeters?: number
   onComplete: () => void; onError: () => void
 }) {
   const samples = useRef<RouteWarmupSample[] | null>(null)
   const sampleIndex = useRef(0)
   const active = useRef(true)
   const initialViewReady = useRef(false)
+  const warmupStartedAt = useRef<number | null>(null)
+  const scene = useThree(state => state.scene)
   const initialPose = useRef<{
     camera: Camera; parent: Camera['parent']; position: Vector3; quaternion: Quaternion
     worldPosition: Vector3; worldQuaternion: Quaternion
@@ -39,38 +43,22 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onCom
     let current = true
     void Promise.all([import('./roadGeometry'), import('./route')]).then(([road, route]) => {
       if (!current) return
-      const samplesAtHeight = (step: number, height: number) => {
-        const distances: number[] = []
-        for (let distance = route.COURSE_START_DISTANCE_METERS;
-          distance < route.COURSE_END_DISTANCE_METERS; distance += step) distances.push(distance)
-        distances.push(route.COURSE_END_DISTANCE_METERS)
-        return distances.map(distance => {
-          const point = road.getRoadRenderPointAtDistance(distance)
-          const ahead = road.getRoadRenderPointAtDistance(
-            Math.min(route.COURSE_END_DISTANCE_METERS, distance + 18),
-          )
-          return {
-            position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + height) * scale,
-              offsetZ + point.z * scale),
-            target: new Vector3(offsetX + ahead.x * scale,
-              offsetY + (ahead.y + height - 0.25) * scale, offsetZ + ahead.z * scale),
-          }
-        })
-      }
-      samples.current = [
-        ...samplesAtHeight(50, 1.65),
-        ...samplesAtHeight(100, 13.65),
-        ...[1.65, 13.65].map(height => {
-          const point = road.getRoadRenderPointAtDistance(route.SPAWN_DISTANCE_METERS)
-          const ahead = road.getRoadRenderPointAtDistance(route.SPAWN_DISTANCE_METERS + 18)
-          return {
-            position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + height) * scale,
-              offsetZ + point.z * scale),
-            target: new Vector3(offsetX + ahead.x * scale,
-              offsetY + (ahead.y + height - 0.25) * scale, offsetZ + ahead.z * scale),
-          }
-        }),
-      ]
+      const focusDistanceMeters = Number.isFinite(initialFocusDistanceMeters)
+        ? initialFocusDistanceMeters! : route.SPAWN_DISTANCE_METERS
+      samples.current = createInitialRouteWarmupSamples(
+        route.COURSE_START_DISTANCE_METERS, route.COURSE_END_DISTANCE_METERS, focusDistanceMeters,
+      ).map(({ distanceMeters, eyeHeight }) => {
+        const point = road.getRoadRenderPointAtDistance(distanceMeters)
+        const ahead = road.getRoadRenderPointAtDistance(
+          Math.min(route.COURSE_END_DISTANCE_METERS, distanceMeters + 18),
+        )
+        return {
+          position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + eyeHeight) * scale,
+            offsetZ + point.z * scale),
+          target: new Vector3(offsetX + ahead.x * scale,
+            offsetY + (ahead.y + eyeHeight - 0.25) * scale, offsetZ + ahead.z * scale),
+        }
+      })
       setLoaded(true)
     }).catch(() => {
       if (!current) return
@@ -79,7 +67,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onCom
       onError()
     })
     return () => { current = false }
-  }, [offsetX, offsetY, offsetZ, onError, root, scale])
+  }, [initialFocusDistanceMeters, offsetX, offsetY, offsetZ, onError, root, scale])
 
   const restoreCamera = useCallback((camera: Camera) => {
     const pose = initialPose.current
@@ -116,14 +104,20 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onCom
     if (!active.current) return
     restoreCamera(camera)
     if (root.current) root.current.visible = true
+    scene.userData.xriftRouteWarmup = {
+      sampleCount: samples.current?.length ?? 0,
+      renderedSamples: sampleIndex.current,
+      durationMs: warmupStartedAt.current === null ? 0 : performance.now() - warmupStartedAt.current,
+    }
     active.current = false
     onComplete()
-  }, [onComplete, restoreCamera, root])
+  }, [onComplete, restoreCamera, root, scene])
 
   // LOD判定より前に視点を移す。通常描画の優先度は奪わない。
   useFrame(({ camera, gl, scene }) => {
     scene.userData.xriftRouteWarmupSkipShadowUpdate = false
     if (!active.current) return
+    if (warmupStartedAt.current === null) warmupStartedAt.current = performance.now()
     if (initialPose.current && initialPose.current.camera !== camera) {
       finish(initialPose.current.camera)
       return
@@ -273,6 +267,7 @@ function MountedWorld({ world: Scene, onReady, ...props }: WorldProps & {
 }
 
 export function World(props: WorldProps) {
+  const r3fScene = useThree(state => state.scene)
   const [stage, setStage] = useState<Stage>('starting')
   const [scene, setScene] = useState<React.ComponentType<LoadedWorldProps> | null>(null)
   const worldRoot = useRef<Group>(null)
@@ -281,6 +276,29 @@ export function World(props: WorldProps) {
   const frames = useRef(0)
   const readyTime = useRef(0)
   const alive = useRef(true)
+  const loaderTimeline = useRef<{
+    currentStage: Stage | null; startedAt: number; stageStartedAt: number
+    phases: Array<{ stage: Stage; durationMs: number }>
+  }>({ currentStage: null, startedAt: 0, stageStartedAt: 0, phases: [] })
+  useEffect(() => {
+    const now = performance.now()
+    const timeline = loaderTimeline.current
+    if (timeline.currentStage === null) {
+      timeline.startedAt = now
+      timeline.stageStartedAt = now
+      timeline.currentStage = stage
+    } else if (timeline.currentStage !== stage) {
+      timeline.phases.push({ stage: timeline.currentStage, durationMs: now - timeline.stageStartedAt })
+      timeline.stageStartedAt = now
+      timeline.currentStage = stage
+    }
+    r3fScene.userData.xriftLoaderTiming = {
+      phases: [...timeline.phases], currentStage: timeline.currentStage,
+      currentStageDurationMs: now - timeline.stageStartedAt, totalElapsedMs: now - timeline.startedAt,
+    }
+    r3fScene.userData.xriftWorldLoaderReady = stage === 'ready'
+    return () => { r3fScene.userData.xriftWorldLoaderReady = false }
+  }, [r3fScene, stage])
   useEffect(() => {
     alive.current = true
     return () => { alive.current = false }
@@ -320,6 +338,7 @@ export function World(props: WorldProps) {
       </group>}
       {!dismissed && <LoadingDisplay stage={stage} />}
       {scene && stage === 'prewarming' && <RouteWarmup root={worldRoot} position={props.position} scale={props.scale}
+        initialFocusDistanceMeters={props.initialLoadingFocusDistanceMeters}
         onComplete={() => setStage('ready')} onError={fail} />}
     </>
   )

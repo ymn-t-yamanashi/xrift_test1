@@ -9,6 +9,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { isNearMappedRoadArea } from './mappedRoadArea'
 import { isNearNonForestVegetation } from './vegetationMap'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 const random = (seed: number) => {
   const value = Math.sin(seed * 12.9898 + 4.23) * 43758.5453
@@ -68,16 +69,17 @@ export const isRoadsideGrassClearOfFixtures = (station: number, side: number, ed
 }
 
 // 地図の森林区画と未分類の路肩を対象とする。株間と草丈は推定値。
-export const createRoadsideGrass = (
+export function* createRoadsideGrassSteps(
   points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   isClear: (x: number, z: number, radius: number) => boolean,
   reduced = false,
-) => {
+): Generator<void, RoadsideGrassPlant[], undefined> {
   const plants: RoadsideGrassPlant[] = []
   const rows = [[0.95, 0.95], [1.75, 0.93], [2.65, 0.86], [4.1, 0.78], [6.6, 0.62], [10, 0.42], [15, 0.28]]
   const length = points[points.length - 1].distanceMeters
   let stationIndex = 0
   for (let station = 1; station < length - 1; station += 0.8, stationIndex++) {
+    try {
     // 省メモリ版は同じ候補から間引き、道路脇の複数列を残す。
     if (reduced && stationIndex % 2 !== 0) continue
     for (const side of [-1, 1]) for (let row = 0; row < (reduced ? 5 : rows.length); row++) {
@@ -106,6 +108,21 @@ export const createRoadsideGrass = (
         yaw: random(seed + 5) * Math.PI * 2, scale, heightScale: 0.75 + random(seed + 6) * 0.5,
         shade: 0.78 + random(seed + 7) * 0.22 })
     }
+    } finally {
+      if ((stationIndex + 1) % 4 === 0) yield
+    }
   }
   return plants
 }
+
+export const createRoadsideGrass = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  isClear: (x: number, z: number, radius: number) => boolean,
+  reduced = false,
+) => finishIncrementalBuild(createRoadsideGrassSteps(points, index, isClear, reduced))
+
+export const createRoadsideGrassInSlices = (
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  isClear: (x: number, z: number, radius: number) => boolean,
+  reduced = false, options: { maxSliceMs?: number; signal?: AbortSignal } = {},
+) => runIncrementalBuild(createRoadsideGrassSteps(points, index, isClear, reduced), options)

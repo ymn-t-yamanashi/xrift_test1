@@ -2,6 +2,7 @@ export type FrameCounters = {
   submit: number; calls: number; triangles: number; geometries: number; textures: number
 }
 
+export const FRAME_BUDGET_MS = 1000 / 240
 const CHUNK_SIZE = 16384
 
 // 間隔は全件保持し、その他の値は逐次集計する。
@@ -18,7 +19,7 @@ export class FrameSamples {
     this.chunks[this.chunks.length - 1][offset] = interval
     this.length++
     this.intervalSum += interval
-    if (interval > 1000 / 120) this.overBudget++
+    if (interval > FRAME_BUDGET_MS) this.overBudget++
     this.sums.submit += counters.submit
     this.sums.calls += counters.calls
     this.sums.triangles += counters.triangles

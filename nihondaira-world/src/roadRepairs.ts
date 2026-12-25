@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance } from './constants'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 import { TUNNEL } from './route'
 
 type Point2 = readonly [number, number]
@@ -244,7 +245,9 @@ const interpolate = (a: Vertex, b: Vertex, t: number): Vertex => {
 }
 
 // 道路の各三角形を補修輪郭で切り、元の面上で位置・法線・UVを補間する。
-export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoadSurfaceDamageFaces()) => {
+export function* createRoadRepairGeometrySteps(
+  road: BufferGeometry, faces = createRoadSurfaceDamageFaces(),
+): Generator<void, BufferGeometry, undefined> {
   const position = road.getAttribute('position'), normal = road.getAttribute('normal')
   const uv = road.getAttribute('uv'), color = road.getAttribute('color'), index = road.getIndex()
   if (!index || !position || !normal || !uv || !color) throw new Error('道路の頂点属性が不足しています')
@@ -266,6 +269,7 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
       bins.set(bin, entries)
     }
   }
+  let triangleCount = 0
   for (let i = asphalt.start; i < asphalt.start + asphalt.count; i += 3) {
     const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
     const xs = ids.map(k => uv.getX(k) * 8), ys = ids.map(k => uv.getY(k) * 12)
@@ -302,6 +306,7 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
         }
       }
     }
+    if ((++triangleCount & 15) === 0) yield
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
@@ -311,3 +316,10 @@ export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoa
   geometry.setAttribute('damageRoughness', new Float32BufferAttribute(roughness, 1))
   return geometry
 }
+
+export const createRoadRepairGeometry = (road: BufferGeometry, faces = createRoadSurfaceDamageFaces()) =>
+  finishIncrementalBuild(createRoadRepairGeometrySteps(road, faces))
+
+export const createRoadRepairGeometryInSlices = (
+  road: BufferGeometry, options: { maxSliceMs?: number; signal?: AbortSignal } = {},
+) => runIncrementalBuild(createRoadRepairGeometrySteps(road), options)

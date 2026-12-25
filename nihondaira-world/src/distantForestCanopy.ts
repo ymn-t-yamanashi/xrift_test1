@@ -4,6 +4,7 @@ import { getVegetationForestCoverage } from './vegetationGroundTint'
 import { getVegetationCanopyAppearance } from './vegetationGroundTint'
 import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
 import { getTerrainPlacementGrid } from './terrainPlacement'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 import type { RoadPoint } from './route'
 
 const smooth = (x: number) => {
@@ -26,9 +27,9 @@ export const getDistantForestCoverage = (x: number, z: number) =>
   getVegetationForestCoverage(x, z, getForestLandUseCoverage(x, z))
 
 // 遠景の森林区分に、地表と連続する推定林冠を重ねる。
-export const createDistantForestCanopy = (
+export function* createDistantForestCanopySteps(
   surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4, adaptive = false, roadClearance = 300,
-) => {
+): Generator<void, BufferGeometry, undefined> {
   if (!Number.isInteger(subdivisions) || subdivisions < 1 || subdivisions > 4)
     throw new RangeError('林冠の分割数が不正です')
   if (adaptive && subdivisions !== 4) throw new RangeError('可変分割には4分割が必要です')
@@ -101,6 +102,7 @@ export const createDistantForestCanopy = (
   }
   const sourceVertex = (i: number) => vertex(p.getX(i), p.getY(i), p.getZ(i), heightAt(i))
   for (let i = 0; i < faces.count; i += 3) {
+    try {
     const a = faces.getX(i), b = faces.getX(i + 1), c = faces.getX(i + 2)
     const ax = p.getX(a), ay = p.getY(a), az = p.getZ(a)
     const bx = p.getX(b), by = p.getY(b), bz = p.getZ(b)
@@ -151,6 +153,9 @@ export const createDistantForestCanopy = (
       triangle(rows[u][v], rows[u + 1][v], rows[u][v + 1])
       if (v < count - u - 1) triangle(rows[u + 1][v], rows[u + 1][v + 1], rows[u][v + 1])
     }
+    } finally {
+      if ((i / 3 + 1) % 16 === 0) yield
+    }
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
@@ -160,3 +165,12 @@ export const createDistantForestCanopy = (
   geometry.computeVertexNormals()
   return geometry
 }
+
+export const createDistantForestCanopy = (
+  surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4, adaptive = false, roadClearance = 300,
+) => finishIncrementalBuild(createDistantForestCanopySteps(surface, points, subdivisions, adaptive, roadClearance))
+
+export const createDistantForestCanopyInSlices = (
+  surface: BufferGeometry, points: readonly RoadPoint[], subdivisions = 4, adaptive = false, roadClearance = 300,
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {},
+) => runIncrementalBuild(createDistantForestCanopySteps(surface, points, subdivisions, adaptive, roadClearance), options)

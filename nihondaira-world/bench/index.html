@@ -17,7 +17,9 @@ const reportError = (message, details) => {
     return { name, initiatorType: entry.initiatorType, duration: entry.duration,
       transferSize: entry.transferSize, responseEnd: entry.responseEnd }
   })
-  postReport({ error: String(message).slice(0, 4000), details, resources })
+  const safeDetails = Object.fromEntries(Object.entries(details || {}).map(([key, value]) =>
+    [key, value == null || ['string', 'number', 'boolean'].includes(typeof value) ? value : String(value)]))
+  postReport({ error: String(message).slice(0, 4000), details: safeDetails, resources })
 }
 window.addEventListener('error', (event) => reportError(event.error?.stack || event.message,
   { type: 'error', filename: event.filename, line: event.lineno, column: event.colno }))

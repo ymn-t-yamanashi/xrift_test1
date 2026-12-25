@@ -18,6 +18,7 @@ import { IzuLandscape } from './components/IzuLandscape'
 import { SunLight } from './components/SunLight'
 import { COLORS, getRoadSurfaceWidthAtDistance, getRoadWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getRouteSegmentIndex, getNearestRouteProjection } from './routeSpatialIndex'
+import { findNearestRoutePointIndex, getRoutePointWindow, routeWindowContainsDistance, routeWindowContainsRange, routeWindowOverlapsRange } from './routeStreaming'
 import { getRouteFrame } from './routeFrame'
 import { createTreeTrunkColliders, type TreeTrunkInstance } from './treeTrunkCollision'
 import { getTerrainHeight } from './terrainHeight'
@@ -39,7 +40,7 @@ import { createRoadEdgeGeometry } from './roadEdgeGeometry'
 import { createWhiteCenterLineGeometry } from './whiteCenterLineGeometry'
 import { getLandUseTint } from './landUseTint'
 import { createTerrainGeometry, createTerrainGeometryInSlices, type TerrainGeometryResult } from './terrainGeometry'
-import { createHillsideWallBacking, createHillsideWallParts } from './hillsideWall'
+import { createHillsideWallBacking, createHillsideWallParts, HILLSIDE_WALL } from './hillsideWall'
 import { createRetainingWallColliders, createRetainingWallGeometry, getRetainingWallFrame, RETAINING_WALLS } from './retainingWallGeometry'
 import { createWallMossTexture, fitWallMossPatch } from './wallMossSurface'
 import { createStoneBlockGeometry } from './stoneBlockGeometry'
@@ -60,8 +61,8 @@ import { getForestCommunity, getVegetationKind, isNearNonForestVegetation } from
 import { getDistantForestTint, getForestCanopyColor } from './vegetationAppearance'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import { createForestInfill, createDistantWoodlandGeometry, createDistantWoodlandTexture, createNearWoodlandTexture, getDistantBroadleafVariant, DISTANT_BROADLEAF_VARIANT_COUNT, DISTANT_WOODLAND_DRAW_DISTANCE, type ForestInfillTree } from './forestInfill'
-import { createRoadsideGrass, createRoadsideGrassGeometry } from './roadsideGrass'
-import { createMobileRoadsideGrassBatches, createMobileRoadsideGrassCells, createMobileRoadsideGrassMaterial, createRoadsideGrassSlopeSampler } from './mobileRoadsideGrass'
+import { createRoadsideGrass, createRoadsideGrassGeometry, createRoadsideGrassInSlices } from './roadsideGrass'
+import { createMobileRoadsideGrassBatches, createMobileRoadsideGrassCellsInSlices, createMobileRoadsideGrassMaterial, createRoadsideGrassSlopeSampler } from './mobileRoadsideGrass'
 import { createHillsideGrassPatches, getHillsideGrassMatrix } from './hillsideGroundCover'
 import { createRoadsideParkingAccessGeometry, createRoadsideParkingGeometry, isNearRoadsideParking } from './roadsideParking'
 import { createRoadsidePulloutBarrier, createRoadsidePulloutGeometry, isNearRoadsidePullout } from './roadsidePullout'
@@ -70,6 +71,7 @@ import { createRoadsideParkingMarkings } from './roadsideParkingMarkings'
 import { isNearMappedRoadArea } from './mappedRoadArea'
 import { createJunctionBarrierSegments, createJunctionGeometry, getIntersectionSurfaceHeight, getIntersectionTriangleSpan, getJunctionSurfaceHeight, getUpperJunctionSurfaceHeight, UPPER_JUNCTION_TRIANGLE_SPAN_METERS, getJunctionVergePoint, isNearJunctionArea } from './plateauJunction'
 import { PLATEAU_INTERSECTION_BARRIERS, PLATEAU_INTERSECTION_GAP, PLATEAU_INTERSECTION_RINGS } from './plateauIntersectionData'
+import { JUNCTION_GAP } from './plateauJunctionData'
 import { UPPER_JUNCTION_BARRIERS, UPPER_JUNCTION_GAP, UPPER_JUNCTION_RINGS } from './plateauUpperJunctionData'
 import { createMappedBuildingGeometry, isNearMappedBuilding } from './mappedBuildings'
 import { createBuildingSurfaceTexture } from './buildingSurface'
@@ -89,14 +91,15 @@ import { createForestLeafPatchGeometry, createForestLeafPatches, getForestLeafPa
 import { createShizuokaHorizonGeometry } from './shizuokaHorizon'
 import { createShizuokaSurroundings } from './shizuokaSurroundings'
 import { createSeaMaterial } from './seaAtmosphere'
-import { createDistantForestCanopy } from './distantForestCanopy'
+import { createDistantForestCanopyInSlices } from './distantForestCanopy'
 import { createHorizonWoodland, createHorizonWoodlandGeometry, createSurroundingWoodland, createTerrainWoodland, HORIZON_WOODLAND_DRAW_DISTANCE } from './horizonWoodland'
 import { createConiferCanopyGeometry, createTreeWoodGeometry } from './forestGeometry'
 import { getTreeGrowthRotation } from './treeGrowthOrientation'
-import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES } from './roadFixtures'
+import { getGuardrailPostDistances, getGuardrailTerminalPostDistances, GUARDRAIL_COLLIDER_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasGuardrailCollisionAt, hasVirtualGuardrailAt, OBSERVED_CURVE_FIXTURE, OBSERVED_DRAINAGE_CHANNEL, OBSERVED_GUARDRAIL_GAPS, OBSERVED_JUNCTION_CHANNELIZING_STRIPES, OBSERVED_JUNCTION_LANDSCAPED_ISLAND, OBSERVED_JUNCTION_PEDESTRIAN_FENCE, OBSERVED_JUNCTION_PEDESTRIAN_SIGN, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_PAVEMENT_CHEVRONS, OBSERVED_PAVEMENT_DIAGONAL_STRIPES, OBSERVED_PAVEMENT_DIRECTION_ARROWS, OBSERVED_PAVEMENT_NUMBER_MARKINGS, OBSERVED_PAVEMENT_WARNING_STRIPES, OBSERVED_ROADSIDE_CAUTION_SIGNS, OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN, OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS, OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP, OBSERVED_SHARP_CURVE_HATCHING, OBSERVED_SHARP_CURVE_SIGN, OBSERVED_THEATRE_MUSEUM_SIGN, OBSERVED_YELLOW_PAVEMENT_STRIPES, ROADSIDE_PARKING_ENTRANCE } from './roadFixtures'
 import { HISTORIC_TOLL_SITES, ROUTE_LENGTH_METERS, SPAWN_DISTANCE_METERS, TUNNEL, type RoadPoint, type RouteWorldPoint } from './route'
 import { getRouteNormal, ROAD_RENDER_POINTS } from './roadGeometry'
 import { OBSERVED_RAIL_DELINEATORS, OBSERVED_PERFORMING_ARTS_PARK_SIGN } from './roadFixtures'
+import { ROADSIDE_PULLOUT } from './roadsidePulloutData'
 import { createGuardrailGeometry, createGuardrailLapGeometry, createWeatheredGuardrailLapGeometry, getGuardrailCenter, getGuardrailPostAssembly, getGuardrailSampleIndices, GUARDRAIL_LAP_LENGTH_METERS, GUARDRAIL_LOD_DISTANCE_METERS } from './guardrailGeometry'
 import { GUARDRAIL_POST_SPACING_METERS, isWeatheredGuardrailAt } from './roadFixtures'
 import { makeTheatreMuseumSignTexture, makePerformingArtsParkSignTexture } from './museumSignTexture'
@@ -104,10 +107,10 @@ import { getSignPostBottom } from './signGrounding'
 import { getHistoricTollMarkerPlacement, HISTORIC_TOLL_MARKER } from './historicTollMarker'
 import { createSummitCrosswalkGeometry } from './summitCrosswalk'
 import { drawPavementNumber, drawSpeedLimitSign, SPEED_SIGN_COLORS } from './roadSignAppearance'
-import { createRoadRepairGeometry } from './roadRepairs'
+import { createRoadRepairGeometryInSlices } from './roadRepairs'
 import { createRoadRepairMaterial } from './roadRepairMaterial'
 import { createPavementNumberGeometry } from './pavementNumberGeometry'
-import { applyPavementNumberWear } from './pavementNumberWear'
+import { applyPavementNumberWearInSlices } from './pavementNumberWear'
 import { createWarningSignPlateGeometry } from './warningSignPlate'
 import { drawCurveWarningSign, type CurveWarningKind } from './warningSignAppearance'
 import { createSpeedSignMountGeometry, SPEED_SIGN_ASSEMBLY } from './speedSignAssembly'
@@ -132,6 +135,7 @@ export interface WorldProps {
   benchmarkIzuChunkSize?: 20 | 40 | 80
   initialLoadingMode?: 'incremental' | 'synchronous'
   initialLoadingSliceMs?: number
+  initialLoadingFocusDistanceMeters?: number
 }
 
 export type LoadedWorldProps = WorldProps & { onPrepared?: () => void }
@@ -140,7 +144,13 @@ type PreparedTerrainScene = {
   terrain: TerrainGeometryResult
   roadOcclusion?: RoadOcclusion
   summitCollision: SummitTerrainCollisionSplit
+  points: readonly RoadPoint[]
+  centerDistanceMeters: number
 }
+
+const ROUTE_WINDOW_RADIUS_METERS = 150
+const ROUTE_WINDOW_PREFETCH_METERS = 75
+const ROUTE_MOUNT_FINAL_STAGE = 8
 
 interface SegmentDecoration {
   angle: number
@@ -316,16 +326,19 @@ const createGuardrailBoltGeometry = () => new CylinderGeometry(
 ).rotateZ(Math.PI / 2)
 
 const Guardrails = ({ points, mobile }: { points: readonly RoadPoint[]; mobile: boolean }) => {
-  const junctionBarrier = useMemo(() => createJunctionBarrierSegments(points, getRouteSegmentIndex(points)), [points])
-  const pulloutBarrier = useMemo(() => createRoadsidePulloutBarrier(points, getRouteSegmentIndex(points)), [points])
+  const junctionBarrier = useMemo(() => routeWindowOverlapsRange(points, JUNCTION_GAP.from - 80, JUNCTION_GAP.to + 80)
+    ? createJunctionBarrierSegments(points, getRouteSegmentIndex(points)) : [], [points])
+  const pulloutBarrier = useMemo(() => routeWindowOverlapsRange(points, ROADSIDE_PULLOUT.from - 1, ROADSIDE_PULLOUT.to + 1)
+    ? createRoadsidePulloutBarrier(points, getRouteSegmentIndex(points)) : [], [points])
   const intersectionBarrier = useMemo(() => {
     const index = getRouteSegmentIndex(points)
     const sections = [
       { paths: PLATEAU_INTERSECTION_BARRIERS, gap: PLATEAU_INTERSECTION_GAP },
       { paths: UPPER_JUNCTION_BARRIERS, gap: UPPER_JUNCTION_GAP },
     ]
-    const segments = sections.flatMap(({ paths }) => createJunctionBarrierSegments(points, index, paths))
-    for (const { paths, gap } of sections) for (const [pathIndex, path] of paths.entries()) {
+    const activeSections = sections.filter(({ gap }) => routeWindowOverlapsRange(points, gap.from - 80, gap.to + 80))
+    const segments = activeSections.flatMap(({ paths }) => createJunctionBarrierSegments(points, index, paths))
+    for (const { paths, gap } of activeSections) for (const [pathIndex, path] of paths.entries()) {
       const side = pathIndex === 0 ? -1 : 1
       for (const [station, endpoint, direction] of [[gap.from, path[0], -1], [gap.to, path[path.length - 1], 1]] as const) {
         const i = points.findIndex(p => p.distanceMeters === station)
@@ -446,7 +459,8 @@ const Guardrails = ({ points, mobile }: { points: readonly RoadPoint[]; mobile: 
         }))
       return [...barrierSegments, ...transitionSegments]
     })
-    const summit = [-1, 1].flatMap(side => getSegments(getSummitVirtualFencePath(points, side)))
+    const summit = routeWindowOverlapsRange(points, 6595.5, 6685)
+      ? [-1, 1].flatMap(side => getSegments(getSummitVirtualFencePath(ROAD_RENDER_POINTS, side))) : []
     return [...standard, ...summit.map(segment => ({ segment }))]
   }, [points, pointIndexByDistance])
   useLayoutEffect(() => colliderGroup.current ? cacheStaticSubtree(colliderGroup.current) : undefined,
@@ -513,24 +527,27 @@ const createDelineatorDisc = () => new CylinderGeometry(
 const ObservedRailDelineators = ({ points }: { points: readonly RoadPoint[] }) => {
   const fixture = OBSERVED_RAIL_DELINEATORS
   const placement = useMemo(() => {
-    const posts = fixture.reflectorDistancesMeters.map((distanceMeters) => {
+    const posts = fixture.reflectorDistancesMeters.flatMap((distanceMeters) => {
+      if (!routeWindowContainsDistance(points, distanceMeters)) return []
       const frame = getRouteFrame(points, distanceMeters)
-      const pointIndex = points.findIndex(point => point.distanceMeters === distanceMeters)
-      if (pointIndex < 0) throw new Error('反射板の道路位置がありません')
+      const pointIndex = findNearestRoutePointIndex(points, distanceMeters)
+      if (pointIndex === null) return []
       const center = getGuardrailCenter(points, pointIndex, fixture.side)
-      return { x: center.x, z: center.z, y: center.y - GUARDRAIL_GEOMETRY.beamCenterHeightMeters, yaw: frame.heading }
+      return [{ x: center.x, z: center.z, y: center.y - GUARDRAIL_GEOMETRY.beamCenterHeightMeters, yaw: frame.heading }]
     })
-    const frame = getRouteFrame(points, fixture.boardDistanceMeters)
-    const offset = getRoadSurfaceWidthAtDistance(fixture.boardDistanceMeters) / 2 + fixture.boardOffsetFromRoadEdgeMeters
-    const x = frame.point.x + frame.normal.x * offset * fixture.side
-    const z = frame.point.z + frame.normal.z * offset * fixture.side
-    const index = getRouteSegmentIndex(points)
-    const board = {
-      position: [
-        x, getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index)), z,
-      ] as [number, number, number],
-      yaw: frame.heading,
-    }
+    const board = routeWindowContainsDistance(points, fixture.boardDistanceMeters) ? (() => {
+      const frame = getRouteFrame(points, fixture.boardDistanceMeters)
+      const offset = getRoadSurfaceWidthAtDistance(fixture.boardDistanceMeters) / 2 + fixture.boardOffsetFromRoadEdgeMeters
+      const x = frame.point.x + frame.normal.x * offset * fixture.side
+      const z = frame.point.z + frame.normal.z * offset * fixture.side
+      const index = getRouteSegmentIndex(points)
+      return {
+        position: [
+          x, getTerrainPlacementHeight(x, z, points, index, getTerrainHeight(x, z, points, index)), z,
+        ] as [number, number, number],
+        yaw: frame.heading,
+      }
+    })() : null
     return { posts, board }
   }, [points, fixture])
   const stems = useMemo(() => placement.posts.map(({ x, y, z, yaw }) => ({
@@ -546,11 +563,12 @@ const ObservedRailDelineators = ({ points }: { points: readonly RoadPoint[] }) =
     color: new Color(face < 0 ? '#ef821e' : '#e9e8d8'),
   }))), [placement, fixture])
 
+  if (placement.posts.length === 0 && !placement.board) return null
   return (
     <group>
       <InstancedBoxes instances={stems} dimensions={[0.035, 0.20, 0.035]} color="#777e79" metalness={0.45} />
       <InstancedBoxes instances={discs} dimensions={[1, 1, 1]} color="#ffffff" roughness={0.45} createGeometry={createDelineatorDisc} />
-      <group position={placement.board.position} rotation={[0, placement.board.yaw, 0]}>
+      {placement.board && <group position={placement.board.position} rotation={[0, placement.board.yaw, 0]}>
         <mesh position={[0, 0.78, 0]} castShadow>
           <cylinderGeometry args={[0.035, 0.035, 1.56, 8]} />
           <meshStandardMaterial color="#777e79" metalness={0.4} roughness={0.65} />
@@ -569,7 +587,7 @@ const ObservedRailDelineators = ({ points }: { points: readonly RoadPoint[] }) =
             ))}
           </group>
         ))}
-      </group>
+      </group>}
     </group>
   )
 }
@@ -601,7 +619,9 @@ const RoadsideMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 
 const CurveWarningSigns = ({ points }: { points: readonly RoadPoint[] }) => {
   const signs = useMemo(
-    () => OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters.map((distanceMeters) => {
+    () => OBSERVED_CURVE_FIXTURE.chevronBoardDistancesMeters
+      .filter(distanceMeters => routeWindowContainsDistance(points, distanceMeters, 8))
+      .map((distanceMeters) => {
         const frame = getRouteFrame(points, distanceMeters)
         const before = getRouteFrame(points, distanceMeters - 4)
         const after = getRouteFrame(points, distanceMeters + 4)
@@ -1096,7 +1116,7 @@ const ObservedSharpCurveSigns = ({ points }: { points: readonly RoadPoint[] }) =
   )
 }
 
-const makePavementNumberTexture = (text: string, color: string, seed: number) => {
+const makePavementNumberTextureInSlices = async (text: string, color: string, seed: number, signal: AbortSignal) => {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 512
@@ -1105,7 +1125,9 @@ const makePavementNumberTexture = (text: string, color: string, seed: number) =>
 
   drawPavementNumber(context, text, color, canvas.width)
   const image = context.getImageData(0, 0, canvas.width, canvas.height)
-  applyPavementNumberWear(image.data, canvas.width, canvas.height, seed)
+  await applyPavementNumberWearInSlices(image.data, canvas.width, canvas.height, seed,
+    { maxSliceMs: 2, signal })
+  if (signal.aborted) return null
   context.putImageData(image, 0, 0)
 
   const texture = new CanvasTexture(canvas)
@@ -1116,11 +1138,22 @@ const makePavementNumberTexture = (text: string, color: string, seed: number) =>
 const ObservedPavementNumber = ({ road, marking }: { road: BufferGeometry; marking: typeof OBSERVED_PAVEMENT_NUMBER_MARKINGS[number] }) => {
   const { text, color } = marking
   const geometry = useMemo(() => createPavementNumberGeometry(road, marking), [road, marking])
-  const texture = useMemo(() => makePavementNumberTexture(text, color, marking.distanceMeters), [text, color, marking.distanceMeters])
-  useEffect(() => () => {
-    geometry.dispose()
-    texture?.dispose()
-  }, [geometry, texture])
+  const [texture, setTexture] = useState<CanvasTexture | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    setTexture(null)
+    void makePavementNumberTextureInSlices(text, color, marking.distanceMeters, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) result?.dispose()
+        else setTexture(result)
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) console.error('路面数字の分割生成に失敗しました', error)
+      })
+    return () => controller.abort()
+  }, [text, color, marking.distanceMeters])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => () => texture?.dispose(), [texture])
 
   return (
     <mesh geometry={geometry} receiveShadow renderOrder={2}>
@@ -1143,7 +1176,8 @@ const createPavementDiagonalStripeGeometry = (points: readonly RoadPoint[]) => {
   const vertices: number[] = []
   const vertexColors: number[] = []
   const indices: number[] = []
-  markings.forEach((marking) => {
+  markings.filter(marking => routeWindowContainsDistance(points, marking.centerDistanceMeters,
+    marking.count * marking.spacingMeters / 2 + 4)).forEach((marking) => {
     const laneWidthMeters = getRoadWidthAtDistance(marking.centerDistanceMeters) / 2
     const firstDistanceMeters = marking.centerDistanceMeters - ((marking.count - 1) * marking.spacingMeters) / 2
 
@@ -1201,7 +1235,8 @@ const createPavementChevronGeometry = (points: readonly RoadPoint[]) => {
     ]
   }
 
-  for (const chevron of OBSERVED_PAVEMENT_CHEVRONS) {
+  for (const chevron of OBSERVED_PAVEMENT_CHEVRONS.filter(item => routeWindowContainsDistance(points,
+    item.centerDistanceMeters, item.count * item.spacingMeters / 2 + item.depthMeters))) {
     const laneHalfWidth = getRoadWidthAtDistance(chevron.centerDistanceMeters) / 2
     const firstDistance = chevron.centerDistanceMeters - ((chevron.count - 1) * chevron.spacingMeters) / 2
     for (let index = 0; index < chevron.count; index += 1) {
@@ -1324,7 +1359,7 @@ const createObservedPavementDirectionArrowGeometry = (points: readonly RoadPoint
     ]
   }
 
-  OBSERVED_PAVEMENT_DIRECTION_ARROWS.forEach((arrow) => {
+  OBSERVED_PAVEMENT_DIRECTION_ARROWS.filter(arrow => routeWindowContainsDistance(points, arrow.distanceMeters, 4)).forEach((arrow) => {
     const lateralCenter = arrow.side * getRoadWidthAtDistance(arrow.distanceMeters) / 4
     const direction = arrow.direction
     const baseVertex = vertices.length / 3
@@ -1662,8 +1697,10 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
   const vineMaterial = useMemo(() => new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 1 }), [])
   const wallTexture = useMemo(createRetainingWallTexture, [])
   const mossTexture = useMemo(createWallMossTexture, [])
-  const wallMeshes = useMemo(() => RETAINING_WALLS.map((wall) => createRetainingWallGeometry(points, [wall])), [points])
-  const wallColliders = useMemo(() => createRetainingWallColliders(points), [points])
+  const activeWalls = useMemo(() => RETAINING_WALLS.filter(wall =>
+    routeWindowOverlapsRange(points, wall.fromDistanceMeters, wall.toDistanceMeters)), [points])
+  const wallMeshes = useMemo(() => activeWalls.map((wall) => createRetainingWallGeometry(points, [wall])), [activeWalls, points])
+  const wallColliders = useMemo(() => createRetainingWallColliders(points, activeWalls), [activeWalls, points])
   const wallMaterial = useMemo(() => new MeshStandardMaterial({
     map: wallTexture, vertexColors: true, roughness: 0.96, side: DoubleSide,
   }), [wallTexture])
@@ -1686,7 +1723,8 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
 
     // 旧歩道橋付近の低い壁にも、道路側へ疎らな苔を置く。
     for (const wall of OBSERVED_LOW_RETAINING_WALLS) {
-      if (!('replacesGuardrail' in wall) || !wall.replacesGuardrail) continue
+      if (!('replacesGuardrail' in wall) || !wall.replacesGuardrail
+        || !routeWindowOverlapsRange(points, wall.fromDistanceMeters, wall.toDistanceMeters)) continue
       // 草木が壁の上端から部分的に垂れる。寸法と範囲は目視近似。
       for (let cluster = 0; cluster < 6; cluster += 1) {
         for (let plant = 0; plant < 4; plant += 1) {
@@ -1724,7 +1762,7 @@ const RetainingWall = ({ points }: { points: readonly RoadPoint[] }) => {
       }
     }
 
-    const mossPatchCount = 128
+    const mossPatchCount = routeWindowOverlapsRange(points, fromDistanceMeters, toDistanceMeters) ? 128 : 0
     for (let index = 0; index < mossPatchCount; index += 1) {
       const distanceMeters = fromDistanceMeters + (index + sample(index, 1)) / mossPatchCount * (toDistanceMeters - fromDistanceMeters)
       const frame = getRetainingWallFrame(points, distanceMeters)
@@ -1874,17 +1912,31 @@ const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture; mobile: boolean }) => {
+const createEmptyRoadSurfaceGeometry = () => {
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute([], 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute([], 2))
+  geometry.setAttribute('color', new Float32BufferAttribute([], 3))
+  geometry.setIndex([])
+  return geometry
+}
+
+const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile, stage }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture; mobile: boolean; stage: number }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
   const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
-  const junctionGeometry = useMemo(() => createJunctionGeometry(points, getRouteSegmentIndex(points)), [points])
+  const junctionGeometry = useMemo(() => routeWindowOverlapsRange(points, JUNCTION_GAP.from - 40, JUNCTION_GAP.to + 40)
+    ? createJunctionGeometry(points, getRouteSegmentIndex(points)) : createEmptyRoadSurfaceGeometry(), [points])
   const junctionCollider = useMemo(() => [junctionGeometry.getAttribute('position').array, junctionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [junctionGeometry])
-  const intersectionGeometry = useMemo(() => createJunctionGeometry(points, getRouteSegmentIndex(points), PLATEAU_INTERSECTION_RINGS, getIntersectionSurfaceHeight, getIntersectionTriangleSpan), [points])
+  const intersectionGeometry = useMemo(() => routeWindowOverlapsRange(points, PLATEAU_INTERSECTION_GAP.from - 40, PLATEAU_INTERSECTION_GAP.to + 40)
+    ? createJunctionGeometry(points, getRouteSegmentIndex(points), PLATEAU_INTERSECTION_RINGS, getIntersectionSurfaceHeight, getIntersectionTriangleSpan)
+    : createEmptyRoadSurfaceGeometry(), [points])
   const intersectionCells = useMemo(() => partitionIndexedGeometry(intersectionGeometry, 48), [intersectionGeometry])
   const intersectionCollider = useMemo(() => [intersectionGeometry.getAttribute('position').array, intersectionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [intersectionGeometry])
   const upperGeometry = useMemo(() => {
     const index = getRouteSegmentIndex(points)
-    return createJunctionGeometry(points, index, UPPER_JUNCTION_RINGS, getUpperJunctionSurfaceHeight, UPPER_JUNCTION_TRIANGLE_SPAN_METERS, true)
+    return routeWindowOverlapsRange(points, UPPER_JUNCTION_GAP.from - 40, UPPER_JUNCTION_GAP.to + 40)
+      ? createJunctionGeometry(points, index, UPPER_JUNCTION_RINGS, getUpperJunctionSurfaceHeight, UPPER_JUNCTION_TRIANGLE_SPAN_METERS, true)
+      : createEmptyRoadSurfaceGeometry()
   }, [points])
   const upperCells = useMemo(() => partitionIndexedGeometry(upperGeometry, 48), [upperGeometry])
   const upperCollider = useMemo(() => [upperGeometry.getAttribute('position').array, upperGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [upperGeometry])
@@ -1900,9 +1952,6 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, normalTexture, roadRoughnessTexture])
-  const repairGeometry = useMemo(() => createRoadRepairGeometry(renderGeometry), [renderGeometry])
-  const repairMaterial = useMemo(() => createRoadRepairMaterial(roadTexture, normalTexture, roadRoughnessTexture),
-    [roadTexture, normalTexture, roadRoughnessTexture])
   const orangePaint = useMemo(() => {
     const texture = createRoadPaintTexture(COLORS.roadCenterLine)
     // 道路UVの中央付近を塗装幅へ展開する。幅員差はクランプで吸収する。
@@ -1919,50 +1968,97 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile
     roadTexture.dispose()
     roadRoughnessTexture.dispose()
     roadMaterial.dispose()
-    repairGeometry.dispose()
-    repairMaterial.dispose()
     orangeCenterLineMaterial.dispose()
     orangePaint.dispose()
-  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, repairGeometry, repairMaterial, orangeCenterLineMaterial, orangePaint])
+  }, [roadCells, renderGeometry, roadTexture, roadRoughnessTexture, roadMaterial, orangeCenterLineMaterial, orangePaint])
 
   return (
     <>
       <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
         <TrimeshCollider args={roadCollider} />
-        <TrimeshCollider args={junctionCollider} />
-        <TrimeshCollider args={intersectionCollider} />
-        <TrimeshCollider args={upperCollider} />
+        {junctionGeometry.getIndex()!.count > 0 && <TrimeshCollider args={junctionCollider} />}
+        {intersectionGeometry.getIndex()!.count > 0 && <TrimeshCollider args={intersectionCollider} />}
+        {upperGeometry.getIndex()!.count > 0 && <TrimeshCollider args={upperCollider} />}
         <mesh geometry={junctionGeometry} material={roadMaterial} receiveShadow dispose={null} />
         {intersectionCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={roadMaterial} receiveShadow dispose={null} />)}
         {upperCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={roadMaterial} receiveShadow dispose={null} />)}
         {roadCells.map(({ key, geometry }) => <mesh key={key} name="road" geometry={geometry}
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
-      <mesh geometry={repairGeometry} material={repairMaterial} renderOrder={1} receiveShadow dispose={null} />
-      <RoadMarkings points={points} samples={samples} paint={whitePaint} />
-      <CenterLineMarkings points={points} samples={samples} paint={whitePaint} />
-      {OBSERVED_PAVEMENT_NUMBER_MARKINGS.map((marking) => <ObservedPavementNumber key={marking.distanceMeters} road={renderGeometry} marking={marking} />)}
-      <ObservedPavementDiagonalStripes points={points} />
-      <ObservedPavementChevrons points={points} />
-      <AerialRoadChevrons points={points} />
-      <AerialCurveMarkings points={points} />
-      {AERIAL_LETTERING_SECTIONS.map(section => <AerialRoadLettering key={section.start} points={points} section={section} />)}
-      <AerialRoadMedian points={points} />
-      <SummitApproachMarkings points={points} />
-      <ObservedParkwayCrosswalk points={points} />
-      <ObservedPavementDirectionArrows points={points} />
-      <ObservedTheatronJunctionOutlines points={points} />
-      <ObservedJunctionChannelizing points={points} />
-      <ObservedJunctionLandscapedIsland points={points} />
-      <ObservedJunctionPedestrianDetails points={points} />
-      <Guardrails points={points} mobile={mobile} />
-      <ObservedRailDelineators points={points} />
-      <RetainingWall points={points} />
-      <HillsideStoneWall points={points} />
-      <RoadsideMarkers points={points} />
+      {stage >= 2 && <RoadRepairSurface key={renderGeometry.uuid} roadGeometry={renderGeometry}
+        normalTexture={normalTexture} roadTexture={roadTexture} roadRoughnessTexture={roadRoughnessTexture} />}
+      {stage >= 3 && <RoadMarkingLayers points={points} samples={samples} paint={whitePaint} />}
+      {stage >= 4 && <ObservedRoadSurfaceDetails points={points} roadGeometry={renderGeometry} />}
+      {stage >= 5 && <RoadsideDetails points={points} mobile={mobile} />}
     </>
   )
 }
+
+const RoadRepairSurface = ({ roadGeometry, normalTexture, roadTexture, roadRoughnessTexture }: {
+  roadGeometry: BufferGeometry; normalTexture: CanvasTexture; roadTexture: CanvasTexture; roadRoughnessTexture: CanvasTexture
+}) => {
+  const material = useMemo(() => createRoadRepairMaterial(roadTexture, normalTexture, roadRoughnessTexture),
+    [roadTexture, normalTexture, roadRoughnessTexture])
+  const [repairGeometry, setRepairGeometry] = useState<BufferGeometry | null>(null)
+  const [repairError, setRepairError] = useState<Error | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void createRoadRepairGeometryInSlices(roadGeometry, { maxSliceMs: 2, signal: controller.signal })
+      .then(geometry => {
+        if (controller.signal.aborted) geometry.dispose()
+        else setRepairGeometry(geometry)
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setRepairError(error instanceof Error ? error : new Error(String(error)))
+      })
+    return () => controller.abort()
+  }, [roadGeometry])
+  useEffect(() => () => repairGeometry?.dispose(), [repairGeometry])
+  useEffect(() => () => material.dispose(), [material])
+  if (repairError) throw repairError
+  return repairGeometry
+    ? <mesh geometry={repairGeometry} material={material} renderOrder={1} receiveShadow dispose={null} />
+    : null
+}
+
+const RoadMarkingLayers = ({ points, samples, paint }: {
+  points: readonly RoadPoint[]; samples: readonly number[]; paint: CanvasTexture
+}) => <>
+    <RoadMarkings points={points} samples={samples} paint={paint} />
+    <CenterLineMarkings points={points} samples={samples} paint={paint} />
+  </>
+
+const ObservedRoadSurfaceDetails = ({ points, roadGeometry }: {
+  points: readonly RoadPoint[]; roadGeometry: BufferGeometry
+}) => <>
+    {OBSERVED_PAVEMENT_NUMBER_MARKINGS.filter(marking => routeWindowContainsDistance(points, marking.distanceMeters, marking.lengthMeters + 2))
+      .map(marking => <ObservedPavementNumber key={marking.distanceMeters} road={roadGeometry} marking={marking} />)}
+    <ObservedPavementDiagonalStripes points={points} />
+    <ObservedPavementChevrons points={points} />
+    <AerialRoadChevrons points={points} />
+    <AerialCurveMarkings points={points} />
+    {AERIAL_LETTERING_SECTIONS.filter(section => routeWindowContainsRange(points, section.start - 1,
+      section.start + section.width * section.step + 1, 5)).map(section =>
+      <AerialRoadLettering key={section.start} points={points} section={section} />)}
+    {routeWindowContainsRange(points, 3590, 3685, 5) && <AerialRoadMedian points={points} />}
+    {routeWindowContainsRange(points, 6550, 6610, 5) && <SummitApproachMarkings points={points} />}
+    {routeWindowContainsRange(points, 6590, 6710, 5) && <ObservedParkwayCrosswalk points={points} />}
+    <ObservedPavementDirectionArrows points={points} />
+    {routeWindowOverlapsRange(points, 1180, 1220) && <ObservedTheatronJunctionOutlines points={points} />}
+    {routeWindowContainsRange(points, 6630, 6660, 5) && <ObservedJunctionChannelizing points={points} />}
+    {routeWindowContainsRange(points, 6640, 6670, 5) && <ObservedJunctionLandscapedIsland points={points} />}
+    {routeWindowContainsRange(points, 6620, 6680, 5) && <ObservedJunctionPedestrianDetails points={points} />}
+  </>
+
+const RoadsideDetails = ({ points, mobile }: { points: readonly RoadPoint[]; mobile: boolean }) => <>
+  <Guardrails points={points} mobile={mobile} />
+  {routeWindowOverlapsRange(points, 4575, 4620) && <ObservedRailDelineators points={points} />}
+  {RETAINING_WALLS.some(wall => routeWindowOverlapsRange(points, wall.fromDistanceMeters, wall.toDistanceMeters))
+    && <RetainingWall points={points} />}
+  {routeWindowOverlapsRange(points, HILLSIDE_WALL.fromMeters, HILLSIDE_WALL.toMeters)
+    && <HillsideStoneWall points={points} />}
+  <RoadsideMarkers points={points} />
+</>
 
 const makeSummitHotelSignTexture = () => {
   const canvas = document.createElement('canvas')
@@ -2368,7 +2464,8 @@ const HistoricTollMarker = ({ site, points, index }: {
 const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
   const index = useMemo(() => getRouteSegmentIndex(points), [points])
   return <group>
-    {HISTORIC_TOLL_SITES.map((site) => <HistoricTollMarker key={site.id} site={site} points={points} index={index} />)}
+    {HISTORIC_TOLL_SITES.filter(site => routeWindowContainsDistance(points, site.distanceMeters, 16))
+      .map(site => <HistoricTollMarker key={site.id} site={site} points={points} index={index} />)}
   </group>
 }
 
@@ -2464,7 +2561,8 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
   return <WoodlandInstances instances={instances} material={material} />
 }
 
-const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion, batchSize = 384 }: {
+const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion, batchSize = 384 }: {
+  points: readonly RoadPoint[]
   woodlandMaterial: Material; geometries: TerrainGeometryResult; terrainCollision: CollisionMesh; mobile?: boolean
   roadOcclusion?: RoadOcclusion; batchSize?: 384 | 480
 }) => {
@@ -2497,20 +2595,45 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
       renderCells.current?.children.forEach((child) => { child.visible = true })
     }
   }, [scene, visibility, mobile])
-  const horizon = useMemo(() => createShizuokaHorizonGeometry(ROAD_RENDER_POINTS), [])
+  const horizon = useMemo(() => createShizuokaHorizonGeometry(points), [points])
   const horizonCells = useMemo(() => partitionIndexedGeometry(horizon, 960), [horizon])
-  const surroundings = useMemo(() => createShizuokaSurroundings(ROAD_RENDER_POINTS), [])
+  const surroundings = useMemo(() => createShizuokaSurroundings(points), [points])
   const surroundingCells = useMemo(() => partitionIndexedGeometry(surroundings, 960), [surroundings])
-  const forestCanopies = useMemo(() => mobile ? [
-    createDistantForestCanopy(geometries.canopySurface ?? geometries.distant ?? geometries.terrain, ROAD_RENDER_POINTS, 1, false, 25),
-    createDistantForestCanopy(horizon, ROAD_RENDER_POINTS, 1),
-    createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS, 1),
-  ] : [
-    createDistantForestCanopy(geometries.terrain, ROAD_RENDER_POINTS, 1),
-    createDistantForestCanopy(horizon, ROAD_RENDER_POINTS, 4, true),
-    createDistantForestCanopy(surroundings, ROAD_RENDER_POINTS, 4, true),
-  ], [geometries, horizon, surroundings, mobile])
+  const [forestCanopyBuild, setForestCanopyBuild] = useState<{
+    points: readonly RoadPoint[]; geometries: TerrainGeometryResult; horizon: BufferGeometry
+    surroundings: BufferGeometry; mobile: boolean; surfaces: BufferGeometry[]
+  } | null>(null)
+  useEffect(() => {
+    setForestCanopyBuild(null)
+    const controller = new AbortController()
+    const surfaces: BufferGeometry[] = []
+    const source = mobile
+      ? [geometries.canopySurface ?? geometries.distant ?? geometries.terrain, horizon, surroundings]
+      : [geometries.terrain, horizon, surroundings]
+    const build = async () => {
+      try {
+        for (let index = 0; index < source.length; index++) {
+          const surface = source[index]
+          surfaces.push(await createDistantForestCanopyInSlices(surface, points,
+            mobile || index === 0 ? 1 : 4, !mobile && index > 0, index === 0 && mobile ? 25 : 300,
+            { maxSliceMs: 2, signal: controller.signal }))
+        }
+        if (!controller.signal.aborted) setForestCanopyBuild({ points, geometries, horizon, surroundings, mobile, surfaces })
+        else surfaces.forEach(surface => surface.dispose())
+      } catch (error) {
+        surfaces.forEach(surface => surface.dispose())
+        if (!controller.signal.aborted) console.error('遠景林冠の分割生成に失敗しました', error)
+      }
+    }
+    void build()
+    return () => controller.abort()
+  }, [geometries, horizon, surroundings, mobile, points])
+  useEffect(() => () => forestCanopyBuild?.surfaces.forEach(surface => surface.dispose()), [forestCanopyBuild])
+  const forestCanopies = forestCanopyBuild?.points === points && forestCanopyBuild.geometries === geometries
+    && forestCanopyBuild.horizon === horizon && forestCanopyBuild.surroundings === surroundings
+    && forestCanopyBuild.mobile === mobile ? forestCanopyBuild.surfaces : []
   const forestCanopyCells = useMemo(() => forestCanopies.flatMap((surface, layer) => {
+    if ((surface.getIndex()?.count ?? 0) < 3) return []
     if (mobile) surface.deleteAttribute('uv')
     return partitionIndexedGeometry(surface, mobile ? 224 : 480).map(cell => ({ ...cell, layer }))
   }), [forestCanopies, mobile])
@@ -2541,7 +2664,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     }
     return material
   }, [forestCanopyTexture, mobile])
-  const surroundingTrees = useMemo(() => mobile ? [] : createSurroundingWoodland(surroundings, ROAD_RENDER_POINTS), [surroundings, mobile])
+  const surroundingTrees = useMemo(() => mobile ? [] : createSurroundingWoodland(surroundings, points), [surroundings, mobile, points])
   const terrainTexture = useMemo(createTerrainTexture, [])
   const terrainNormal = useMemo(createTerrainNormalTexture, [])
   const drainageTexture = useMemo(createDrainageConcreteTexture, [])
@@ -2572,7 +2695,6 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     horizonCells.forEach(({ geometry }) => geometry.dispose())
     surroundingCells.forEach(({ geometry }) => geometry.dispose())
     forestCanopyCells.forEach(({ geometry }) => geometry.dispose())
-    forestCanopies.forEach(geometry => geometry.dispose())
     forestCanopyMaterial.dispose()
     forestCanopyTexture.dispose()
     horizon.dispose()
@@ -2588,7 +2710,7 @@ const Terrain = ({ woodlandMaterial, geometries, terrainCollision, mobile = fals
     terrainTexture.dispose()
     terrainNormal.dispose()
     drainageTexture.dispose()
-  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopies, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
+  }, [terrainCells, distantCells, horizonCells, surroundingCells, forestCanopyCells, forestCanopyMaterial, forestCanopyTexture, horizon, surroundings, geometries, terrainMaterial, horizonMaterial, drainageMaterial, terrainTexture, terrainNormal, drainageTexture])
 
   return (
     <>
@@ -2852,19 +2974,42 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
   const root = useRef<Group>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const previous = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [points])
-  const resources = useMemo(() => {
+  const [grassBuild, setGrassBuild] = useState<{ points: readonly RoadPoint[]; resources: ReturnType<typeof createMobileRoadsideGrassCellsInSlices> extends Promise<infer T> ? T : never } | null>(null)
+  useEffect(() => {
+    setGrassBuild(null)
+    const controller = new AbortController()
     const index = getRouteSegmentIndex(points), parking = getSummitParkingLayout(points)
     const sign = OBSERVED_THEATRE_MUSEUM_SIGN, frame = getRouteFrame(points, sign.distanceMeters)
     const sx = frame.point.x + frame.normal.x * sign.lateralOffsetMeters * sign.side
     const sz = frame.point.z + frame.normal.z * sign.lateralOffsetMeters * sign.side
-    const plants = createRoadsideGrass(points, index, (x, z, radius) =>
+    const isClear = (x: number, z: number, radius: number) =>
       !isNearMappedBuilding(x, z, radius) && !isNearRoadsideParking(x, z, radius) && !isNearRoadsidePullout(x, z, radius)
       && !isNearRoadVerge(x, z, radius) && !isInsideSummitParkingFootprint(x, z, parking, radius)
-      && !isInsideDigitalTowerSite(x, z, radius) && Math.hypot(x - sx, z - sz) > sign.widthMeters / 2 + radius, true)
-    return createMobileRoadsideGrassCells(plants, createRoadsideGrassSlopeSampler(points, index))
+      && !isInsideDigitalTowerSite(x, z, radius) && Math.hypot(x - sx, z - sz) > sign.widthMeters / 2 + radius
+    const build = async () => {
+      try {
+        const plants = await createRoadsideGrassInSlices(points, index, isClear, true,
+          { maxSliceMs: 2, signal: controller.signal })
+        const resources = await createMobileRoadsideGrassCellsInSlices(plants,
+          createRoadsideGrassSlopeSampler(points, index), { maxSliceMs: 2, signal: controller.signal })
+        if (controller.signal.aborted) {
+          resources.cells.forEach(({ geometry }) => geometry.dispose())
+          resources.base.dispose()
+        } else setGrassBuild({ points, resources })
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('路肩草の分割生成に失敗しました', error)
+      }
+    }
+    void build()
+    return () => controller.abort()
   }, [points])
+  useEffect(() => () => {
+    grassBuild?.resources.cells.forEach(({ geometry }) => geometry.dispose())
+    grassBuild?.resources.base.dispose()
+  }, [grassBuild])
+  const resources = grassBuild?.points === points ? grassBuild.resources : null
   const material = useMemo(createMobileRoadsideGrassMaterial, [])
-  const batches = useMemo(() => createMobileRoadsideGrassBatches(resources.cells, material), [resources, material])
+  const batches = useMemo(() => resources ? createMobileRoadsideGrassBatches(resources.cells, material) : [], [resources, material])
   useFrame(({ camera }) => {
     if (!root.current) return
     camera.getWorldPosition(cameraPosition)
@@ -2880,10 +3025,7 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
   useEffect(() => () => {
     batches.forEach(batch => batch.restore())
   }, [batches])
-  useEffect(() => () => {
-    resources.cells.forEach(({ geometry }) => geometry.dispose())
-    resources.base.dispose(); material.dispose()
-  }, [resources, material])
+  useEffect(() => () => { material.dispose() }, [material])
   return <group ref={root}>{batches.map(({ key, group }) =>
     <primitive key={key} object={group} />)}</group>
 }
@@ -2899,10 +3041,11 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   const surfaceTexture = useMemo(createNearWoodlandTexture, [])
   const trees = useMemo(() => {
     const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
+    const stationRange = [points[0]?.distanceMeters ?? 0, points[points.length - 1]?.distanceMeters ?? Infinity] as const
     const utilities = createUtilityLayout(points, (x, z) => getTerrainHeight(x, z, points, route).height)
     const canPlace = (x: number, z: number, scale: number) =>
       shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
-    const candidates = [...createAerialCanopyTrees(canPlace), ...createOuterCanopyTrees(canPlace)]
+    const candidates = [...createAerialCanopyTrees(canPlace, stationRange), ...createOuterCanopyTrees(canPlace, stationRange)]
     const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], trunks: TreeTrunkInstance[] = []
     const positions: Array<{ x: number; z: number }> = []
     for (const tree of candidates) {
@@ -3593,7 +3736,7 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   return <group ref={anchor} position={position}>{ready && <SpawnPoint yaw={yaw} />}</group>
 }
 
-const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40, initialLoadingMode = 'incremental', initialLoadingSliceMs = 4, onPrepared }) => {
+const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 1, quality = 'auto', benchmarkForestCellSize = 96, benchmarkTerrainBatchSize = 384, benchmarkIzuChunkSize = 40, initialLoadingMode = 'incremental', initialLoadingSliceMs = 4, initialLoadingFocusDistanceMeters, onPrepared }) => {
   const budgetGraphics = useMemo(() => usesBudgetGraphics(quality), [quality])
   const gl = useThree(state => state.gl)
   const scene = useThree(state => state.scene)
@@ -3605,7 +3748,25 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const [preparedTerrain, setPreparedTerrain] = useState<PreparedTerrainScene | null>(null)
   const [terrainError, setTerrainError] = useState<Error | null>(null)
   const [mountStage, setMountStage] = useState(0)
+  const [sceneVisible, setSceneVisible] = useState(false)
+  const [farLandscapeStage, setFarLandscapeStage] = useState(0)
+  const mountedWindowCenter = useRef<number | null>(null)
+  const pendingMountStageStart = useRef<number | null>(null)
+  const defaultFocus = Math.min(ROUTE_LENGTH_METERS, Math.max(0,
+    Number.isFinite(initialLoadingFocusDistanceMeters) ? initialLoadingFocusDistanceMeters! : SPAWN_DISTANCE_METERS))
+  const [windowRequest, setWindowRequest] = useState({ centerDistanceMeters: defaultFocus, revision: 0 })
+  const requestedFocus = useRef(defaultFocus)
+  const activeFocus = useRef<number | null>(null)
+  const initialLoadComplete = useRef(false)
+  const loaderPrepared = useRef(false)
+  const streamCameraInitialized = useRef(false)
+  const firstRejectedStreamCamera = useRef<{ distanceMeters: number; lateralMeters: number } | null>(null)
+  const routeIndex = useMemo(() => getRouteSegmentIndex(ROAD_RENDER_POINTS), [])
+  const routeCameraPosition = useMemo(() => new Vector3(), [])
+  const nextStreamCheckAt = useRef(0)
   const terrain = preparedTerrain?.terrain ?? null
+  const routePoints = preparedTerrain?.points ?? []
+  activeFocus.current = preparedTerrain?.centerDistanceMeters ?? null
   useEffect(() => {
     const mobileViewport = window.matchMedia('(pointer: coarse) and (max-width: 900px)')
     const applyDpr = () => {
@@ -3623,58 +3784,175 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     }
   }, [budgetGraphics, gl, initialDpr, setDpr])
   useLayoutEffect(() => {
-    if (mountStage < 6 || !sceneryRef.current) return
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneryRef.current) return
     return pruneSceneryInteractionRaycasts(sceneryRef.current, [LAYERS.INTERACTABLE, LAYERS.GRABBABLE])
   }, [mountStage])
+  useLayoutEffect(() => {
+    if (mountStage <= 0 || pendingMountStageStart.current === null) return
+    const streamingMetrics = scene.userData.xriftStreamingLoading as {
+      centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
+    } | undefined
+    const streaming = streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters
+    const metrics = (streaming ? streamingMetrics : scene.userData.xriftWorldLoading) as {
+      phases?: Array<{ name: string; durationMs: number }>
+    } | undefined
+    metrics?.phases?.push({ name: `scene-stage-${mountStage}`, durationMs: performance.now() - pendingMountStageStart.current })
+    pendingMountStageStart.current = null
+  }, [mountStage, preparedTerrain, scene])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
   useEffect(() => {
     const controller = new AbortController()
-    setPreparedTerrain(null)
-    setTerrainError(null)
+    const initial = !initialLoadComplete.current
+    const routeWindow = getRoutePointWindow(ROAD_RENDER_POINTS, windowRequest.centerDistanceMeters, ROUTE_WINDOW_RADIUS_METERS)
+    const points = routeWindow.points
+    const metrics: {
+      mode: 'incremental' | 'synchronous'; sliceTargetMs: number; startedAt: number
+      centerDistanceMeters: number; startDistanceMeters: number; endDistanceMeters: number
+      phases: Array<{ name: string; durationMs: number }>; status: string
+      completedAt?: number; totalMs?: number; error?: string
+    } = {
+      mode: initialLoadingMode,
+      sliceTargetMs: Math.min(8, Math.max(1, initialLoadingSliceMs)),
+      startedAt: performance.now(),
+      centerDistanceMeters: windowRequest.centerDistanceMeters,
+      startDistanceMeters: routeWindow.startDistanceMeters,
+      endDistanceMeters: routeWindow.endDistanceMeters,
+      phases: [] as Array<{ name: string; durationMs: number }>,
+      status: 'preparing',
+    }
+    if (initial) scene.userData.xriftWorldLoading = metrics
+    else scene.userData.xriftStreamingLoading = metrics
+    const measure = async <T,>(name: string, work: () => T | Promise<T>): Promise<T> => {
+      const startedAt = performance.now()
+      try { return await work() }
+      finally { metrics.phases.push({ name, durationMs: performance.now() - startedAt }) }
+    }
     const prepare = async () => {
       const sliceMs = Math.min(8, Math.max(1, initialLoadingSliceMs))
-      const terrain = initialLoadingMode === 'incremental'
-        ? await createTerrainGeometryInSlices(ROAD_RENDER_POINTS, true, budgetGraphics,
+      const terrain = await measure('terrain', () => initialLoadingMode === 'incremental'
+        ? createTerrainGeometryInSlices(points, true, budgetGraphics,
           { maxSliceMs: sliceMs, signal: controller.signal })
-        : createTerrainGeometry(ROAD_RENDER_POINTS, true, budgetGraphics)
-      const roadOcclusion = budgetGraphics
+        : createTerrainGeometry(points, true, budgetGraphics))
+      const roadOcclusion = await measure('road-occlusion', () => budgetGraphics
         ? initialLoadingMode === 'incremental'
-          ? await createRoadOcclusionInSlices(terrain.terrain, ROAD_RENDER_POINTS,
-            getTerrainPlacementGrid(ROAD_RENDER_POINTS), { maxSliceMs: sliceMs, signal: controller.signal })
-          : createRoadOcclusion(terrain.terrain, ROAD_RENDER_POINTS, getTerrainPlacementGrid(ROAD_RENDER_POINTS))
-        : undefined
+          ? createRoadOcclusionInSlices(terrain.terrain, points,
+            getTerrainPlacementGrid(points), { maxSliceMs: sliceMs, signal: controller.signal })
+          : createRoadOcclusion(terrain.terrain, points, getTerrainPlacementGrid(points))
+        : undefined)
       const collisionTerrain = budgetGraphics ? terrain.collisionSurface ?? terrain.distant ?? terrain.terrain : terrain.terrain
-      const summitCollision = initialLoadingMode === 'incremental'
-        ? await splitSummitTerrainCollisionInSlices(collisionTerrain, parking, 12,
+      const summitCollision = await measure('summit-collision', () => initialLoadingMode === 'incremental'
+        ? splitSummitTerrainCollisionInSlices(collisionTerrain, parking, 12,
           { maxSliceMs: sliceMs, signal: controller.signal })
-        : splitSummitTerrainCollision(collisionTerrain, parking)
+        : splitSummitTerrainCollision(collisionTerrain, parking))
       // Collision arrays now own their compact copy; release the temporary, much larger index.
       if (budgetGraphics && terrain.collisionSurface) terrain.collisionSurface.setIndex(null)
-      if (!controller.signal.aborted) setPreparedTerrain({ terrain, roadOcclusion, summitCollision })
+      if (!controller.signal.aborted) {
+        metrics.status = 'geometry-prepared'
+        metrics.completedAt = performance.now()
+        metrics.totalMs = metrics.completedAt - metrics.startedAt
+        if (!initial) {
+          const history = (scene.userData.xriftStreamingHistory ??= []) as Array<{
+            centerDistanceMeters: number; startDistanceMeters: number; endDistanceMeters: number
+            totalMs: number; phases: Array<{ name: string; durationMs: number }>
+          }>
+          history.push({ centerDistanceMeters: metrics.centerDistanceMeters,
+            startDistanceMeters: metrics.startDistanceMeters, endDistanceMeters: metrics.endDistanceMeters,
+            totalMs: metrics.totalMs, phases: [...metrics.phases] })
+          if (history.length > 128) history.shift()
+        }
+        initialLoadComplete.current = true
+        setPreparedTerrain({ terrain, roadOcclusion, summitCollision, points, centerDistanceMeters: windowRequest.centerDistanceMeters })
+        if (!initial) {
+          pendingMountStageStart.current = performance.now()
+          setMountStage(1)
+        }
+      }
     }
     void prepare().catch(error => {
-      if (!controller.signal.aborted) setTerrainError(error instanceof Error ? error : new Error(String(error)))
+      if (controller.signal.aborted) return
+      metrics.status = 'error'
+      metrics.error = error instanceof Error ? error.message : String(error)
+      requestedFocus.current = activeFocus.current ?? windowRequest.centerDistanceMeters
+      if (initial) setTerrainError(error instanceof Error ? error : new Error(String(error)))
+      else scene.userData.xriftStreamingError = metrics.error
     })
     return () => controller.abort()
-  }, [budgetGraphics, initialLoadingMode, initialLoadingSliceMs, parking])
+  }, [budgetGraphics, initialLoadingMode, initialLoadingSliceMs, parking, scene, windowRequest])
+  useFrame(({ camera }) => {
+    const now = performance.now()
+    if (now < nextStreamCheckAt.current) return
+    nextStreamCheckAt.current = now + 100
+    scene.userData.xriftStreamingGate = { hasPreparedTerrain: preparedTerrain !== null,
+      requestedFocusDistanceMeters: requestedFocus.current, activeFocusDistanceMeters: activeFocus.current,
+      hasWorldRoot: !!worldRootRef.current, loaderReady: scene.userData.xriftWorldLoaderReady === true,
+      loaderManaged: !!onPrepared }
+    if (worldRootRef.current) scene.userData.xriftWorldRoot = worldRootRef.current
+    if (preparedTerrain === null || requestedFocus.current !== activeFocus.current || !worldRootRef.current
+      || (onPrepared && scene.userData.xriftWorldLoaderReady !== true)) return
+    camera.getWorldPosition(routeCameraPosition)
+    worldRootRef.current.worldToLocal(routeCameraPosition)
+    const projection = getNearestRouteProjection(routeCameraPosition.x, routeCameraPosition.z, ROAD_RENDER_POINTS, routeIndex)
+    const distance = projection.nearestDistanceMeters
+    scene.userData.xriftStreamingGate = { ...(scene.userData.xriftStreamingGate as object),
+      projectedDistanceMeters: distance, lateralMeters: projection.nearestDistance,
+      currentWindowCenterDistanceMeters: preparedTerrain.centerDistanceMeters,
+      nextWindowCenterDistanceMeters: Math.min(ROUTE_LENGTH_METERS, Math.max(0, Math.round(distance / 125) * 125)) }
+    if (!streamCameraInitialized.current) {
+      const initialFocus = activeFocus.current ?? preparedTerrain.centerDistanceMeters
+      if (Math.abs(distance - initialFocus) > ROUTE_WINDOW_RADIUS_METERS
+        || projection.nearestDistance > ROUTE_WINDOW_RADIUS_METERS) {
+        firstRejectedStreamCamera.current ??= { distanceMeters: distance, lateralMeters: projection.nearestDistance }
+        scene.userData.xriftStreamingCamera = { initialized: false, initialFocusDistanceMeters: initialFocus,
+          rejectedProjection: firstRejectedStreamCamera.current }
+        return
+      }
+      streamCameraInitialized.current = true
+    }
+    scene.userData.xriftStreamingCamera = { initialized: true, distanceMeters: distance,
+      lateralMeters: projection.nearestDistance, initialFocusDistanceMeters: activeFocus.current,
+      rejectedProjection: firstRejectedStreamCamera.current }
+    if (Math.abs(distance - preparedTerrain.centerDistanceMeters) < ROUTE_WINDOW_PREFETCH_METERS) return
+    const nextCenter = Math.min(ROUTE_LENGTH_METERS, Math.max(0, Math.round(distance / 125) * 125))
+    if (nextCenter === preparedTerrain.centerDistanceMeters) return
+    requestedFocus.current = nextCenter
+    setWindowRequest(previous => ({ centerDistanceMeters: nextCenter, revision: previous.revision + 1 }))
+  }, 10)
   const roadOcclusion = preparedTerrain?.roadOcclusion
   const summitCollision = preparedTerrain?.summitCollision ?? null
   useEffect(() => {
-    if (!terrain) { setMountStage(0); return }
-    let stage = 0
+    if (!terrain || !preparedTerrain) { setMountStage(0); return }
+    const center = preparedTerrain.centerDistanceMeters
+    if (mountedWindowCenter.current === center) return
+    mountedWindowCenter.current = center
+    let stage = mountStage
     let timer = 0
     let frame = 0
     const scheduleNext = () => {
       frame = window.requestAnimationFrame(() => { timer = window.setTimeout(advance, 0) })
     }
     const advance = () => {
+      if (stage >= ROUTE_MOUNT_FINAL_STAGE) return
       stage += 1
+      pendingMountStageStart.current = performance.now()
       setMountStage(stage)
-      if (stage < 6) scheduleNext()
+      if (stage === ROUTE_MOUNT_FINAL_STAGE) setSceneVisible(true)
+      else scheduleNext()
     }
-    scheduleNext()
+    if (stage === 0) {
+      pendingMountStageStart.current = performance.now()
+      stage = 1
+      setMountStage(stage)
+    }
+    if (stage === ROUTE_MOUNT_FINAL_STAGE) setSceneVisible(true)
+    else scheduleNext()
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
-  }, [terrain])
+  }, [preparedTerrain, terrain])
+  useEffect(() => {
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || farLandscapeStage >= 3) return
+    const timer = window.setTimeout(() => setFarLandscapeStage(stage => Math.min(3, stage + 1)),
+      farLandscapeStage === 0 ? 1000 : 250)
+    return () => window.clearTimeout(timer)
+  }, [farLandscapeStage, mountStage])
   const roadNormalTexture = useMemo(createRoadNormalTexture, [])
   const whitePaint = useMemo(() => createRoadPaintTexture(COLORS.roadLine), [])
   const woodlandSurface = useMemo(createThicketSurfaceTexture, [])
@@ -3687,15 +3965,54 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
-    if (!budgetGraphics || !qualityRoot.current || !terrain || mountStage < 6) return
+    if (!budgetGraphics || !qualityRoot.current || !terrain || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
+    const streamingMetrics = scene.userData.xriftStreamingLoading as {
+      centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
+    } | undefined
+    const metrics = (streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters
+      ? streamingMetrics : scene.userData.xriftWorldLoading) as { phases?: Array<{ name: string; durationMs: number }> } | undefined
+    const startedAt = performance.now()
     const prepared = prepareMobileGraphics(qualityRoot.current, 0, { restoreFullQualityOnDispose: false })
+    metrics?.phases?.push({ name: 'mobile-graphics', durationMs: performance.now() - startedAt })
     return () => prepared.dispose()
-  }, [budgetGraphics, mountStage, terrain])
+  }, [budgetGraphics, mountStage, preparedTerrain, scene, terrain])
+  useLayoutEffect(() => {
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain) return
+    const metrics = scene.userData.xriftStreamingLoading as {
+      centerDistanceMeters?: number; startedAt?: number; completedAt?: number; totalMs?: number
+      status?: string; phases?: Array<{ name: string; durationMs: number }>
+    } | undefined
+    if (metrics?.centerDistanceMeters !== preparedTerrain.centerDistanceMeters || metrics.status !== 'geometry-prepared') return
+    const completedAt = performance.now()
+    metrics.phases?.push({ name: 'scene-commit', durationMs: completedAt - (metrics.completedAt ?? completedAt) })
+    metrics.status = 'ready'
+    metrics.completedAt = completedAt
+    metrics.totalMs = completedAt - (metrics.startedAt ?? completedAt)
+    const history = scene.userData.xriftStreamingHistory as Array<{
+      centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
+    }> | undefined
+    const entry = history?.slice().reverse().find(item => item.centerDistanceMeters === preparedTerrain.centerDistanceMeters)
+    if (entry) {
+      entry.totalMs = metrics.totalMs
+      entry.phases = [...(metrics.phases ?? [])]
+    }
+  }, [mountStage, preparedTerrain, scene])
+  useEffect(() => () => { scene.userData.xriftWorldReady = false }, [scene])
   useEffect(() => {
-    if (!terrain || !summitCollision || mountStage < 6) return
+    if (!terrain || !summitCollision || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
     scene.userData.xriftWorldReady = true
-    onPrepared?.()
-    return () => { scene.userData.xriftWorldReady = false }
+    if (!loaderPrepared.current) {
+      const metrics = scene.userData.xriftWorldLoading as {
+        status?: string; startedAt?: number; completedAt?: number; totalMs?: number
+      } | undefined
+      if (metrics) {
+        metrics.status = 'ready'
+        metrics.completedAt = performance.now()
+        metrics.totalMs = metrics.completedAt - (metrics.startedAt ?? metrics.completedAt)
+      }
+      loaderPrepared.current = true
+      onPrepared?.()
+    }
   }, [mountStage, onPrepared, scene, summitCollision, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
@@ -3704,13 +4021,17 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     spawnFrame.point.z,
   ]
   const spawnYaw = spawnFrame.heading * 180 / Math.PI + 180
+  const inWindow = (distanceMeters: number, paddingMeters = 0) =>
+    routeWindowContainsDistance(routePoints, distanceMeters, paddingMeters)
+  const digitalTowerDistance = useMemo(() => getNearestRouteProjection(DIGITAL_TOWER_POSITION.x, DIGITAL_TOWER_POSITION.z,
+    ROAD_RENDER_POINTS, routeIndex).nearestDistanceMeters, [routeIndex])
 
   if (terrainError) throw terrainError
   if (!terrain || !summitCollision) return null
 
   return (
     <>
-      <group ref={qualityRoot} visible={mountStage >= 6}>
+      <group ref={qualityRoot} visible={sceneVisible}>
       <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
         <AmbientSound root={worldRootRef} />
@@ -3719,47 +4040,58 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
         <SunLight worldRootRef={worldRootRef} shadows={!budgetGraphics} />
 
         <group ref={sceneryRef} name="non-interactive-scenery">
-          <Terrain woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside}
+          <Terrain points={routePoints} woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside}
             mobile={budgetGraphics} roadOcclusion={roadOcclusion} batchSize={benchmarkTerrainBatchSize} />
           {mountStage >= 1 && <>
             {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
-            <DistantLandscape />
-            <FujiLandscape worldRootRef={worldRootRef} />
-            <IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} />
-            <Road points={ROAD_RENDER_POINTS} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture} whitePaint={whitePaint} mobile={budgetGraphics} />
-            <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />
+            <Road points={routePoints} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture}
+              whitePaint={whitePaint} mobile={budgetGraphics} stage={mountStage} />
+            {routeWindowOverlapsRange(routePoints, ROUTE_LENGTH_METERS - 120, ROUTE_LENGTH_METERS)
+              && <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />}
           </>}
-          {mountStage >= 2 && <>
-            <RoadsideParking points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
-            <RoadsidePullout points={ROAD_RENDER_POINTS} normalTexture={roadNormalTexture} />
-            <DigitalTower points={ROAD_RENDER_POINTS} />
-            <MappedBuildings points={ROAD_RENDER_POINTS} terrain={terrain} />
+          {farLandscapeStage >= 1 && <DistantLandscape />}
+          {farLandscapeStage >= 2 && <FujiLandscape worldRootRef={worldRootRef} />}
+          {farLandscapeStage >= 3 && <IzuLandscape worldRootRef={worldRootRef} chunkSize={benchmarkIzuChunkSize} />}
+          {mountStage >= 4 && <>
+            {routeWindowOverlapsRange(routePoints, ROADSIDE_PARKING_ENTRANCE.from - 80, ROADSIDE_PARKING_ENTRANCE.to + 80)
+              && <RoadsideParking points={routePoints} normalTexture={roadNormalTexture} />}
+            {routeWindowOverlapsRange(routePoints, ROADSIDE_PULLOUT.from - 80, ROADSIDE_PULLOUT.to + 80)
+              && <RoadsidePullout points={routePoints} normalTexture={roadNormalTexture} />}
+            {inWindow(digitalTowerDistance, 80) && <DigitalTower points={routePoints} />}
+            <MappedBuildings points={routePoints} terrain={terrain} />
           </>}
-          {mountStage >= 3 && <>
-            <CurveWarningSigns points={ROAD_RENDER_POINTS} />
-            <ObservedSharpCurveSigns points={ROAD_RENDER_POINTS} />
-            {OBSERVED_ROADSIDE_CAUTION_SIGNS.map((sign) => <ObservedRoadsideCautionSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
-            {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.map((sign) => <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={ROAD_RENDER_POINTS} sign={sign} />)}
-            <ObservedRoadsideTrafficSignGroup points={ROAD_RENDER_POINTS} />
-            <ObservedPerformingArtsParkSign points={ROAD_RENDER_POINTS} />
-            <ObservedTheatreMuseumSign points={ROAD_RENDER_POINTS} />
-            <ObservedRoadsideDoubleBendWarningSign points={ROAD_RENDER_POINTS} />
-            <UtilityPoles points={ROAD_RENDER_POINTS} />
+          {mountStage >= 5 && <>
+            <CurveWarningSigns points={routePoints} />
+            {inWindow(OBSERVED_SHARP_CURVE_SIGN.distanceMeters, 12) && <ObservedSharpCurveSigns points={routePoints} />}
+            {OBSERVED_ROADSIDE_CAUTION_SIGNS.filter(sign => inWindow(sign.distanceMeters, 12)).map(sign =>
+              <ObservedRoadsideCautionSign key={sign.distanceMeters} points={routePoints} sign={sign} />)}
+            {OBSERVED_ROADSIDE_SPEED_LIMIT_SIGNS.filter(sign => inWindow(sign.distanceMeters, 12)).map(sign =>
+              <ObservedRoadsideSpeedLimitSign key={sign.distanceMeters} points={routePoints} sign={sign} />)}
+            {inWindow(OBSERVED_ROADSIDE_TRAFFIC_SIGN_GROUP.distanceMeters, 12)
+              && <ObservedRoadsideTrafficSignGroup points={routePoints} />}
+            {inWindow(OBSERVED_PERFORMING_ARTS_PARK_SIGN.distanceMeters, 12)
+              && <ObservedPerformingArtsParkSign points={routePoints} />}
+            {inWindow(OBSERVED_THEATRE_MUSEUM_SIGN.distanceMeters, 12)
+              && <ObservedTheatreMuseumSign points={routePoints} />}
+            {inWindow(OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN.distanceMeters, 12)
+              && <ObservedRoadsideDoubleBendWarningSign points={routePoints} />}
+            <UtilityPoles points={routePoints} />
           </>}
-          {mountStage >= 4 && budgetGraphics && <MobileRoadsideGrass points={ROAD_RENDER_POINTS} />}
-          {mountStage >= 5 && (budgetGraphics
-            ? <MobileForest points={ROAD_RENDER_POINTS} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} />
-            : <Forest points={ROAD_RENDER_POINTS} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />)}
-          {mountStage >= 6 && <>
-            {!budgetGraphics && <RoadLeafLitter points={ROAD_RENDER_POINTS} />}
-            {!budgetGraphics && <RoadsideThicket points={ROAD_RENDER_POINTS} surface={woodlandSurface} />}
-            <KilometerPosts points={ROAD_RENDER_POINTS} />
-            <Tunnel points={ROAD_RENDER_POINTS} />
-            <HistoricTollMarkers points={ROAD_RENDER_POINTS} />
+          {mountStage >= 6 && budgetGraphics && <MobileRoadsideGrass points={routePoints} />}
+          {mountStage >= 7 && (budgetGraphics
+            ? <MobileForest points={routePoints} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} />
+            : <Forest points={routePoints} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />)}
+          {mountStage >= ROUTE_MOUNT_FINAL_STAGE && <>
+            {!budgetGraphics && <RoadLeafLitter points={routePoints} />}
+            {!budgetGraphics && <RoadsideThicket points={routePoints} surface={woodlandSurface} />}
+            <KilometerPosts points={routePoints} />
+            {routeWindowOverlapsRange(routePoints, TUNNEL.fromMeters - 60, TUNNEL.toMeters + 60)
+              && <Tunnel points={routePoints} />}
+            <HistoricTollMarkers points={routePoints} />
           </>}
         </group>
 
-        {mountStage >= 6 && <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />}
+        {sceneVisible && <ReadySpawnPoint position={spawnPosition} yaw={spawnYaw} />}
       </group>
       </group>
     </>

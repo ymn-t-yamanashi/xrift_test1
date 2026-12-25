@@ -5,7 +5,7 @@ import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSp
 import { getTerrainMeshVertexHeight, getTerrainShoulderSurfaceHeight } from './terrainShoulderSurface'
 import { getTerrainCutClearance, getTerrainCutFraction } from './terrainCut'
 
-interface TerrainGrid {
+export interface TerrainPlacementGrid {
   minX: number
   minZ: number
   stepX: number
@@ -39,7 +39,7 @@ const transitionTriangles = Array.from({ length: 16 }, (_, mask): readonly Terra
   return perimeter.map((point, i): TerrainGridTriangle => [[1, 1], point, perimeter[(i + 1) % perimeter.length]])
 })
 
-const grids = new WeakMap<readonly RoadPoint[], TerrainGrid>()
+const grids = new WeakMap<readonly RoadPoint[], TerrainPlacementGrid>()
 
 export const getTerrainPlacementGrid = (points: readonly RoadPoint[]) => {
   const cached = grids.get(points)
@@ -59,9 +59,27 @@ export const getTerrainPlacementGrid = (points: readonly RoadPoint[]) => {
   return grid
 }
 
+export const getTerrainPlacementGridWindow = (points: readonly RoadPoint[], bounds: {
+  minX: number; maxX: number; minZ: number; maxZ: number
+}): TerrainPlacementGrid => {
+  if (![bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].every(Number.isFinite)
+    || bounds.maxX <= bounds.minX || bounds.maxZ <= bounds.minZ) throw new RangeError('地形ストリーミング範囲が不正です')
+  const source = getTerrainPlacementGrid(points)
+  const x0 = Math.max(0, Math.floor((bounds.minX - source.minX) / source.stepX))
+  const x1 = Math.min(source.cellsX, Math.ceil((bounds.maxX - source.minX) / source.stepX))
+  const z0 = Math.max(0, Math.floor((bounds.minZ - source.minZ) / source.stepZ))
+  const z1 = Math.min(source.cellsZ, Math.ceil((bounds.maxZ - source.minZ) / source.stepZ))
+  if (x1 <= x0 || z1 <= z0) throw new RangeError('地形ストリーミング範囲が道路地形の外です')
+  return {
+    minX: source.minX + x0 * source.stepX, minZ: source.minZ + z0 * source.stepZ,
+    stepX: source.stepX, stepZ: source.stepZ, cellsX: x1 - x0, cellsZ: z1 - z0,
+    heights: new Map(), refinement: new Uint8Array((x1 - x0) * (z1 - z0)),
+  }
+}
+
 // 半格子の整数座標を使い、描画・接地・接地影で同じ三角形を共有する。
 export const getTerrainCellTriangles = (
-  grid: TerrainGrid, column: number, row: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  grid: TerrainPlacementGrid, column: number, row: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
 ): readonly TerrainGridTriangle[] => {
   const isFine = (col: number, line: number) => {
     if (col < 0 || line < 0 || col >= grid.cellsX || line >= grid.cellsZ) return false
@@ -82,7 +100,7 @@ export const getTerrainCellTriangles = (
 }
 
 export const getTerrainGridVertexHeight = (
-  grid: TerrainGrid, halfColumn: number, halfRow: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  grid: TerrainPlacementGrid, halfColumn: number, halfRow: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
 ) => {
   const key = halfRow * (grid.cellsX * 2 + 1) + halfColumn
   const cached = grid.heights.get(key)
@@ -103,7 +121,7 @@ interface CutVertex extends TerrainSurfacePoint {
   clearance: number
 }
 
-const cutVertices = new WeakMap<TerrainGrid, Map<number, CutVertex>>()
+const cutVertices = new WeakMap<TerrainPlacementGrid, Map<number, CutVertex>>()
 
 export type TerrainSurfaceTriangle = readonly [TerrainSurfacePoint, TerrainSurfacePoint, TerrainSurfacePoint]
 
@@ -118,7 +136,7 @@ export const getTerrainTriangleHeight = (x: number, z: number, [a, b, c]: Terrai
 
 // 描画時と同じ境界で切った格子三角形を返す。
 export const getClippedTerrainCellTriangles = (
-  grid: TerrainGrid, col: number, row: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+  grid: TerrainPlacementGrid, col: number, row: number, points: readonly RoadPoint[], index: RouteSegmentIndexNode,
   testPoint?: { x: number; z: number },
 ): TerrainSurfaceTriangle[] => {
   let cache = cutVertices.get(grid)

@@ -5,6 +5,7 @@ import { getRoadCrossfallHeight } from './roadCrossfall'
 import { getRoadRenderPointAtDistance } from './roadGeometry'
 import { ROAD_CENTERLINE_POINTS, type RoadPoint } from './route'
 import { getNearestRouteProjection, type RouteSegmentIndexNode } from './routeSpatialIndex'
+import { routeWindowContainsRange } from './routeStreaming'
 
 type Pair = readonly [number, number]
 
@@ -58,7 +59,12 @@ export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], i
     }
   }
   const yellow = new Color('#d4c38d'), red = new Color('#b97b76')
+  const containsMark = (station: number, direction: number, depth: number) => {
+    const end = station + direction * depth
+    return routeWindowContainsRange(points, Math.min(station, end), Math.max(station, end), 5)
+  }
   for (const { side, direction, marks } of AERIAL_CURVE_MARKINGS) for (const [s, shift, depth, width] of marks) {
+    if (!containsMark(s, direction, depth)) continue
     // 画像上の外端を、モデルの舗装端から余裕を取った範囲に収める。
     const pavedWidth = Math.min(width, 3.05 - side * shift - 0.12)
     const path: Pair[] = [[s, shift + side * 0.12], [s + direction * depth, shift + side * (0.12 + pavedWidth / 2)],
@@ -69,6 +75,7 @@ export const createAerialCurveMarkingGeometry = (points: readonly RoadPoint[], i
   }
   const singlePaint = (sections: typeof AERIAL_YELLOW_CURVE_MARKINGS | typeof AERIAL_RED_CURVE_MARKINGS, color: Color, stripeWidth: number, opacity = 1) => {
     for (const { side, direction, marks } of sections) for (const [s, shift, depth, width] of marks) {
+      if (!containsMark(s, direction, depth)) continue
       const end = s + direction * depth
       const maxWidth = Math.min(...[s, end].map(station => {
         const { x, z } = getAerialCurveMarkingPosition(station, shift)

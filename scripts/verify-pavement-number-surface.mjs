@@ -79,6 +79,9 @@ const repeat = mask.slice()
 m.applyPavementNumberWear(repeat, size, size, 4050)
 assert.deepEqual(worn, repeat)
 assert.notDeepEqual(worn, other)
+const sliced = mask.slice()
+await m.applyPavementNumberWearInSlices(sliced, size, size, 4050, { maxSliceMs: 0.05 })
+assert.deepEqual(sliced, worn, '分割生成で路面数字の摩耗結果が変わりました')
 let edgeLoss = 0, edgeCount = 0, centerLoss = 0, centerCount = 0
 for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
   const i = (y * size + x) * 4

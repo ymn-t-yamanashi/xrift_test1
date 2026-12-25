@@ -1,11 +1,12 @@
 import {
-  Box3, InstancedBufferAttribute, InstancedBufferGeometry,
+  Box3, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry,
   Group, Mesh, MeshStandardMaterial, Sphere, Vector3, DoubleSide,
 } from 'three'
 import { createRoadsideGrassGeometry, type RoadsideGrassPlant } from './roadsideGrass'
 import { cacheStaticMeshGroup } from './staticMeshGroup'
 import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 import type { RoadPoint } from './route'
 import type { RouteSegmentIndexNode } from './routeSpatialIndex'
 
@@ -33,8 +34,9 @@ export const createRoadsideGrassSlopeSampler = (points: readonly RoadPoint[], in
 export const packRoadsideGrassSlope = (slope: readonly [number, number]) =>
   slope.map(value => clampByte((Math.max(-4, Math.min(4, value)) + 4) / 8))
 
-export const createMobileRoadsideGrassCells = (plants: readonly RoadsideGrassPlant[],
-  getSlope: (x: number, z: number) => readonly [number, number]) => {
+export function* createMobileRoadsideGrassCellsSteps(plants: readonly RoadsideGrassPlant[],
+  getSlope: (x: number, z: number) => readonly [number, number]): Generator<void,
+    { base: BufferGeometry; cells: Array<{ key: string; geometry: InstancedBufferGeometry; bounds: Box3 }> }, undefined> {
   const base = createRoadsideGrassGeometry('mobile')
   const groups = new Map<string, RoadsideGrassPlant[]>()
   for (const plant of plants) {
@@ -43,7 +45,8 @@ export const createMobileRoadsideGrassCells = (plants: readonly RoadsideGrassPla
     if (group) group.push(plant)
     else groups.set(key, [plant])
   }
-  const cells = [...groups].map(([key, group]) => {
+  const cells: Array<{ key: string; geometry: InstancedBufferGeometry; bounds: Box3 }> = []
+  for (const [key, group] of groups) {
     const geometry = new InstancedBufferGeometry()
     for (const [name, attr] of Object.entries(base.attributes)) geometry.setAttribute(name, attr)
     const positions = new Float32Array(group.length * 3), variations = new Uint8Array(group.length * 4)
@@ -55,6 +58,7 @@ export const createMobileRoadsideGrassCells = (plants: readonly RoadsideGrassPla
       variations.set(packRoadsideGrassVariation(plant), i * 4)
       slopes.set(packRoadsideGrassSlope(getSlope(plant.x, plant.z)), i * 2)
       bounds.expandByPoint(new Vector3(plant.x, plant.y, plant.z))
+      if ((i + 1) % 8 === 0) yield
     }
     bounds.expandByScalar(2)
     geometry.setAttribute('grassPosition', new InstancedBufferAttribute(positions, 3))
@@ -63,10 +67,20 @@ export const createMobileRoadsideGrassCells = (plants: readonly RoadsideGrassPla
     geometry.instanceCount = group.length
     geometry.boundingBox = bounds
     geometry.boundingSphere = bounds.getBoundingSphere(new Sphere())
-    return { key, geometry, bounds }
-  })
+    cells.push({ key, geometry, bounds })
+    yield
+  }
   return { base, cells }
 }
+
+export const createMobileRoadsideGrassCells = (plants: readonly RoadsideGrassPlant[],
+  getSlope: (x: number, z: number) => readonly [number, number]) =>
+  finishIncrementalBuild(createMobileRoadsideGrassCellsSteps(plants, getSlope))
+
+export const createMobileRoadsideGrassCellsInSlices = (plants: readonly RoadsideGrassPlant[],
+  getSlope: (x: number, z: number) => readonly [number, number],
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {}) =>
+  runIncrementalBuild(createMobileRoadsideGrassCellsSteps(plants, getSlope), options)
 
 // インスタンス行列を送らず、共有した葉を頂点シェーダーで配置する。
 export const createMobileRoadsideGrassMaterial = () => {

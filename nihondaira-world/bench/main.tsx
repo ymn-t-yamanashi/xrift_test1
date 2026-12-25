@@ -1,11 +1,11 @@
-import React, { useLayoutEffect, useRef } from 'react'
+import React, { useLayoutEffect, useMemo, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
 import { BoxGeometry, Color, Mesh, MeshBasicMaterial, Vector3, Vector4, type BufferGeometry, type Material, type Group, type DirectionalLight } from 'three'
 import { LAYERS, XRiftProvider, useTeleport } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
-import { World } from '../src/World'
+import { World } from '../src/WorldLoader'
 import { getRoadRenderPointAtDistance, ROAD_RENDER_POINTS } from '../src/roadGeometry'
 import { createRouteSegmentIndex, getNearestRouteProjection } from '../src/routeSpatialIndex'
 import { getTerrainHeight } from '../src/terrainHeight'
@@ -40,7 +40,7 @@ import { createGpuFrameTimer, getWebGlRenderer, isHardwareRenderer } from './gpu
 import { trackGpuMemory } from './gpuMemory'
 import { createGlSubmitTrace } from './glSubmitTrace'
 import { getSceneTreeStats } from './sceneTreeStats'
-import { FrameSamples, type FrameCounters } from './frameSamples'
+import { FRAME_BUDGET_MS, FrameSamples, type FrameCounters } from './frameSamples'
 import { getMobileGraphicsEstimate } from '../src/mobileGraphics'
 
 let gpuMemory: ReturnType<typeof trackGpuMemory> | undefined
@@ -48,13 +48,21 @@ const shaderErrors: string[] = []
 const memoryProbe = new URLSearchParams(location.search).get('memory') === '1'
 function GpuMemoryProbe() {
   const gl = useThree(state => state.gl)
+  const scene = useThree(state => state.scene)
   useLayoutEffect(() => {
     if (!memoryProbe) return
     const context = gl.getContext()
     if (!(context instanceof WebGL2RenderingContext)) return
     const onContextLost = () => window.dispatchEvent(new ErrorEvent('error', { message: 'WebGLコンテキストが失われました' }))
     gl.domElement.addEventListener('webglcontextlost', onContextLost)
-    gpuMemory = trackGpuMemory(context)
+    gpuMemory = trackGpuMemory(context, () => {
+      const routeDistanceMeters = scene.userData.xriftBenchmarkRouteDistanceMeters
+        ?? (scene.userData.xriftWorldLoading as { centerDistanceMeters?: number } | undefined)?.centerDistanceMeters
+      return { routeDistanceMeters: Number.isFinite(routeDistanceMeters) ? routeDistanceMeters : null,
+        streamingCenterDistanceMeters: (scene.userData.xriftStreamingLoading as { centerDistanceMeters?: number } | undefined)
+          ?.centerDistanceMeters ?? null,
+        loaderStage: (scene.userData.xriftLoaderTiming as { currentStage?: string } | undefined)?.currentStage ?? null }
+    })
     const previous = gl.debug.onShaderError
     gl.debug.onShaderError = (context, program, vertex, fragment) => {
       shaderErrors.push([context.getProgramInfoLog(program), context.getShaderInfoLog(vertex), context.getShaderInfoLog(fragment)].filter(Boolean).join('\n'))
@@ -64,7 +72,7 @@ function GpuMemoryProbe() {
       gl.domElement.removeEventListener('webglcontextlost', onContextLost)
       gl.debug.onShaderError = previous; gpuMemory?.dispose(); gpuMemory = undefined
     }
-  }, [gl])
+  }, [gl, scene])
   return null
 }
 
@@ -199,7 +207,29 @@ function ProgramQueryProbe() {
   return null
 }
 
-const nativeDuration = enduranceBench ? 30000 : quickBench ? 5000 : 30000
+const selectedDuration = new URLSearchParams(location.search).get('duration-ms')
+const nativeDuration = selectedDuration === null ? enduranceBench ? 30000 : quickBench ? 5000 : 30000 : Number(selectedDuration)
+if (selectedDuration !== null && (!Number.isInteger(nativeDuration) || nativeDuration < 5000 || nativeDuration > 3_000_000))
+  throw new Error('duration-ms は5000〜3000000msで指定してください')
+type RouteProfileBin = { startDistanceMeters: number; frames: number; sumMs: number; maxMs: number
+  overBudgetFrames: number; histogram: Uint32Array }
+const routeProfilePercentile = (bin: RouteProfileBin, fraction: number) => {
+  const target = Math.ceil(bin.frames * fraction)
+  let accumulated = 0
+  for (let index = 0; index < bin.histogram.length; index++) {
+    accumulated += bin.histogram[index]
+    if (accumulated >= target) return index < 48 ? (index + 1) / 2 : bin.maxMs
+  }
+  return bin.maxMs
+}
+const summarizeRouteProfile = (profile: Map<number, RouteProfileBin>) => [...profile.values()]
+  .sort((a, b) => a.startDistanceMeters - b.startDistanceMeters)
+  .map(bin => ({ startDistanceMeters: bin.startDistanceMeters,
+    endDistanceMeters: Math.min(COURSE_END_DISTANCE_METERS, bin.startDistanceMeters + 250),
+    frames: bin.frames, frameMeanMs: bin.sumMs / bin.frames,
+    frameP95Ms: routeProfilePercentile(bin, 0.95), frameP99Ms: routeProfilePercentile(bin, 0.99),
+    frameMaxMs: bin.maxMs, overBudgetFrames: bin.overBudgetFrames,
+    overBudgetFraction: bin.overBudgetFrames / bin.frames }))
 const baseStations = tunnelBench ? tunnelComparisonBench
   ? [TUNNEL.fromMeters - 62, TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12, TUNNEL.toMeters + 62]
   : [TUNNEL.fromMeters - 12, TUNNEL.centerMeters, TUNNEL.toMeters + 12]
@@ -599,7 +629,7 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
     if (traceBench) { previousFrameStart.current = frameStart.current; frameStart.current = performance.now() }
   }, -1000)
   useFrame(({ camera, gl, scene }) => {
-    if (!scene.userData.xriftWorldReady || !prewarmRoute || routePrewarmState.ready) return
+    if (!scene.userData.xriftWorldLoaderReady || !prewarmRoute || routePrewarmState.ready) return
     scene.userData.xriftRouteWarmupSkipShadowUpdate = false
     if (gl.xr.isPresenting) {
       if (routePrewarmCamera.current) {
@@ -648,19 +678,24 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
     shadowValidation: null as null | { staticDifference: number; movingDifference: number },
     breakdowns: [] as Array<{ distance: number; meshes: unknown; draws: unknown }>,
     overBudgetCount: 0, routeWindowFrames: 0, routeWindowOverBudgetCount: 0,
+    routeProfile: new Map<number, RouteProfileBin>(),
     overBudgetFrames: [] as OverBudgetFrame[],
     results: [] as Array<{ distance: number; overBudgetCount: number; routeWindow?: { frames: number; overBudgetCount: number };
       overBudgetFrames?: OverBudgetFrame[]; metrics: ReturnType<FrameSamples['summarize']> & {
         gpuQueryPending: number; gpuQuerySkipped: number; gpuQueryDisjoint: number } }>, done: false })
   const cameraMotion = useRef({ distance: stations[0], direction: null as number | null })
+  const motionCameraPosition = useMemo(() => new Vector3(), [])
+  const motionCameraTarget = useMemo(() => new Vector3(), [])
+  const actualCameraRoutePosition = useMemo(() => new Vector3(), [])
   // 移動カメラはワールドのフレーム処理より先に更新し、同じ視点で可視判定する。
   useFrame(({ camera, scene }) => {
     const current = state.current
-    if (!scene.userData.xriftWorldReady || current.done || (prewarmRoute && !routePrewarmState.ready)) return
+    if (!scene.userData.xriftWorldLoaderReady || current.done || (prewarmRoute && !routePrewarmState.ready)) return
     const view = views[current.station]
     if (current.frame === 0) {
       current.stationStart = performance.now()
-      teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
+      if (motionBench !== 'walk' && motionBench !== 'fly')
+        teleport({ position: [view.position.x, view.position.y - 1.62, view.position.z] })
     }
     if (motionBench === 'walk' || motionBench === 'fly') {
       const elapsed = Math.max(0, performance.now() - current.stationStart - 2000) / 1000
@@ -669,21 +704,52 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
       const height = motionBench === 'fly' ? 12 : 0
       const point = getRoadRenderPointAtDistance(movement.distanceMeters)
       const ahead = getRoadRenderPointAtDistance(Math.max(0, Math.min(end, movement.distanceMeters + movement.direction * 18)))
-      camera.position.set(point.x, point.y + 1.65 + height, point.z)
-      camera.lookAt(ahead.x, ahead.y + 1.4 + height, ahead.z)
+      motionCameraPosition.set(point.x, point.y + 1.65 + height, point.z)
+      motionCameraTarget.set(ahead.x, ahead.y + 1.4 + height, ahead.z)
+      const routeRoot = scene.userData.xriftWorldRoot as Group | undefined
+      routeRoot?.updateWorldMatrix(true, false)
+      if (routeRoot) {
+        motionCameraPosition.applyMatrix4(routeRoot.matrixWorld)
+        motionCameraTarget.applyMatrix4(routeRoot.matrixWorld)
+      }
+      camera.parent?.updateWorldMatrix(true, false)
+      if (camera.parent) camera.parent.worldToLocal(motionCameraPosition)
+      camera.position.copy(motionCameraPosition)
+      camera.lookAt(motionCameraTarget)
       cameraMotion.current.distance = movement.distanceMeters
       cameraMotion.current.direction = movement.direction
+      scene.userData.xriftBenchmarkMotionProgress = { distanceMeters: movement.distanceMeters,
+        elapsedSeconds: elapsed, direction: movement.direction }
     } else {
-      camera.position.copy(view.position)
-      camera.lookAt(view.target)
+      motionCameraPosition.copy(view.position)
+      motionCameraTarget.copy(view.target)
+      camera.parent?.updateWorldMatrix(true, false)
+      if (camera.parent) camera.parent.worldToLocal(motionCameraPosition)
+      camera.position.copy(motionCameraPosition)
+      camera.lookAt(motionCameraTarget)
       cameraMotion.current.distance = stations[current.station]
       cameraMotion.current.direction = null
     }
+    scene.userData.xriftBenchmarkRouteDistanceMeters = cameraMotion.current.distance
     camera.updateMatrixWorld()
-  }, -100)
+    camera.getWorldPosition(actualCameraRoutePosition)
+    const routeRoot = scene.userData.xriftWorldRoot as Group | undefined
+    if (routeRoot) {
+      routeRoot.updateWorldMatrix(true, false)
+      routeRoot.worldToLocal(actualCameraRoutePosition)
+    } else if (worldRoot.current) {
+      worldRoot.current.updateWorldMatrix(true, false)
+      worldRoot.current.worldToLocal(actualCameraRoutePosition)
+    }
+    const actualProjection = getNearestRouteProjection(actualCameraRoutePosition.x, actualCameraRoutePosition.z,
+      ROAD_RENDER_POINTS, routeIndex)
+    scene.userData.xriftBenchmarkActualCameraProjection = { distanceMeters: actualProjection.nearestDistanceMeters,
+      lateralMeters: actualProjection.nearestDistance,
+      position: actualCameraRoutePosition.toArray() }
+  }, 9)
   useFrame(({ gl, scene, camera, size }) => {
     const current = state.current
-    if (!scene.userData.xriftWorldReady || current.done) return
+    if (!scene.userData.xriftWorldLoaderReady || current.done) return
     if (precompileScene && !shaderPrecompileState.ready) return
     if (prewarmRoute && !routePrewarmState.ready) {
       if (routePrewarmState.startedAt === null) routePrewarmState.startedAt = performance.now()
@@ -783,7 +849,10 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
             undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
           return { x, z, error: hit ? Math.abs(600 - hit.timeOfImpact - expected) : null }
         })
+        const loadedRoute = scene.userData.xriftWorldLoading as { startDistanceMeters?: number; endDistanceMeters?: number } | undefined
         for (const distance of [3365, 3580, 5910]) {
+          if (loadedRoute && (distance < (loadedRoute.startDistanceMeters ?? -Infinity)
+            || distance > (loadedRoute.endDistanceMeters ?? Infinity))) continue
           const p = getRoadRenderPointAtDistance(distance)
           const half = getRoadSurfaceWidthAtDistance(distance) / 2
           for (const offset of [3.2, 4, 6, 9, 15, 25]) {
@@ -841,14 +910,14 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
       const inRouteWindow = routeWindow !== undefined && current.previousRouteDistance >= routeWindow[0]
         && current.previousRouteDistance <= routeWindow[1]
       if (inRouteWindow) current.routeWindowFrames++
-      if (interval > 1000 / 120) {
+      if (interval > FRAME_BUDGET_MS) {
         current.overBudgetCount++
         if (inRouteWindow) current.routeWindowOverBudgetCount++
         if (traceBench) current.overBudgetFrames.push({ frame: current.frame,
           fromRouteDistance: current.previousRouteDistance, toRouteDistance: routeDistance,
           direction: routeDirection, interval })
       }
-      if (traceBench && now - current.lastTime > 1000 / 120 && slowFrames.current.length < 100) {
+      if (traceBench && now - current.lastTime > FRAME_BUDGET_MS && slowFrames.current.length < 100) {
         const id = slowFrames.current.length
         const renderFrameId = current.station * 1_000_000 + current.frame - 1
         if (previousFrameStart.current > 0) performance.mark(`xrift-frame-start-${id}`, { startTime: previousFrameStart.current })
@@ -861,6 +930,21 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
           gpuTimeMs: current.gpuFrameResults.get(renderFrameId) ?? null, previousUploads: previousUploads.current })
       }
       current.samples.push(interval, current.previous)
+      if (motionBench) {
+        const routeBinStart = Math.floor(Math.min(COURSE_END_DISTANCE_METERS,
+          Math.max(0, (current.previousRouteDistance + routeDistance) / 2)) / 250) * 250
+        let bin = current.routeProfile.get(routeBinStart)
+        if (!bin) {
+          bin = { startDistanceMeters: routeBinStart, frames: 0, sumMs: 0, maxMs: 0,
+            overBudgetFrames: 0, histogram: new Uint32Array(49) }
+          current.routeProfile.set(routeBinStart, bin)
+        }
+        bin.frames++
+        bin.sumMs += interval
+        bin.maxMs = Math.max(bin.maxMs, interval)
+        if (interval > FRAME_BUDGET_MS) bin.overBudgetFrames++
+        bin.histogram[Math.min(48, Math.ceil(interval * 2))]++
+      }
     }
     const breakdown = diagnostic ? new Map<string, { triangles: number; draws: number }>() : null
     const drawBreakdown = diagnostic ? new Map<string, { triangles: number; draws: number; example: string }>() : null
@@ -1006,6 +1090,18 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
       ...(precompileScene ? { shaderPrecompile: { ...shaderPrecompileState } } : {}),
       ...(prewarmRoute ? { routePrewarm: { ...routePrewarmState } } : {}),
       ...(memoryProbe ? { gpuMemory: gpuMemory?.snapshot(), mobileEstimate: getMobileGraphicsEstimate(), shaderErrors } : {}),
+      loading: {
+        loader: scene.userData.xriftLoaderTiming ?? null,
+        world: scene.userData.xriftWorldLoading ?? null,
+        streaming: scene.userData.xriftStreamingLoading ?? null,
+        streamingHistory: scene.userData.xriftStreamingHistory ?? [],
+        streamingError: scene.userData.xriftStreamingError ?? null,
+        streamingCamera: scene.userData.xriftStreamingCamera ?? null,
+        streamingGate: scene.userData.xriftStreamingGate ?? null,
+        routeWarmup: scene.userData.xriftRouteWarmup ?? null,
+      },
+      routeMotion: scene.userData.xriftBenchmarkMotionProgress ?? null,
+      actualCameraProjection: scene.userData.xriftBenchmarkActualCameraProjection ?? null,
       benchmark: { budgetGraphics: new URLSearchParams(location.search).get('full') !== '1', forestCellSize, terrainBatchSize,
         izuChunkSize, selectedStation, stationRepetitions, routeWindow },
       webgl: context.getParameter(context.VERSION),
@@ -1015,6 +1111,7 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       ...(traceBench ? { slowFrames: slowFrames.current } : {}),
       ...(sceneTreeBench ? { sceneTree: sceneTree.current } : {}),
+      ...(motionBench ? { routeProfile: summarizeRouteProfile(current.routeProfile) } : {}),
       shadowChecks: current.shadows, horizonChecks: current.horizonChecks, roadsideChecks: current.roadsideChecks,
       ...(guardrailPhysicsBench ? { guardrailChecks: current.guardrailChecks } : {}),
       ...(diagnostic ? { breakdowns: current.breakdowns } : {}),
@@ -1036,7 +1133,8 @@ function BenchmarkScene() {
     <ProgramQueryProbe />
     <group ref={worldRoot}>
       <World quality={new URLSearchParams(location.search).get('full') === '1' ? 'full' : 'auto'}
-        benchmarkForestCellSize={forestCellSize} benchmarkTerrainBatchSize={terrainBatchSize} benchmarkIzuChunkSize={izuChunkSize} />
+        benchmarkForestCellSize={forestCellSize} benchmarkTerrainBatchSize={terrainBatchSize} benchmarkIzuChunkSize={izuChunkSize}
+        initialLoadingFocusDistanceMeters={selectedStation ?? SPAWN_DISTANCE_METERS} />
     </group>
     {preview || horizonPreview || woodlandFlightPreview || pinePreview || surroundingsPreview || coastPreview || fujiPreview || izuPreview || tunnelPreview || roadsidePreview || thicketPreview || hillsidePreview || guardrailPreview || courseEndPreview || parkingPreview || summitParkingPreview || terrainEndPreview || buildingPreview || windowPreview || entranceView || rooftopTarget || junctionPreview || intersectionPreview || upperJunctionPreview || previewPost || aerialMarkPreview || pulloutPreview || repairPreview || crackPreview || numberPreview !== null || warningPreview !== null || speedSignPreview !== null ? <VegetationPreview /> : new URLSearchParams(location.search).get('walking') === '1' ? <WalkingProbe /> : <RenderProbe worldRoot={worldRoot} />}
   </>
