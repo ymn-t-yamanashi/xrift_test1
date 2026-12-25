@@ -24,7 +24,10 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onCom
   const sampleIndex = useRef(0)
   const active = useRef(true)
   const initialViewReady = useRef(false)
-  const initialPose = useRef<{ position: Vector3; quaternion: Quaternion } | null>(null)
+  const initialPose = useRef<{
+    camera: Camera; parent: Camera['parent']; position: Vector3; quaternion: Quaternion
+    worldPosition: Vector3; worldQuaternion: Quaternion
+  } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [offsetX, offsetY, offsetZ] = position
 
@@ -79,11 +82,36 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onCom
   }, [offsetX, offsetY, offsetZ, onError, root, scale])
 
   const restoreCamera = useCallback((camera: Camera) => {
-    if (!initialPose.current) return
-    camera.position.copy(initialPose.current.position)
-    camera.quaternion.copy(initialPose.current.quaternion)
+    const pose = initialPose.current
+    if (!pose) return
+    if (camera.parent === pose.parent) {
+      camera.position.copy(pose.position)
+      camera.quaternion.copy(pose.quaternion)
+    } else {
+      const position = pose.worldPosition.clone()
+      const quaternion = pose.worldQuaternion.clone()
+      if (camera.parent) {
+        camera.parent.updateWorldMatrix(true, false)
+        camera.position.copy(camera.parent.worldToLocal(position))
+        const parentQuaternion = camera.parent.getWorldQuaternion(new Quaternion()).invert()
+        camera.quaternion.copy(parentQuaternion.multiply(quaternion))
+      } else {
+        camera.position.copy(position)
+        camera.quaternion.copy(quaternion)
+      }
+    }
     camera.updateMatrixWorld()
   }, [])
+  useEffect(() => {
+    // React StrictMode can replay effects after a warm-up frame has started.
+    if (active.current && initialPose.current && root.current) root.current.visible = false
+    return () => {
+      const pose = initialPose.current
+      if (!active.current || !pose) return
+      restoreCamera(pose.camera)
+      if (root.current) root.current.visible = true
+    }
+  }, [restoreCamera, root])
   const finish = useCallback((camera: Camera) => {
     if (!active.current) return
     restoreCamera(camera)
@@ -96,10 +124,17 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, onCom
   useFrame(({ camera, gl, scene }) => {
     scene.userData.xriftRouteWarmupSkipShadowUpdate = false
     if (!active.current) return
+    if (initialPose.current && initialPose.current.camera !== camera) {
+      finish(initialPose.current.camera)
+      return
+    }
     if (gl.xr.isPresenting) { finish(camera); return }
     if (!loaded || !samples.current) return
     if (!initialPose.current) initialPose.current = {
+      camera, parent: camera.parent,
       position: camera.position.clone(), quaternion: camera.quaternion.clone(),
+      worldPosition: camera.getWorldPosition(new Vector3()),
+      worldQuaternion: camera.getWorldQuaternion(new Quaternion()),
     }
     const sample = samples.current[sampleIndex.current]
     if (!sample) {
