@@ -78,6 +78,38 @@ const buildPath = (points: readonly RoadPoint[], side: number) => {
   return makePath(points, side, samples, distance, heights)
 }
 
+const buildPathInSlices = async (points: readonly RoadPoint[], side: number) => {
+  const { samples, distance } = getSamples(side)
+  const readGround = createGroundReader(points)
+  const heights = new Array<number>(samples.length)
+  let index = 0
+  while (index < samples.length) {
+    const sliceStartedAt = performance.now()
+    do {
+      const sample = samples[index]
+      heights[index] = readGround(sample.x, sample.z)
+      index++
+    } while (index < samples.length && performance.now() - sliceStartedAt < 2)
+    if (index < samples.length) await new Promise<void>(resolve => setTimeout(resolve, 0))
+  }
+  return makePath(points, side, samples, distance, heights)
+}
+
+const prewarmPathsInSlices = async (sourcePoints: readonly RoadPoint[], points: readonly RoadPoint[],
+  sides: readonly number[], cache: Map<number, SummitVirtualFencePoint[]>) => {
+  const startedAt = performance.now()
+  try {
+    for (const side of sides) cache.set(side, await buildPathInSlices(points, side))
+    console.info('山頂仮想柵の分割準備が完了しました', {
+      sides: [...sides], durationMs: Math.round(performance.now() - startedAt),
+    })
+  } catch (error) {
+    console.error('山頂仮想柵の分割準備に失敗しました', error)
+  } finally {
+    pathsBeingWarmed.delete(sourcePoints)
+  }
+}
+
 // 山頂の重なった舗装面を横切らないよう、統合舗装の外周から2m離した線を使う。
 export const getSummitVirtualFencePath = (points: readonly RoadPoint[], side: number) => {
   const cache = getCachedPaths(points)
@@ -90,21 +122,58 @@ export const getSummitVirtualFencePath = (points: readonly RoadPoint[], side: nu
 
 // 地形追従点の重い計算を描画スレッドから外し、頂上到達前に形状を受け取る。
 export const prewarmSummitVirtualFencePaths = (points: readonly RoadPoint[]) => {
-  if (typeof Worker === 'undefined' || pathsBeingWarmed.has(points)) return
+  if (pathsBeingWarmed.has(points)) return
   const cache = getCachedPaths(points)
   if (cache.has(-1) && cache.has(1)) return
   pathsBeingWarmed.add(points)
 
   const sides = ([-1, 1] as const).filter(side => !cache.has(side))
-  const worker = new Worker(new URL('./summitVirtualFence.worker.ts', import.meta.url), { type: 'module' })
+  const workerPoints = points.filter(point => point.distanceMeters >= FROM - 300 && point.distanceMeters <= TO + 300)
+  let worker: Worker | null = null
+  let fallbackStarted = false
+  const startSlicedFallback = (reason: unknown) => {
+    if (fallbackStarted) return
+    fallbackStarted = true
+    console.warn('山頂仮想柵Workerを利用できないため、分割計算へ切り替えます', reason)
+    worker?.terminate()
+    void prewarmPathsInSlices(points, workerPoints, sides, cache)
+  }
+  try {
+    if (typeof Worker === 'undefined') throw new Error('このブラウザーではWeb Workerを利用できません')
+    worker = new Worker(new URL('./summitVirtualFence.worker.ts', import.meta.url), { type: 'module' })
+  } catch (error) {
+    startSlicedFallback(error)
+    return
+  }
   worker.onmessage = (event: MessageEvent<{ paths: Array<[number, SummitVirtualFencePoint[]]> }>) => {
-    for (const [side, path] of event.data.paths) cache.set(side, path)
-    worker.terminate()
+    try {
+      const paths = event.data?.paths
+      if (!Array.isArray(paths)) throw new Error('山頂仮想柵Workerの応答が不正です')
+      for (const [side, path] of paths) {
+        if (!sides.includes(side as -1 | 1) || !Array.isArray(path) || path.length === 0)
+          throw new Error('山頂仮想柵Workerの応答が不足しています')
+        cache.set(side, path)
+      }
+      if (sides.some(side => !cache.has(side))) {
+        startSlicedFallback(new Error('山頂仮想柵Workerが一部の経路を返しませんでした'))
+        return
+      }
+    } catch (error) {
+      startSlicedFallback(error)
+      return
+    }
+    worker?.terminate()
+    pathsBeingWarmed.delete(points)
   }
   worker.onerror = () => {
-    pathsBeingWarmed.delete(points)
-    worker.terminate()
+    startSlicedFallback(new Error('山頂仮想柵Workerの読み込みに失敗しました'))
   }
-  const workerPoints = points.filter(point => point.distanceMeters >= FROM - 300 && point.distanceMeters <= TO + 300)
-  worker.postMessage({ sides, points: workerPoints })
+  worker.onmessageerror = () => {
+    startSlicedFallback(new Error('山頂仮想柵Workerの応答を読み取れませんでした'))
+  }
+  try {
+    worker.postMessage({ sides, points: workerPoints })
+  } catch (error) {
+    startSlicedFallback(error)
+  }
 }
