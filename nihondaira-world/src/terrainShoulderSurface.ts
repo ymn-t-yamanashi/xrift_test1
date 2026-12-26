@@ -1,9 +1,10 @@
-import { appendTerrainShoulder } from './terrainShoulder'
+import { appendTerrainShoulderSteps } from './terrainShoulder'
 import { getTerrainHeight } from './terrainHeight'
 import type { RoadPoint } from './route'
 import type { RouteSegmentIndexNode } from './routeSpatialIndex'
 import { getTerrainRoadCutDistance } from './terrainCut'
 import type { TerrainSurfaceTriangle } from './terrainPlacement'
+import { finishIncrementalBuild } from './incrementalBuild'
 
 interface ShoulderSurface {
   vertices: number[]
@@ -18,29 +19,59 @@ const BIN_SIZE = 5
 const binKey = (x: number, z: number) => `${x},${z}`
 
 // 描画に使う路肩の三角形を接地判定でも共有する。
-const getShoulderSurface = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) => {
+function* createShoulderSurfaceSteps(
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+): Generator<void, ShoulderSurface, undefined> {
   const cached = surfaces.get(points)
   if (cached) return cached
   const vertices: number[] = [], terrain: number[] = [], drainage: number[] = []
   const uvs = new Map<number, [number, number]>(), bins = new Map<string, number[]>()
   const outerHeight = (x: number, z: number) => getTerrainHeight(x, z, points, index).height
-  for (const side of [1, -1]) appendTerrainShoulder(points, side, outerHeight, vertices, terrain, drainage, uvs)
-  const triangles = terrain.concat(drainage)
-  for (let i = 0; i < triangles.length; i += 3) {
-    const a = triangles[i] * 3, b = triangles[i + 1] * 3, c = triangles[i + 2] * 3
-    const minX = Math.floor(Math.min(vertices[a], vertices[b], vertices[c]) / BIN_SIZE)
-    const maxX = Math.floor(Math.max(vertices[a], vertices[b], vertices[c]) / BIN_SIZE)
-    const minZ = Math.floor(Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / BIN_SIZE)
-    const maxZ = Math.floor(Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / BIN_SIZE)
-    for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
-      const key = binKey(x, z), bucket = bins.get(key)
-      if (bucket) bucket.push(a, b, c)
-      else bins.set(key, [a, b, c])
+  for (const side of [1, -1]) {
+    const build = appendTerrainShoulderSteps(points, side, outerHeight, vertices, terrain, drainage, uvs)
+    let step = build.next()
+    while (!step.done) {
+      // A synchronous consumer may finish this same cache while this build is yielded.
+      const completed = surfaces.get(points)
+      if (completed) return completed
+      yield
+      step = build.next()
+    }
+  }
+  let triangleCount = 0
+  for (const triangles of [terrain, drainage]) {
+    for (let i = 0; i < triangles.length; i += 3) {
+      const a = triangles[i] * 3, b = triangles[i + 1] * 3, c = triangles[i + 2] * 3
+      const minX = Math.floor(Math.min(vertices[a], vertices[b], vertices[c]) / BIN_SIZE)
+      const maxX = Math.floor(Math.max(vertices[a], vertices[b], vertices[c]) / BIN_SIZE)
+      const minZ = Math.floor(Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / BIN_SIZE)
+      const maxZ = Math.floor(Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / BIN_SIZE)
+      for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
+        const key = binKey(x, z), bucket = bins.get(key)
+        if (bucket) bucket.push(a, b, c)
+        else bins.set(key, [a, b, c])
+      }
+      triangleCount += 1
+      if (triangleCount % 256 === 0) {
+        const completed = surfaces.get(points)
+        if (completed) return completed
+        yield
+      }
     }
   }
   const surface = { vertices, terrain, drainage, uvs, bins }
   surfaces.set(points, surface)
   return surface
+}
+
+const getShoulderSurface = (points: readonly RoadPoint[], index: RouteSegmentIndexNode) =>
+  finishIncrementalBuild(createShoulderSurfaceSteps(points, index))
+
+export function* prepareTerrainShoulderSurfaceSteps(
+  points: readonly RoadPoint[], index: RouteSegmentIndexNode,
+): Generator<void, void, undefined> {
+  if (surfaces.has(points)) return
+  yield* createShoulderSurfaceSteps(points, index)
 }
 
 export const appendTerrainShoulderSurface = (

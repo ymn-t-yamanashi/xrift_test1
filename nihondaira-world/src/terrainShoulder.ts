@@ -5,6 +5,7 @@ import { getRoadCrossfallHeight } from './roadCrossfall'
 import { OBSERVED_DRAINAGE_CHANNEL } from './roadFixtures'
 import { getEstimatedHillsideRise, hasHillsideBankAt } from './terrainHillside'
 import { TUNNEL, type RoadPoint } from './route'
+import { finishIncrementalBuild } from './incrementalBuild'
 
 export const DRAINAGE_END_TAPER_METERS = 1
 const SHOULDER_MAX_SPAN_METERS = 1
@@ -78,7 +79,7 @@ export const getShoulderSurfaceHeight = (point: RoadPoint, side: number, offset:
   return outerHeight
 }
 
-export const appendTerrainShoulder = (
+export function* appendTerrainShoulderSteps(
   points: readonly RoadPoint[],
   side: number,
   getOuterHeight: (x: number, z: number) => number,
@@ -86,13 +87,13 @@ export const appendTerrainShoulder = (
   terrainIndices: number[],
   channelIndices: number[],
   channelUvs: Map<number, [number, number]>,
-) => {
+): Generator<void, number[], undefined> {
   const firstIndex = vertices.length / 3
   // 各断面の内端・舗装端・地形端を先に求め、誤差内で描画断面を間引く。
   const rows = new Float64Array(points.length * 9)
-  points.forEach((point, index) => {
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index]
     const normal = getRoadCorridorNormal(points, index)
-    const edgeNormal = getRoadCorridorNormal(points, index)
     const edge = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
     const innerOffset = edge - 0.15
     const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin
@@ -100,13 +101,14 @@ export const appendTerrainShoulder = (
     const outerZ = point.z + normal.z * outerOffset * side
     const outerHeight = getOuterHeight(outerX, outerZ) + 0.01
     rows.set([
-      point.x + edgeNormal.x * innerOffset * side, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), point.z + edgeNormal.z * innerOffset * side,
-      point.x + edgeNormal.x * edge * side, getShoulderEdgeHeight(point, side), point.z + edgeNormal.z * edge * side,
+      point.x + normal.x * innerOffset * side, point.y - 0.01 + getRoadCrossfallHeight(innerOffset * side, point.distanceMeters), point.z + normal.z * innerOffset * side,
+      point.x + normal.x * edge * side, getShoulderEdgeHeight(point, side), point.z + normal.z * edge * side,
       outerX, outerHeight, outerZ,
     ], index * 9)
-  })
+    if ((index + 1) % 128 === 0) yield
+  }
   const samples = [0]
-  const appendSamples = (start: number, end: number) => {
+  const appendSamples = function* (start: number, end: number): Generator<void, void, undefined> {
     if (end <= start) return
     const span = points[end].distanceMeters - points[start].distanceMeters
     let worst = SHOULDER_MAX_AXIS_ERROR_METERS, split = -1
@@ -116,8 +118,9 @@ export const appendTerrainShoulder = (
         const error = Math.abs(rows[i * 9 + axis] - (rows[start * 9 + axis] * (1 - t) + rows[end * 9 + axis] * t))
         if (error > worst) { worst = error; split = i }
       }
+      if ((i - start) % 256 === 255) yield
     }
-    if (split >= 0) { appendSamples(start, split); appendSamples(split, end) }
+    if (split >= 0) { yield* appendSamples(start, split); yield* appendSamples(split, end) }
     else samples.push(end)
   }
   const hasDetail = (i: number) => {
@@ -129,16 +132,21 @@ export const appendTerrainShoulder = (
   let start = 0
   for (let i = 1; i < points.length; i++) {
     if (hasDetail(i) || hasDetail(i - 1)) {
-      if (start < i - 1) appendSamples(start, i - 1)
+      if (start < i - 1) yield* appendSamples(start, i - 1)
       start = i - 1
-      appendSamples(start, i); start = i
+      yield* appendSamples(start, i); start = i
     } else if (points[i].distanceMeters - points[start].distanceMeters > SHOULDER_MAX_SPAN_METERS) {
-      if (i - 1 === start) { appendSamples(start, i); start = i }
-      else { appendSamples(start, i - 1); start = i - 1 }
+      if (i - 1 === start) { yield* appendSamples(start, i); start = i }
+      else { yield* appendSamples(start, i - 1); start = i - 1 }
     }
+    if (i % 512 === 0) yield
   }
-  if (start < points.length - 1) appendSamples(start, points.length - 1)
-  for (const index of samples) vertices.push(...rows.subarray(index * 9, index * 9 + 9))
+  if (start < points.length - 1) yield* appendSamples(start, points.length - 1)
+  for (let sample = 0; sample < samples.length; sample += 1) {
+    const index = samples[sample]
+    vertices.push(...rows.subarray(index * 9, index * 9 + 9))
+    if ((sample + 1) % 512 === 0) yield
+  }
   const outerHeightAt = (index: number) => rows[index * 9 + 7]
 
   const channelRows = new Map<number, number>()
@@ -187,6 +195,7 @@ export const appendTerrainShoulder = (
   }
 
   for (let sample = 0; sample < samples.length - 1; sample += 1) {
+    if (sample > 0 && sample % 128 === 0) yield
     const index = samples[sample], nextIndex = samples[sample + 1]
     const inner = firstIndex + sample * 3
     const edge = inner + 1, outer = inner + 2
@@ -218,6 +227,18 @@ export const appendTerrainShoulder = (
   }
   return samples
 }
+
+export const appendTerrainShoulder = (
+  points: readonly RoadPoint[],
+  side: number,
+  getOuterHeight: (x: number, z: number) => number,
+  vertices: number[],
+  terrainIndices: number[],
+  channelIndices: number[],
+  channelUvs: Map<number, [number, number]>,
+) => finishIncrementalBuild(appendTerrainShoulderSteps(
+  points, side, getOuterHeight, vertices, terrainIndices, channelIndices, channelUvs,
+))
 
 // 側溝だけを小さなUV付きメッシュへ詰め直し、地形と同じ位置のまま描画する。
 export const createDrainageGeometry = (

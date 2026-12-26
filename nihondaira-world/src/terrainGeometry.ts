@@ -8,7 +8,7 @@ import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { TERRAIN_TEXTURE_METERS } from './terrainSurface'
 import { getLandUseTint } from './landUseTint'
 import { createDrainageGeometry } from './terrainShoulder'
-import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight } from './terrainShoulderSurface'
+import { appendTerrainShoulderSurface, getTerrainMeshVertexHeight, prepareTerrainShoulderSurfaceSteps } from './terrainShoulderSurface'
 import { getVegetationGroundTint } from './vegetationGroundTint'
 import type { RoadPoint } from './route'
 import { createDistantTerrainGeometrySteps } from './terrainSimplification'
@@ -61,6 +61,7 @@ export function* createTerrainGeometrySteps(
   points: readonly RoadPoint[], includeDistant = false, budget = false,
 ): Generator<void, TerrainGeometryResult, undefined> {
   const routeSegmentIndex = getRouteSegmentIndex(points)
+  yield* prepareTerrainShoulderSurfaceSteps(points, routeSegmentIndex)
   const grid = getTerrainPlacementGrid(points)
   const { cellsX, cellsZ } = grid
   let vertices: number[] = []

@@ -49,7 +49,7 @@ assert(worldSource.includes('const appendTerrainTriangle')
   && worldSource.includes('getClippedEdgeVertex(a, b, level)'), '地形が道路回廊でクリップされていません')
 const shoulderSource = fs.readFileSync(new URL('../nihondaira-world/src/terrainShoulder.ts', import.meta.url), 'utf8')
 assert(worldSource.includes('appendTerrainShoulderSurface(points, routeSegmentIndex')
-  && fs.readFileSync(new URL('../nihondaira-world/src/terrainShoulderSurface.ts', import.meta.url), 'utf8').includes('appendTerrainShoulder(points, side')
+  && fs.readFileSync(new URL('../nihondaira-world/src/terrainShoulderSurface.ts', import.meta.url), 'utf8').includes('appendTerrainShoulderSteps(points, side')
   && shoulderSource.includes('const outerOffset = edge + WORLD_CONFIG.terrainRoadCutMargin')
   && shoulderSource.includes('const innerOffset = edge - 0.15'), '道路脇の地形ショルダーがありません')
 
