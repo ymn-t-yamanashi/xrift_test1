@@ -39,10 +39,10 @@ function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: n
 
 type RouteWarmupSample = { position: Vector3; target: Vector3 }
 
-function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initialFocusDistanceMeters, onComplete, onError }: {
+function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initialFocusDistanceMeters, onComplete }: {
   root: { current: Group | null }; position?: [number, number, number]; scale?: number
   initialFocusDistanceMeters?: number
-  onComplete: () => void; onError: (source: string, error?: unknown) => void
+  onComplete: () => void
 }) {
   const samples = useRef<RouteWarmupSample[] | null>(null)
   const sampleIndex = useRef(0)
@@ -72,37 +72,6 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     if (root.current) root.current.visible = false
   }, [root])
 
-  useEffect(() => {
-    let current = true
-    void Promise.all([import('./roadGeometry'), import('./route')]).then(([road, route]) => {
-      if (!current) return
-      const focusDistanceMeters = Number.isFinite(initialFocusDistanceMeters)
-        ? initialFocusDistanceMeters! : route.SPAWN_DISTANCE_METERS
-      samples.current = createInitialRouteWarmupSamples(
-        route.COURSE_START_DISTANCE_METERS, route.COURSE_END_DISTANCE_METERS, focusDistanceMeters,
-      ).map(({ distanceMeters, eyeHeight }) => {
-        const point = road.getRoadRenderPointAtDistance(distanceMeters)
-        const ahead = road.getRoadRenderPointAtDistance(
-          Math.min(route.COURSE_END_DISTANCE_METERS, distanceMeters + 18),
-        )
-        return {
-          position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + eyeHeight) * scale,
-            offsetZ + point.z * scale),
-          target: new Vector3(offsetX + ahead.x * scale,
-            offsetY + (ahead.y + eyeHeight - 0.25) * scale, offsetZ + ahead.z * scale),
-        }
-      })
-      setLoaded(true)
-    }).catch(error => {
-      if (!current) return
-      console.error('初期ルートの準備に失敗しました', error)
-      active.current = false
-      if (root.current) root.current.visible = false
-      onError('初期ルート読み込み', error)
-    })
-    return () => { current = false }
-  }, [initialFocusDistanceMeters, offsetX, offsetY, offsetZ, onError, root, scale])
-
   const restoreCamera = useCallback((camera: Camera) => {
     const pose = initialPose.current
     if (!pose) return
@@ -124,8 +93,10 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     }
     camera.updateMatrixWorld()
   }, [])
-  const recordWarmup = useCallback(() => {
+  const recordWarmup = useCallback((fallback?: { source: string; message?: string }) => {
     scene.userData.xriftRouteWarmup = {
+      status: fallback ? 'fallback' : 'complete',
+      fallback,
       sampleCount: samples.current?.length ?? 0,
       renderedSamples: sampleRenderMs.current.length,
       durationMs: warmupStartedAt.current === null ? 0 : performance.now() - warmupStartedAt.current,
@@ -134,9 +105,48 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       shaderCompile: shaderCompileTiming.current,
     }
   }, [scene])
+  const finishFallback = useCallback((source: string, error?: unknown, fallbackCamera: Camera = camera) => {
+    if (!active.current) return
+    const message = error instanceof Error ? `${error.name}: ${error.message}`
+      : error === undefined ? undefined : String(error)
+    restoreCamera(fallbackCamera)
+    if (root.current) root.current.visible = true
+    scene.userData.xriftRouteWarmupSkipShadowUpdate = false
+    recordWarmup({ source, message })
+    active.current = false
+    console.warn('初期ルートの事前描画を省略してワールド表示を続けます', { source, message })
+    onComplete()
+  }, [camera, onComplete, recordWarmup, restoreCamera, root])
+  useEffect(() => {
+    let current = true
+    void Promise.all([import('./roadGeometry'), import('./route')]).then(([road, route]) => {
+      if (!current || !active.current) return
+      const focusDistanceMeters = Number.isFinite(initialFocusDistanceMeters)
+        ? initialFocusDistanceMeters! : route.SPAWN_DISTANCE_METERS
+      samples.current = createInitialRouteWarmupSamples(
+        route.COURSE_START_DISTANCE_METERS, route.COURSE_END_DISTANCE_METERS, focusDistanceMeters,
+      ).map(({ distanceMeters, eyeHeight }) => {
+        const point = road.getRoadRenderPointAtDistance(distanceMeters)
+        const ahead = road.getRoadRenderPointAtDistance(
+          Math.min(route.COURSE_END_DISTANCE_METERS, distanceMeters + 18),
+        )
+        return {
+          position: new Vector3(offsetX + point.x * scale, offsetY + (point.y + eyeHeight) * scale,
+            offsetZ + point.z * scale),
+          target: new Vector3(offsetX + ahead.x * scale,
+            offsetY + (ahead.y + eyeHeight - 0.25) * scale, offsetZ + ahead.z * scale),
+        }
+      })
+      setLoaded(true)
+    }).catch(error => {
+      if (!current) return
+      finishFallback('初期ルート読み込み', error)
+    })
+    return () => { current = false }
+  }, [finishFallback, initialFocusDistanceMeters, offsetX, offsetY, offsetZ, scale])
   useEffect(() => {
     const world = root.current
-    if (!loaded || !world || shaderCompileStarted.current) return
+    if (!active.current || !loaded || !world || shaderCompileStarted.current) return
     shaderCompileStarted.current = true
     const visible = world.visible
     world.visible = true
@@ -177,10 +187,8 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
         window.requestAnimationFrame(checkReady)
       }
     } catch (error) {
-      console.error('初期表示のシェーダー準備に失敗しました', error)
       world.visible = visible
-      active.current = false
-      onError('初期シェーダー準備', error)
+      finishFallback('初期シェーダー準備', error)
       return
     }
     world.visible = visible
@@ -188,7 +196,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       cancelled = true
       shaderCompileStarted.current = false
     }
-  }, [camera, loaded, onError, renderer, root, scene])
+  }, [camera, finishFallback, loaded, renderer, root, scene])
   useEffect(() => {
     // React StrictMode can replay effects after a warm-up frame has started.
     if (active.current && initialPose.current && root.current) root.current.visible = false
@@ -213,6 +221,10 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     scene.userData.xriftRouteWarmupSkipShadowUpdate = false
     if (!active.current) return
     if (warmupStartedAt.current === null) warmupStartedAt.current = performance.now()
+    if (performance.now() - warmupStartedAt.current >= 8000) {
+      finishFallback('ウォームアップ時間超過', new Error('初期ルートの事前描画が8秒を超えました'), camera)
+      return
+    }
     if (!shaderCompileReady.current) return
     if (initialPose.current && initialPose.current.camera !== camera) {
       finish(initialPose.current.camera)
@@ -282,10 +294,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     lastSampleRenderedAt.current = renderCompletedAt
     if (failed) {
       scene.userData.xriftRouteWarmupSkipShadowUpdate = false
-      restoreCamera(camera)
-      if (root.current) root.current.visible = false
-      active.current = false
-      onError('初期ルート描画', renderError)
+      finishFallback('初期ルート描画', renderError, camera)
       return
     }
     // 同フレームのローディング画面描画で、影mapを重複更新しない。
@@ -475,7 +484,7 @@ export function World(props: WorldProps) {
       {!dismissed && <LoadingDisplay stage={stage} failure={failure} />}
       {scene && stage === 'prewarming' && <RouteWarmup root={worldRoot} position={props.position} scale={props.scale}
         initialFocusDistanceMeters={props.initialLoadingFocusDistanceMeters}
-        onComplete={() => setStage('ready')} onError={fail} />}
+        onComplete={() => setStage('ready')} />}
     </>
   )
 }
