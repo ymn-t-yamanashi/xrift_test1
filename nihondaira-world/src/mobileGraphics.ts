@@ -361,6 +361,8 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
   }
   const sourceCpuBytesReleased = Math.max(initialSourceCpuBytesReleased,
     releaseSourceBuffers([...releasableSources], retainedSourceBuffers))
+  // Meshes now point at the compact copies; release the driver's buffers for replaced sources.
+  for (const [source, compact] of geometries) if (source !== compact) source.dispose()
   const retainedSourceImages = new Set<object>()
   for (const texture of sourceTextures) {
     const image = texture.image

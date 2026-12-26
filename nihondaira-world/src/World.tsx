@@ -5,7 +5,7 @@ import { pruneSceneryInteractionRaycasts } from './sceneryRaycast'
 import { createDistanceLodHierarchy, disposeDistanceLodHierarchy } from './spatialLodHierarchy'
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
 import type { ArrayCamera, Camera, InstancedMesh, Material, PointLight, Scene, Texture, WebGLRenderer } from 'three'
 import type { Group } from 'three'
@@ -2539,8 +2539,8 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
-const MappedBuildings = ({ points, terrain, onPrepared }: {
-  points: readonly RoadPoint[]; terrain: TerrainGeometryResult; onPrepared: () => void
+const MappedBuildings = ({ points, terrain, mobile }: {
+  points: readonly RoadPoint[]; terrain: TerrainGeometryResult; mobile: boolean
 }) => {
   const [built, setBuilt] = useState<{ points: readonly RoadPoint[]; terrain: TerrainGeometryResult;
     geometry: ReturnType<typeof createMappedBuildingGeometry> } | null>(null)
@@ -2569,8 +2569,14 @@ const MappedBuildings = ({ points, terrain, onPrepared }: {
   const buildError = failure?.points === points && failure.terrain === terrain ? failure.error : null
   if (buildError) throw buildError
   const geometry = built?.points === points && built.terrain === terrain ? built.geometry : null
-  const bodyCells = useMemo(() => geometry ? partitionIndexedGeometry(geometry.body, RENDER_CELL_SIZE_METERS) : [], [geometry])
-  const glassCells = useMemo(() => geometry ? partitionIndexedGeometry(geometry.glass, RENDER_CELL_SIZE_METERS) : [], [geometry])
+  const compactCells = (source: BufferGeometry) => partitionIndexedGeometry(source, RENDER_CELL_SIZE_METERS).map(cell => {
+    if (!mobile) return cell
+    const compact = compactGeometry(cell.geometry)
+    if (compact !== cell.geometry) cell.geometry.dispose()
+    return { ...cell, geometry: compact }
+  })
+  const bodyCells = useMemo(() => geometry ? compactCells(geometry.body) : [], [geometry, mobile])
+  const glassCells = useMemo(() => geometry ? compactCells(geometry.glass) : [], [geometry, mobile])
   const surface = useMemo(createBuildingSurfaceTexture, [])
   const facade = useMemo(createBuildingFacadeSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: surface, vertexColors: true, roughness: 0.93, side: DoubleSide }), [surface])
@@ -2589,15 +2595,14 @@ const MappedBuildings = ({ points, terrain, onPrepared }: {
   useEffect(() => () => {
     material.dispose(); facadeMaterial.dispose(); glassMaterial.dispose(); surface.dispose(); facade.dispose()
   }, [material, facadeMaterial, glassMaterial, surface, facade])
-  useLayoutEffect(() => { if (geometry) onPrepared() }, [geometry, onPrepared])
   return <>
     <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
       {collider && <TrimeshCollider args={collider} />}
     </RigidBody>
     {bodyCells.map(({ key, geometry }) => <mesh key={key} name="building-body" geometry={geometry}
-      material={[material, facadeMaterial]} castShadow receiveShadow dispose={null} />)}
+      material={[material, facadeMaterial]} castShadow={!mobile} receiveShadow={!mobile} dispose={null} />)}
     {glassCells.map(({ key, geometry }) => <mesh key={key} name="building-glass" geometry={geometry}
-      material={glassMaterial} receiveShadow dispose={null} />)}
+      material={glassMaterial} castShadow={!mobile} receiveShadow={!mobile} dispose={null} />)}
   </>
 }
 
@@ -2751,9 +2756,10 @@ const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobil
     setForestCanopyBuild(null)
     const controller = new AbortController()
     const surfaces: BufferGeometry[] = []
-    const source = mobile
+    const source = (mobile
       ? [geometries.canopySurface ?? geometries.distant ?? geometries.terrain, horizon, surroundings]
-      : [geometries.terrain, horizon, surroundings]
+      : [geometries.terrain, horizon, surroundings]).filter(surface =>
+        (surface.getAttribute('position')?.count ?? 0) >= 3 && (surface.getIndex()?.count ?? 0) >= 3)
     const build = async () => {
       try {
         for (let index = 0; index < source.length; index++) {
@@ -4008,9 +4014,6 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const sceneryRef = useRef<Group | null>(null)
   const [preparedTerrain, setPreparedTerrain] = useState<PreparedTerrainScene | null>(null)
   const [terrainError, setTerrainError] = useState<Error | null>(null)
-  const [mappedBuildingsReadyFor, setMappedBuildingsReadyFor] = useState<{
-    points: readonly RoadPoint[]; terrain: TerrainGeometryResult
-  } | null>(null)
   const [mountStage, setMountStage] = useState(0)
   const [sceneVisible, setSceneVisible] = useState(false)
   const [farLandscapeStage, setFarLandscapeStage] = useState(0)
@@ -4032,11 +4035,6 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const nextStreamCheckAt = useRef(0)
   const terrain = preparedTerrain?.terrain ?? null
   const routePoints = preparedTerrain?.points ?? []
-  const mappedBuildingsReady = mappedBuildingsReadyFor?.points === routePoints
-    && mappedBuildingsReadyFor.terrain === terrain
-  const markMappedBuildingsReady = useCallback(() => {
-    if (terrain) setMappedBuildingsReadyFor({ points: routePoints, terrain })
-  }, [routePoints, terrain])
   activeFocus.current = preparedTerrain?.centerDistanceMeters ?? null
   useEffect(() => {
     const developmentBuild = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true
@@ -4256,8 +4254,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
   useLayoutEffect(() => {
-    if (!budgetGraphics || !qualityRoot.current || !terrain || !mappedBuildingsReady
-      || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
+    if (!budgetGraphics || !qualityRoot.current || !terrain || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
     const streamingMetrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
     } | undefined
@@ -4274,7 +4271,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       if (entry) entry.phases = [...metrics.phases]
     }
     return () => prepared.dispose()
-  }, [budgetGraphics, mappedBuildingsReady, mountStage, preparedTerrain, scene, terrain])
+  }, [budgetGraphics, mountStage, preparedTerrain, scene, terrain])
   useLayoutEffect(() => {
     if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain || !sceneVisible) return
     const metrics = scene.userData.xriftStreamingLoading as {
@@ -4360,7 +4357,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
             {routeWindowOverlapsRange(routePoints, ROADSIDE_PULLOUT.from - 80, ROADSIDE_PULLOUT.to + 80)
               && <RoadsidePullout points={routePoints} normalTexture={roadNormalTexture} />}
             {inWindow(digitalTowerDistance, 80) && <DigitalTower points={routePoints} />}
-            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} onPrepared={markMappedBuildingsReady} />
+            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} mobile={budgetGraphics} />
           </>}
           {mountStage >= 5 && <>
             <CurveWarningSigns points={routePoints} />
