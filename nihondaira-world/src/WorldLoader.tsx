@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
 import type { LoadedWorldProps, WorldProps } from './World'
@@ -67,10 +67,6 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
   } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [offsetX, offsetY, offsetZ] = position
-
-  useLayoutEffect(() => {
-    if (root.current) root.current.visible = false
-  }, [root])
 
   const restoreCamera = useCallback((camera: Camera) => {
     const pose = initialPose.current
@@ -199,7 +195,6 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
   }, [camera, finishFallback, loaded, renderer, root, scene])
   useEffect(() => {
     // React StrictMode can replay effects after a warm-up frame has started.
-    if (active.current && initialPose.current && root.current) root.current.visible = false
     return () => {
       const pose = initialPose.current
       if (!active.current || !pose) return
@@ -289,6 +284,8 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       gl.setScissor(scissor)
       gl.setScissorTest(scissorTest)
     }
+    // Keep the real view and the world visible while a 1px route sample warms shaders.
+    if (!failed) restoreCamera(camera)
     const renderCompletedAt = performance.now()
     sampleRenderMs.current.push(renderCompletedAt - renderStartedAt)
     lastSampleRenderedAt.current = renderCompletedAt
@@ -306,7 +303,6 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       onComplete()
     } else {
       sampleIndex.current += 1
-      if (root.current) root.current.visible = false
     }
   }, 0)
 
