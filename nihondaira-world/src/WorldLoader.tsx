@@ -5,6 +5,7 @@ import type { LoadedWorldProps, WorldProps } from './World'
 import { createInitialRouteWarmupSamples } from './routeWarmup'
 
 type Stage = 'starting' | 'loading' | 'building' | 'prewarming' | 'ready' | 'error'
+type LoaderFailure = { stage: Stage; source: string; message: string; occurredAt: number }
 const DEFAULT_WORLD_POSITION: [number, number, number] = [0, 0, 0]
 const stages: Record<Stage, { percent: number; label: string }> = {
   starting: { percent: 0, label: '読み込みを準備しています' },
@@ -20,7 +21,7 @@ type RouteWarmupSample = { position: Vector3; target: Vector3 }
 function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initialFocusDistanceMeters, onComplete, onError }: {
   root: { current: Group | null }; position?: [number, number, number]; scale?: number
   initialFocusDistanceMeters?: number
-  onComplete: () => void; onError: () => void
+  onComplete: () => void; onError: (source: string, error?: unknown) => void
 }) {
   const samples = useRef<RouteWarmupSample[] | null>(null)
   const sampleIndex = useRef(0)
@@ -76,7 +77,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       console.error('初期ルートの準備に失敗しました', error)
       active.current = false
       if (root.current) root.current.visible = false
-      onError()
+      onError('初期ルート読み込み', error)
     })
     return () => { current = false }
   }, [initialFocusDistanceMeters, offsetX, offsetY, offsetZ, onError, root, scale])
@@ -158,7 +159,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       console.error('初期表示のシェーダー準備に失敗しました', error)
       world.visible = visible
       active.current = false
-      onError()
+      onError('初期シェーダー準備', error)
       return
     }
     world.visible = visible
@@ -239,6 +240,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     const scissorTest = gl.getScissorTest()
     const renderTarget = gl.getRenderTarget()
     let failed = false
+    let renderError: unknown
     try {
       gl.setRenderTarget(null)
       gl.setScissor(0, 0, 1, 1)
@@ -247,6 +249,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
     } catch (error) {
       console.error('初期ルートの描画に失敗しました', error)
       failed = true
+      renderError = error
     } finally {
       gl.setRenderTarget(renderTarget)
       gl.setViewport(viewport)
@@ -261,7 +264,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
       restoreCamera(camera)
       if (root.current) root.current.visible = false
       active.current = false
-      onError()
+      onError('初期ルート描画', renderError)
       return
     }
     // 同フレームのローディング画面描画で、影mapを重複更新しない。
@@ -281,7 +284,7 @@ function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initi
 }
 
 // 視点に追従する板を使い、PCとXRの両方で表示する。
-function LoadingDisplay({ stage }: { stage: Stage }) {
+function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailure | null }) {
   const panel = useRef<Group>(null)
   const scratch = useMemo(() => ({
     position: new Vector3(), rotation: new Quaternion(), offset: new Vector3(),
@@ -310,10 +313,15 @@ function LoadingDisplay({ stage }: { stage: Stage }) {
     ctx.font = '22px sans-serif'
     ctx.fillStyle = '#a9bdb4'
     ctx.fillText('読み込み段階の目安', 48, 252)
+    if (stage === 'error' && failure) {
+      ctx.font = '16px sans-serif'
+      ctx.fillStyle = '#ffd0c2'
+      ctx.fillText(`${failure.source}: ${failure.message}`, 48, 282, 920)
+    }
     const result = new CanvasTexture(canvas)
     result.colorSpace = SRGBColorSpace
     return result
-  }, [stage])
+  }, [failure, stage])
   useEffect(() => () => texture.dispose(), [texture])
   useFrame(({ camera }) => {
     if (!panel.current) return
@@ -335,12 +343,12 @@ function LoadingDisplay({ stage }: { stage: Stage }) {
   )
 }
 
-class WorldLoadBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+class WorldLoadBoundary extends Component<{ children: ReactNode; onError: (source: string, error?: unknown) => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('XRiftワールドの読み込みに失敗しました', error, info.componentStack)
-    this.props.onError()
+    this.props.onError('ワールド描画', error)
   }
   render() { return this.state.failed ? null : this.props.children }
 }
@@ -354,9 +362,12 @@ function MountedWorld({ world: Scene, onReady, ...props }: WorldProps & {
 export function World(props: WorldProps) {
   const r3fScene = useThree(state => state.scene)
   const [stage, setStage] = useState<Stage>('starting')
+  const [failure, setFailure] = useState<LoaderFailure | null>(null)
   const [scene, setScene] = useState<React.ComponentType<LoadedWorldProps> | null>(null)
   const worldRoot = useRef<Group>(null)
   const [dismissed, setDismissed] = useState(false)
+  const stageRef = useRef(stage)
+  stageRef.current = stage
   const pendingScene = useRef<React.ComponentType<LoadedWorldProps> | null>(null)
   const frames = useRef(0)
   const readyTime = useRef(0)
@@ -392,7 +403,15 @@ export function World(props: WorldProps) {
     readyTime.current = 0
     setStage('prewarming')
   }, [])
-  const fail = useCallback(() => setStage('error'), [])
+  const fail = useCallback((source: string, reason?: unknown) => {
+    const message = reason instanceof Error
+      ? `${reason.name}: ${reason.message}` : reason === undefined ? '詳細を取得できませんでした' : String(reason)
+    const details: LoaderFailure = { stage: stageRef.current, source, message, occurredAt: Date.now() }
+    r3fScene.userData.xriftWorldLoaderFailure = details
+    console.error('XRiftワールドの読み込みに失敗しました', details)
+    setFailure(details)
+    setStage('error')
+  }, [r3fScene])
   useFrame((_, delta) => {
     if (stage === 'starting' && ++frames.current >= 2) setStage('loading')
     if (stage === 'building' && pendingScene.current && ++frames.current >= 3) {
@@ -416,7 +435,7 @@ export function World(props: WorldProps) {
     }).catch(error => {
       if (!active || !alive.current) return
       console.error('ワールドモジュールの読み込みに失敗しました', error)
-      fail()
+      fail('ワールドモジュール読み込み', error)
     })
     return () => { active = false }
   }, [stage, fail])
@@ -425,7 +444,7 @@ export function World(props: WorldProps) {
       {scene && <group ref={worldRoot}>
         <WorldLoadBoundary onError={fail}><MountedWorld world={scene} onReady={ready} {...props} /></WorldLoadBoundary>
       </group>}
-      {!dismissed && <LoadingDisplay stage={stage} />}
+      {!dismissed && <LoadingDisplay stage={stage} failure={failure} />}
       {scene && stage === 'prewarming' && <RouteWarmup root={worldRoot} position={props.position} scale={props.scale}
         initialFocusDistanceMeters={props.initialLoadingFocusDistanceMeters}
         onComplete={() => setStage('ready')} onError={fail} />}
