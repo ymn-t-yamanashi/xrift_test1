@@ -7,13 +7,13 @@ import { createInitialRouteWarmupSamples } from './routeWarmup'
 type Stage = 'starting' | 'loading' | 'building' | 'prewarming' | 'ready' | 'error'
 type LoaderFailure = { stage: Stage; source: string; message: string; occurredAt: number }
 const DEFAULT_WORLD_POSITION: [number, number, number] = [0, 0, 0]
-const stages: Record<Stage, { percent: number; label: string }> = {
-  starting: { percent: 0, label: '読み込みを準備しています' },
-  loading: { percent: 35, label: 'ワールドデータを読み込んでいます' },
-  building: { percent: 75, label: '地形と景観を配置しています' },
-  prewarming: { percent: 90, label: '道路と飛行の描画を準備しています' },
-  ready: { percent: 100, label: '準備ができました' },
-  error: { percent: 0, label: 'ワールドを読み込めませんでした' },
+const stages: Record<Stage, { progressTarget: number; progressRate: number; label: string }> = {
+  starting: { progressTarget: 8, progressRate: 24, label: '読み込みを準備しています' },
+  loading: { progressTarget: 35, progressRate: 45, label: 'ワールドデータを読み込んでいます' },
+  building: { progressTarget: 89, progressRate: 19, label: '地形と景観を配置しています' },
+  prewarming: { progressTarget: 99, progressRate: 70, label: '道路と飛行の描画を準備しています' },
+  ready: { progressTarget: 100, progressRate: 0, label: '準備ができました' },
+  error: { progressTarget: 0, progressRate: 0, label: 'ワールドを読み込めませんでした' },
 }
 
 function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) {
@@ -316,45 +316,80 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
     position: new Vector3(), rotation: new Quaternion(), offset: new Vector3(),
   }), [])
   const panelHeight = stage === 'error' ? 420 : 300
+  const progress = useRef(0)
+  const progressStage = useRef(stage)
+  const progressStageStartedAt = useRef(performance.now())
+  const progressStageStart = useRef(0)
+  const lastTextureUpdateAt = useRef(0)
+  const lastDrawnPercent = useRef(-1)
+  const lastDrawnStage = useRef<Stage | null>(null)
+  const lastDrawnFailure = useRef<LoaderFailure | null>(null)
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 1024
     canvas.height = panelHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('読み込み画面を作成できません')
-    const { percent, label } = stages[stage]
-    ctx.fillStyle = '#172b29'
-    ctx.fillRect(0, 0, 1024, panelHeight)
-    ctx.fillStyle = '#dceae0'
-    ctx.font = 'bold 42px sans-serif'
-    ctx.fillText('日本平パークウェイ', 48, 66)
-    ctx.font = '28px sans-serif'
-    ctx.fillText(label, 48, 132)
-    ctx.fillStyle = '#415854'
-    ctx.fillRect(48, 174, 790, 20)
-    ctx.fillStyle = '#a7d6a2'
-    ctx.fillRect(48, 174, 790 * percent / 100, 20)
-    ctx.font = 'bold 32px sans-serif'
-    ctx.fillStyle = '#dceae0'
-    ctx.fillText(`${percent}%`, 860, 196)
-    ctx.font = '22px sans-serif'
-    ctx.fillStyle = '#a9bdb4'
-    ctx.fillText('読み込み段階の目安', 48, 252)
-    if (stage === 'error' && failure) {
-      ctx.font = 'bold 20px sans-serif'
-      ctx.fillStyle = '#ffd0c2'
-      ctx.fillText(`失敗箇所: ${failure.source} (${failure.stage})`, 48, 294, 920)
-      ctx.font = '18px sans-serif'
-      wrapCanvasText(ctx, failure.message, 920, 4).forEach((line, index) => {
-        ctx.fillText(line, 48, 326 + index * 22, 920)
-      })
-    }
     const result = new CanvasTexture(canvas)
     result.colorSpace = SRGBColorSpace
     return result
-  }, [failure, panelHeight, stage])
+  }, [panelHeight])
   useEffect(() => () => texture.dispose(), [texture])
   useFrame(({ camera }) => {
+    const now = performance.now()
+    if (progressStage.current !== stage) {
+      progressStage.current = stage
+      progressStageStartedAt.current = now
+      progressStageStart.current = progress.current
+    }
+    const stageProgress = stages[stage]
+    const elapsedSeconds = (now - progressStageStartedAt.current) / 1000
+    const progressRate = stage === 'ready'
+      ? Math.max(0, 100 - progressStageStart.current) / 0.28 : stageProgress.progressRate
+    progress.current = stage === 'error' ? 0
+      : Math.min(stageProgress.progressTarget, progressStageStart.current + elapsedSeconds * progressRate)
+    const percent = Math.round(progress.current)
+    const contentChanged = stage !== lastDrawnStage.current || failure !== lastDrawnFailure.current
+      || percent !== lastDrawnPercent.current
+    // CanvasTextureを更新しすぎないよう、進捗表示全体を最大10Hzに抑える。
+    const shouldRedraw = contentChanged
+      && (lastTextureUpdateAt.current === 0 || now - lastTextureUpdateAt.current >= 100)
+    if (shouldRedraw) {
+      const canvas = texture.image as HTMLCanvasElement
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('読み込み画面を作成できません')
+      const { label } = stageProgress
+      ctx.clearRect(0, 0, canvas.width, panelHeight)
+      ctx.fillStyle = '#172b29'
+      ctx.fillRect(0, 0, 1024, panelHeight)
+      ctx.fillStyle = '#dceae0'
+      ctx.font = 'bold 42px sans-serif'
+      ctx.fillText('日本平パークウェイ', 48, 66)
+      ctx.font = '28px sans-serif'
+      ctx.fillText(label, 48, 132)
+      ctx.fillStyle = '#415854'
+      ctx.fillRect(48, 174, 790, 20)
+      ctx.fillStyle = '#a7d6a2'
+      ctx.fillRect(48, 174, 790 * percent / 100, 20)
+      ctx.font = 'bold 32px sans-serif'
+      ctx.fillStyle = '#dceae0'
+      ctx.fillText(`${percent}%`, 860, 196)
+      ctx.font = '22px sans-serif'
+      ctx.fillStyle = '#a9bdb4'
+      ctx.fillText('読み込み段階の目安', 48, 252)
+      if (stage === 'error' && failure) {
+        ctx.font = 'bold 20px sans-serif'
+        ctx.fillStyle = '#ffd0c2'
+        ctx.fillText(`失敗箇所: ${failure.source} (${failure.stage})`, 48, 294, 920)
+        ctx.font = '18px sans-serif'
+        wrapCanvasText(ctx, failure.message, 920, 4).forEach((line, index) => {
+          ctx.fillText(line, 48, 326 + index * 22, 920)
+        })
+      }
+      texture.needsUpdate = true
+      lastTextureUpdateAt.current = now
+      lastDrawnPercent.current = percent
+      lastDrawnStage.current = stage
+      lastDrawnFailure.current = failure
+    }
     if (!panel.current) return
     camera.getWorldPosition(scratch.position)
     camera.getWorldQuaternion(scratch.rotation)
