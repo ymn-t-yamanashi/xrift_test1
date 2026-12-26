@@ -78,6 +78,10 @@ if (quick && throughput) throw new Error('予備計測と長時間制限解除�
 const motion = process.argv.includes('--motion-walk') ? 'walk' : process.argv.includes('--motion-fly') ? 'fly' : null
 if (motion && (!native || (process.argv.includes('--motion-walk') && process.argv.includes('--motion-fly'))))
   throw new Error('移動計測にはネイティブGPUモードと移動方式1つが必要です')
+const motionSpeedIndex = process.argv.indexOf('--motion-speed')
+const motionSpeed = motionSpeedIndex < 0 ? undefined : Number(process.argv[motionSpeedIndex + 1])
+if (motionSpeedIndex >= 0 && (!motion || !Number.isFinite(motionSpeed) || motionSpeed <= 0 || motionSpeed > 1000))
+  throw new Error('--motion-speed は移動計測とともに0より大きく1000以下のm/sを指定してください')
 if (native && ['--walking', '--jump', '--diagnose', '--shadow-validate'].some(flag => process.argv.includes(flag)))
   throw new Error('--native は徒歩・診断・影比較モードと併用できません')
 const world = join(root, 'nihondaira-world')
@@ -256,6 +260,7 @@ try {
   if (throughput) browserUrl.searchParams.set('throughput', '1')
   if (durationMs !== undefined) browserUrl.searchParams.set('duration-ms', String(durationMs))
   if (motion) browserUrl.searchParams.set('motion', motion)
+  if (motionSpeed !== undefined) browserUrl.searchParams.set('motion-speed', String(motionSpeed))
   browser = spawn(resolve(chrome), ['--headless', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     ...(traceFile ? ['--trace-startup-format=json', `--trace-startup=${[

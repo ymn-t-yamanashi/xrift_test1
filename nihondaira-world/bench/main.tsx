@@ -89,6 +89,10 @@ const quickBench = nativeBench && new URLSearchParams(location.search).get('quic
 const enduranceBench = nativeBench && new URLSearchParams(location.search).get('endurance') === '1'
 const throughputBench = nativeBench && new URLSearchParams(location.search).get('throughput') === '1'
 const motionBench = nativeBench ? new URLSearchParams(location.search).get('motion') : null
+const motionSpeedValue = new URLSearchParams(location.search).get('motion-speed')
+const motionSpeed = motionSpeedValue === null ? motionBench === 'fly' ? 20 : 3 : Number(motionSpeedValue)
+if (!Number.isFinite(motionSpeed) || motionSpeed <= 0 || motionSpeed > 1000)
+  throw new Error('motion-speed は0より大きく1000以下のm/sを指定してください')
 const traceBench = new URLSearchParams(location.search).get('frame-trace') === '1'
 const disableShaderErrorCheck = new URLSearchParams(location.search).get('disable-shader-error-check') === '1'
 if (disableShaderErrorCheck && !traceBench) throw new Error('シェーダー検証の切替にはフレーム診断が必要です')
@@ -700,7 +704,7 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
     if (motionBench === 'walk' || motionBench === 'fly') {
       const elapsed = Math.max(0, performance.now() - current.stationStart - 2000) / 1000
       const end = 6985.531, movement = getBenchmarkRouteMotion(stations[current.station], elapsed,
-        motionBench === 'walk' ? 3 : 20, end)
+        motionSpeed, end)
       const height = motionBench === 'fly' ? 12 : 0
       const point = getRoadRenderPointAtDistance(movement.distanceMeters)
       const ahead = getRoadRenderPointAtDistance(Math.max(0, Math.min(end, movement.distanceMeters + movement.direction * 18)))
@@ -1107,6 +1111,7 @@ function RenderProbe({ worldRoot }: { worldRoot: { current: Group | null } }) {
       webgl: context.getParameter(context.VERSION),
       renderer: context.getParameter(context.RENDERER),
       native: nativeBench ? { renderer: current.renderer, hardware, unthrottledRequested: quickBench || throughputBench, motion: motionBench ?? 'fixed',
+        motionSpeedMetersPerSecond: motionBench ? motionSpeed : null,
         sampleDurationMs: nativeDuration, repetitions: traceFirst ? 1 : stationRepetitions ?? (singleStation ? 1 : stations.length / baseStations.length) } : null,
       warmupFrames, sampleFrames, results: current.results, collisionChecks: current.collisions,
       ...(traceBench ? { slowFrames: slowFrames.current } : {}),

@@ -51,7 +51,7 @@ import { createCanopyFadeMaterials, disposeCanopyFadeMaterials, type CanopyFadeM
 import { createFadingCanopyLodCell } from './fadingCanopyLod'
 import { createBudgetTreeBatches, createBudgetTreeCell } from './budgetTreeLod'
 import { bakeTreeBillboard, createTreeBillboardMaterial, readBillboardMask, mergeColoredTreeGeometry } from './treeBillboard'
-import { compactGeometry, createRoadOcclusion, createRoadOcclusionInSlices, isOccludedFromAllViews, usesBudgetGraphics, prepareMobileGraphics, type RoadOcclusion } from './mobileGraphics'
+import { compactGeometry, createRoadOcclusion, createRoadOcclusionInSlices, isOccludedFromAllViews, usesBudgetGraphics, prepareMobileGraphics, prepareMobileGraphicsInSlices, type RoadOcclusion } from './mobileGraphics'
 import { useWorldTerrainUv } from './terrainSurface'
 import { getTerrainPlacementGrid } from './terrainPlacement'
 import { createDetailedBroadleafCanopyGeometry, createMediumBroadleafCanopyGeometry } from './broadleafDetail'
@@ -151,7 +151,14 @@ type PreparedTerrainScene = {
 }
 
 const ROUTE_WINDOW_RADIUS_METERS = 150
-const ROUTE_WINDOW_PREFETCH_METERS = 75
+const ROUTE_WINDOW_PREFETCH_METERS = 25
+const ROUTE_WINDOW_CENTER_STEP_METERS = 125
+const getNextRouteWindowCenter = (distance: number, direction: number) => {
+  const center = direction >= 0
+    ? Math.ceil(distance / ROUTE_WINDOW_CENTER_STEP_METERS) * ROUTE_WINDOW_CENTER_STEP_METERS
+    : Math.floor(distance / ROUTE_WINDOW_CENTER_STEP_METERS) * ROUTE_WINDOW_CENTER_STEP_METERS
+  return Math.min(ROUTE_LENGTH_METERS, Math.max(0, center))
+}
 const ROUTE_MOUNT_FINAL_STAGE = 8
 
 interface SegmentDecoration {
@@ -4037,18 +4044,21 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const worldRootRef = useRef<Group | null>(null)
   const sceneryRef = useRef<Group | null>(null)
   const [preparedTerrain, setPreparedTerrain] = useState<PreparedTerrainScene | null>(null)
+  const [mobileGraphicsPreparedCenter, setMobileGraphicsPreparedCenter] = useState<number | null>(null)
   const [terrainError, setTerrainError] = useState<Error | null>(null)
   const [mountStage, setMountStage] = useState(0)
   const [sceneVisible, setSceneVisible] = useState(false)
   const [farLandscapeStage, setFarLandscapeStage] = useState(0)
   const [farLandscapeCompiledStage, setFarLandscapeCompiledStage] = useState(0)
+  const mobileGraphicsBuild = useRef<Promise<Awaited<ReturnType<typeof prepareMobileGraphicsInSlices>> | null> | null>(null)
   const farLandscapeRoots = useRef<Array<Group | null>>([null, null, null])
   const farLandscapeMobilePrepared = useRef<Array<ReturnType<typeof prepareMobileGraphics> | null>>([null, null, null])
   const mountedWindowCenter = useRef<number | null>(null)
   const pendingMountStageStart = useRef<number | null>(null)
   const defaultFocus = Math.min(ROUTE_LENGTH_METERS, Math.max(0,
     Number.isFinite(initialLoadingFocusDistanceMeters) ? initialLoadingFocusDistanceMeters! : SPAWN_DISTANCE_METERS))
-  const [windowRequest, setWindowRequest] = useState({ centerDistanceMeters: defaultFocus, revision: 0 })
+  const [windowRequest, setWindowRequest] = useState({ centerDistanceMeters: defaultFocus, revision: 0,
+    requestedAtDistanceMeters: defaultFocus, previousCenterDistanceMeters: defaultFocus })
   const requestedFocus = useRef(defaultFocus)
   const activeFocus = useRef<number | null>(null)
   const initialLoadComplete = useRef(false)
@@ -4058,8 +4068,12 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const routeIndex = useMemo(() => getRouteSegmentIndex(ROAD_RENDER_POINTS), [])
   const routeCameraPosition = useMemo(() => new Vector3(), [])
   const nextStreamCheckAt = useRef(0)
+  const lastStreamDistance = useRef<number | null>(null)
+  const streamDirection = useRef(0)
   const terrain = preparedTerrain?.terrain ?? null
   const routePoints = preparedTerrain?.points ?? []
+  const mobileGraphicsReady = !budgetGraphics
+    || mobileGraphicsPreparedCenter === preparedTerrain?.centerDistanceMeters
   activeFocus.current = preparedTerrain?.centerDistanceMeters ?? null
   useEffect(() => {
     const developmentBuild = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true
@@ -4109,6 +4123,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     const metrics: {
       mode: 'incremental' | 'synchronous'; sliceTargetMs: number; startedAt: number
       centerDistanceMeters: number; startDistanceMeters: number; endDistanceMeters: number
+      requestedAtDistanceMeters: number; previousCenterDistanceMeters: number
       phases: Array<{ name: string; durationMs: number }>; status: string
       completedAt?: number; totalMs?: number; error?: string
     } = {
@@ -4118,6 +4133,8 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       centerDistanceMeters: windowRequest.centerDistanceMeters,
       startDistanceMeters: routeWindow.startDistanceMeters,
       endDistanceMeters: routeWindow.endDistanceMeters,
+      requestedAtDistanceMeters: windowRequest.requestedAtDistanceMeters,
+      previousCenterDistanceMeters: windowRequest.previousCenterDistanceMeters,
       phases: [] as Array<{ name: string; durationMs: number }>,
       status: 'preparing',
     }
@@ -4154,10 +4171,13 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
         if (!initial) {
           const history = (scene.userData.xriftStreamingHistory ??= []) as Array<{
             centerDistanceMeters: number; startDistanceMeters: number; endDistanceMeters: number
+            requestedAtDistanceMeters: number; previousCenterDistanceMeters: number
             totalMs: number; phases: Array<{ name: string; durationMs: number }>
           }>
           history.push({ centerDistanceMeters: metrics.centerDistanceMeters,
             startDistanceMeters: metrics.startDistanceMeters, endDistanceMeters: metrics.endDistanceMeters,
+            requestedAtDistanceMeters: metrics.requestedAtDistanceMeters,
+            previousCenterDistanceMeters: metrics.previousCenterDistanceMeters,
             totalMs: metrics.totalMs, phases: [...metrics.phases] })
           if (history.length > 128) history.shift()
         }
@@ -4198,26 +4218,30 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     scene.userData.xriftStreamingGate = { ...(scene.userData.xriftStreamingGate as object),
       projectedDistanceMeters: distance, lateralMeters: projection.nearestDistance,
       currentWindowCenterDistanceMeters: preparedTerrain.centerDistanceMeters,
-      nextWindowCenterDistanceMeters: Math.min(ROUTE_LENGTH_METERS, Math.max(0, Math.round(distance / 125) * 125)) }
+      nextWindowCenterDistanceMeters: getNextRouteWindowCenter(distance, streamDirection.current) }
     if (!streamCameraInitialized.current) {
       const initialFocus = activeFocus.current ?? preparedTerrain.centerDistanceMeters
-      if (Math.abs(distance - initialFocus) > ROUTE_WINDOW_RADIUS_METERS
-        || projection.nearestDistance > ROUTE_WINDOW_RADIUS_METERS) {
+      if (projection.nearestDistance > ROUTE_WINDOW_RADIUS_METERS) {
         firstRejectedStreamCamera.current ??= { distanceMeters: distance, lateralMeters: projection.nearestDistance }
         scene.userData.xriftStreamingCamera = { initialized: false, initialFocusDistanceMeters: initialFocus,
           rejectedProjection: firstRejectedStreamCamera.current }
         return
       }
       streamCameraInitialized.current = true
+      streamDirection.current = distance >= initialFocus ? 1 : -1
     }
+    if (lastStreamDistance.current !== null && Math.abs(distance - lastStreamDistance.current) > 0.5)
+      streamDirection.current = Math.sign(distance - lastStreamDistance.current)
+    lastStreamDistance.current = distance
     scene.userData.xriftStreamingCamera = { initialized: true, distanceMeters: distance,
       lateralMeters: projection.nearestDistance, initialFocusDistanceMeters: activeFocus.current,
       rejectedProjection: firstRejectedStreamCamera.current }
     if (Math.abs(distance - preparedTerrain.centerDistanceMeters) < ROUTE_WINDOW_PREFETCH_METERS) return
-    const nextCenter = Math.min(ROUTE_LENGTH_METERS, Math.max(0, Math.round(distance / 125) * 125))
+    const nextCenter = getNextRouteWindowCenter(distance, streamDirection.current)
     if (nextCenter === preparedTerrain.centerDistanceMeters) return
     requestedFocus.current = nextCenter
-    setWindowRequest(previous => ({ centerDistanceMeters: nextCenter, revision: previous.revision + 1 }))
+    setWindowRequest(previous => ({ centerDistanceMeters: nextCenter, revision: previous.revision + 1,
+      requestedAtDistanceMeters: distance, previousCenterDistanceMeters: preparedTerrain.centerDistanceMeters }))
   }, -9)
   const roadOcclusion = preparedTerrain?.roadOcclusion
   const summitCollision = preparedTerrain?.summitCollision ?? null
@@ -4249,9 +4273,9 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   }, [preparedTerrain, terrain])
   useEffect(() => {
     const root = qualityRoot.current
-    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || sceneVisible || !root) return
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || sceneVisible || !mobileGraphicsReady || !root) return
     return compileSceneShadersWithoutBlocking(gl, scene, camera, root, () => setSceneVisible(true))
-  }, [camera, gl, mountStage, scene, sceneVisible])
+  }, [camera, gl, mobileGraphicsReady, mountStage, scene, sceneVisible])
   useEffect(() => {
     if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneVisible || farLandscapeStage >= 3
       || farLandscapeCompiledStage !== farLandscapeStage) return
@@ -4279,24 +4303,53 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   useEffect(() => () => { roadNormalTexture.dispose() }, [roadNormalTexture])
   useEffect(() => () => { whitePaint.dispose() }, [whitePaint])
   useEffect(() => () => { parking.surface.dispose(); parking.markings.dispose() }, [parking])
-  useLayoutEffect(() => {
-    if (!budgetGraphics || !qualityRoot.current || !terrain || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
+  useEffect(() => {
+    if (!budgetGraphics || !qualityRoot.current || !terrain || !preparedTerrain
+      || mountStage < ROUTE_MOUNT_FINAL_STAGE) return
+    const root = qualityRoot.current
+    const centerDistanceMeters = preparedTerrain.centerDistanceMeters
     const streamingMetrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
     } | undefined
-    const metrics = (streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters
+    const metrics = (streamingMetrics?.centerDistanceMeters === centerDistanceMeters
       ? streamingMetrics : scene.userData.xriftWorldLoading) as { phases?: Array<{ name: string; durationMs: number }> } | undefined
     const startedAt = performance.now()
-    const prepared = prepareMobileGraphics(qualityRoot.current, 0, { restoreFullQualityOnDispose: false })
-    metrics?.phases?.push({ name: 'mobile-graphics', durationMs: performance.now() - startedAt })
-    if (streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters && metrics?.phases) {
-      const history = scene.userData.xriftStreamingHistory as Array<{
-        centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
-      }> | undefined
-      const entry = history?.slice().reverse().find(item => item.centerDistanceMeters === preparedTerrain?.centerDistanceMeters)
-      if (entry) entry.phases = [...metrics.phases]
-    }
-    return () => prepared.dispose()
+    const previousBuild = mobileGraphicsBuild.current
+    let active = true
+    let prepared: Awaited<ReturnType<typeof prepareMobileGraphicsInSlices>> | null = null
+    const build = (async () => {
+      if (previousBuild) await previousBuild.catch(() => null)
+      if (!active) return null
+      return prepareMobileGraphicsInSlices(root, 0, { restoreFullQualityOnDispose: false, maxSliceMs: 3 })
+    })()
+    mobileGraphicsBuild.current = build
+    void build.then(result => {
+      if (!result) return
+      if (!active) { result.dispose(); return }
+      prepared = result
+      metrics?.phases?.push({ name: 'mobile-graphics', durationMs: performance.now() - startedAt })
+      if (streamingMetrics?.centerDistanceMeters === centerDistanceMeters && metrics?.phases) {
+        const history = scene.userData.xriftStreamingHistory as Array<{
+          centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
+        }> | undefined
+        const entry = history?.slice().reverse().find(item => item.centerDistanceMeters === centerDistanceMeters)
+        if (entry) entry.phases = [...metrics.phases]
+      }
+      setMobileGraphicsPreparedCenter(centerDistanceMeters)
+    }).catch(error => {
+      if (!active) return
+      console.error('モバイル描画の分割準備に失敗しました。同期準備へ切り替えます。', error)
+      try {
+        prepared = prepareMobileGraphics(root, 0, { restoreFullQualityOnDispose: false })
+        metrics?.phases?.push({ name: 'mobile-graphics-fallback', durationMs: performance.now() - startedAt })
+        setMobileGraphicsPreparedCenter(centerDistanceMeters)
+      } catch (fallbackError) {
+        console.error('モバイル描画の同期準備にも失敗しました', fallbackError)
+      }
+    }).finally(() => {
+      if (mobileGraphicsBuild.current === build) mobileGraphicsBuild.current = null
+    })
+    return () => { active = false; prepared?.dispose() }
   }, [budgetGraphics, mountStage, preparedTerrain, scene, terrain])
   useLayoutEffect(() => {
     if (!budgetGraphics || farLandscapeStage <= 0) return
@@ -4318,7 +4371,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     farLandscapeMobilePrepared.current = [null, null, null]
   }, [])
   useLayoutEffect(() => {
-    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain || !sceneVisible) return
+    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain || !sceneVisible || !mobileGraphicsReady) return
     const metrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; startedAt?: number; completedAt?: number; totalMs?: number
       status?: string; phases?: Array<{ name: string; durationMs: number }>
@@ -4337,10 +4390,10 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       entry.totalMs = metrics.totalMs
       entry.phases = [...(metrics.phases ?? [])]
     }
-  }, [mountStage, preparedTerrain, scene, sceneVisible])
+  }, [mobileGraphicsReady, mountStage, preparedTerrain, scene, sceneVisible])
   useEffect(() => () => { scene.userData.xriftWorldReady = false }, [scene])
   useEffect(() => {
-    if (!terrain || !summitCollision || mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneVisible) return
+    if (!terrain || !summitCollision || mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneVisible || !mobileGraphicsReady) return
     scene.userData.xriftWorldReady = true
     if (!loaderPrepared.current) {
       const metrics = scene.userData.xriftWorldLoading as {
@@ -4354,7 +4407,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       loaderPrepared.current = true
       onPrepared?.()
     }
-  }, [mountStage, onPrepared, scene, sceneVisible, summitCollision, terrain])
+  }, [mobileGraphicsReady, mountStage, onPrepared, scene, sceneVisible, summitCollision, terrain])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,

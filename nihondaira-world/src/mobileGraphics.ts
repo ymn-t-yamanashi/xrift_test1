@@ -73,17 +73,22 @@ const estimateTextureBytes = (texture: Texture) => {
 // 既定では端末を問わず同じメモリ予算を使う。高品質版は比較計測用。
 export const usesBudgetGraphics = (quality: 'auto' | 'mobile' | 'full' = 'auto') => quality !== 'full'
 
-// Mobile vertex colors are usually display-referred. Keep HDR values in half-float form.
-const fitsNormalizedColor = (attribute: { count: number; itemSize: number; getComponent(index: number, component: number): number }) => {
-  for (let i = 0; i < attribute.count; i++) for (let c = 0; c < attribute.itemSize; c++) {
-    const value = attribute.getComponent(i, c)
-    if (!Number.isFinite(value) || value < 0 || value > 1) return false
+function* fitsNormalizedColorSteps(attribute: {
+  count: number; itemSize: number; getComponent(index: number, component: number): number
+}, checkCancelled: () => void): Generator<void, boolean, undefined> {
+  for (let i = 0; i < attribute.count; i++) {
+    checkCancelled()
+    for (let c = 0; c < attribute.itemSize; c++) {
+      const value = attribute.getComponent(i, c)
+      if (!Number.isFinite(value) || value < 0 || value > 1) return false
+    }
+    if ((i + 1) % 2048 === 0) yield
   }
   return true
 }
 
 // 区画が元の全頂点配列をGPUへ転送しないよう、参照する頂点だけを複製する。
-export const compactGeometry = (source: BufferGeometry) => {
+function* compactGeometrySteps(source: BufferGeometry, checkCancelled: () => void): Generator<void, BufferGeometry, undefined> {
   const index = source.getIndex()
   if (!index) {
     // インスタンス属性を持つ草などの形状は共有を保つ。
@@ -91,61 +96,94 @@ export const compactGeometry = (source: BufferGeometry) => {
     const packedNames = ['normal', 'color'].filter(name => source.getAttribute(name)?.array instanceof Float32Array)
     if (!packedNames.length) return source
     const result = new BufferGeometry()
-    for (const [name, attribute] of Object.entries(source.attributes)) {
-      if (!packedNames.includes(name)) { result.setAttribute(name, attribute); continue }
-      const normal = name === 'normal', byteColor = name === 'color' && fitsNormalizedColor(attribute)
-      const count = attribute.count * attribute.itemSize
-      const array = normal ? new Int8Array(count) : byteColor ? new Uint8Array(count) : new Uint16Array(count)
-      for (let i = 0; i < attribute.count; i++) for (let c = 0; c < attribute.itemSize; c++) {
-        const value = attribute.getComponent(i, c)
-        array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
-          : byteColor ? Math.round(value * 255) : DataUtils.toHalfFloat(value)
+    let completed = false
+    try {
+      let work = 0
+      for (const [name, attribute] of Object.entries(source.attributes)) {
+        checkCancelled()
+        if (!packedNames.includes(name)) { result.setAttribute(name, attribute); continue }
+        const normal = name === 'normal'
+        const byteColor = name === 'color' && (yield* fitsNormalizedColorSteps(attribute, checkCancelled))
+        const count = attribute.count * attribute.itemSize
+        const array = normal ? new Int8Array(count) : byteColor ? new Uint8Array(count) : new Uint16Array(count)
+        for (let i = 0; i < attribute.count; i++) {
+          checkCancelled()
+          for (let c = 0; c < attribute.itemSize; c++) {
+            const value = attribute.getComponent(i, c)
+            array[i * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
+              : byteColor ? Math.round(value * 255) : DataUtils.toHalfFloat(value)
+          }
+          if (++work % 2048 === 0) yield
+        }
+        result.setAttribute(name, normal || byteColor ? new BufferAttribute(array, attribute.itemSize, true)
+          : new Float16BufferAttribute(array, attribute.itemSize))
+      }
+      result.morphAttributes = source.morphAttributes
+      result.morphTargetsRelative = source.morphTargetsRelative
+      for (const group of source.groups) result.addGroup(group.start, group.count, group.materialIndex)
+      result.setDrawRange(source.drawRange.start, source.drawRange.count)
+      result.boundingBox = source.boundingBox?.clone() ?? null
+      result.boundingSphere = source.boundingSphere?.clone() ?? null
+      completed = true
+      return result
+    } finally {
+      if (!completed) result.dispose()
+    }
+  }
+  const remap = new Map<number, number>()
+  for (let i = 0; i < index.count; i++) {
+    checkCancelled()
+    const old = index.getX(i)
+    if (!remap.has(old)) remap.set(old, remap.size)
+    if ((i + 1) % 4096 === 0) yield
+  }
+  const attributes = Object.entries(source.attributes)
+  const packed = attributes.some(([name, attr]) =>
+    (name === 'normal' || name === 'color') && attr.array instanceof Float32Array)
+  if (remap.size === source.getAttribute('position').count && !packed) return source
+  const result = new BufferGeometry()
+  let completed = false
+  try {
+    let work = 0
+    for (const [name, attribute] of attributes) {
+      checkCancelled()
+      const count = remap.size * attribute.itemSize
+      const normal = name === 'normal' && attribute.array instanceof Float32Array
+      const color = name === 'color' && attribute.array instanceof Float32Array
+      const byteColor = color && (yield* fitsNormalizedColorSteps(attribute, checkCancelled))
+      const array = normal ? new Int8Array(count) : byteColor ? new Uint8Array(count)
+        : color ? new Uint16Array(count) : new Float32Array(count)
+      for (const [old, next] of remap) {
+        checkCancelled()
+        for (let c = 0; c < attribute.itemSize; c++) {
+          const value = attribute.getComponent(old, c)
+          array[next * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
+            : byteColor ? Math.round(value * 255) : color ? DataUtils.toHalfFloat(value) : value
+        }
+        if (++work % 2048 === 0) yield
       }
       result.setAttribute(name, normal || byteColor ? new BufferAttribute(array, attribute.itemSize, true)
-        : new Float16BufferAttribute(array, attribute.itemSize))
+        : color ? new Float16BufferAttribute(array, attribute.itemSize) : new BufferAttribute(array, attribute.itemSize, attribute.normalized))
     }
-    result.morphAttributes = source.morphAttributes
-    result.morphTargetsRelative = source.morphTargetsRelative
+    // Growable JS index arrays would duplicate the index buffer during startup.
+    const indices = remap.size <= 65535 ? new Uint16Array(index.count) : new Uint32Array(index.count)
+    for (let i = 0; i < index.count; i++) {
+      indices[i] = remap.get(index.getX(i))!
+      if ((i + 1) % 8192 === 0) yield
+    }
+    result.setIndex(new BufferAttribute(indices, 1))
     for (const group of source.groups) result.addGroup(group.start, group.count, group.materialIndex)
     result.setDrawRange(source.drawRange.start, source.drawRange.count)
     result.boundingBox = source.boundingBox?.clone() ?? null
     result.boundingSphere = source.boundingSphere?.clone() ?? null
+    completed = true
     return result
+  } finally {
+    if (!completed) result.dispose()
   }
-  const remap = new Map<number, number>()
-  for (let i = 0; i < index.count; i++) {
-    const old = index.getX(i)
-    if (!remap.has(old)) remap.set(old, remap.size)
-  }
-  const packed = Object.entries(source.attributes).some(([name, attr]) =>
-    (name === 'normal' || name === 'color') && attr.array instanceof Float32Array)
-  if (remap.size === source.getAttribute('position').count && !packed) return source
-  const result = new BufferGeometry()
-  for (const [name, attribute] of Object.entries(source.attributes)) {
-    const count = remap.size * attribute.itemSize
-    const normal = name === 'normal' && attribute.array instanceof Float32Array
-    const color = name === 'color' && attribute.array instanceof Float32Array
-    const byteColor = color && fitsNormalizedColor(attribute)
-    const array = normal ? new Int8Array(count) : byteColor ? new Uint8Array(count)
-      : color ? new Uint16Array(count) : new Float32Array(count)
-    for (const [old, next] of remap) for (let c = 0; c < attribute.itemSize; c++) {
-      const value = attribute.getComponent(old, c)
-      array[next * attribute.itemSize + c] = normal ? Math.round(Math.max(-1, Math.min(1, value)) * 127)
-        : byteColor ? Math.round(value * 255) : color ? DataUtils.toHalfFloat(value) : value
-    }
-    result.setAttribute(name, normal || byteColor ? new BufferAttribute(array, attribute.itemSize, true)
-      : color ? new Float16BufferAttribute(array, attribute.itemSize) : new BufferAttribute(array, attribute.itemSize, attribute.normalized))
-  }
-  // Growable JS index arrays would duplicate the index buffer during startup.
-  const indices = remap.size <= 65535 ? new Uint16Array(index.count) : new Uint32Array(index.count)
-  for (let i = 0; i < index.count; i++) indices[i] = remap.get(index.getX(i))!
-  result.setIndex(new BufferAttribute(indices, 1))
-  for (const group of source.groups) result.addGroup(group.start, group.count, group.materialIndex)
-  result.setDrawRange(source.drawRange.start, source.drawRange.count)
-  result.boundingBox = source.boundingBox?.clone() ?? null
-  result.boundingSphere = source.boundingSphere?.clone() ?? null
-  return result
 }
+
+export const compactGeometry = (source: BufferGeometry) => finishIncrementalBuild(compactGeometrySteps(source, () => {}))
 
 // 道路視点から地形の裏側に隠れる樹木区画を保守的に判定する。
 const makeRoadOcclusion = (points: readonly RoadPoint[], route: RouteSegmentIndexNode, grid: {
@@ -262,9 +300,27 @@ export const isOccludedFromAllViews = (
 
 const textureKeys = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap',
   'emissiveMap', 'displacementMap', 'lightMap', 'specularMap'] as const
+type MobileGraphicsPreparation = { estimatedStaticBytes: number; dispose: () => void }
+
+function* resizeRgbaTextureSteps(image: { width: number; height: number; data: Uint8Array }, w: number, h: number): Generator<void, Uint8Array, undefined> {
+  const data = new Uint8Array(w * h * 4)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sum = [0, 0, 0, 0], x0 = Math.floor(x * image.width / w)
+      const x1 = Math.max(x0 + 1, Math.floor((x + 1) * image.width / w))
+      const y0 = Math.floor(y * image.height / h), y1 = Math.max(y0 + 1, Math.floor((y + 1) * image.height / h))
+      for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++)
+        for (let c = 0; c < 4; c++) sum[c] += image.data[(sy * image.width + sx) * 4 + c]
+      for (let c = 0; c < 4; c++) data[(y * w + x) * 4 + c] = Math.round(sum[c] / ((x1 - x0) * (y1 - y0)))
+    }
+    yield
+  }
+  return data
+}
 
 // モバイル専用。描画前に世界所有のテクスチャを縮小し、補助マップと影を省く。
-export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesReleased = 0, options: { restoreFullQualityOnDispose?: boolean } = {}) => {
+function* prepareMobileGraphicsSteps(root: Object3D, initialSourceCpuBytesReleased = 0,
+  options: { restoreFullQualityOnDispose?: boolean } = {}): Generator<void, MobileGraphicsPreparation, undefined> {
   const restoreFullQualityOnDispose = options.restoreFullQualityOnDispose ?? true
   const geometries = new Map<BufferGeometry, BufferGeometry>(), textures = new Set<Texture>(), materials = new Set<Material>()
   const meshes: Array<{ mesh: Mesh; original: BufferGeometry; compact: BufferGeometry; cast: boolean; receive: boolean }> = []
@@ -276,19 +332,26 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
   const names = new Map<BufferGeometry, string>()
   let instanceBytes = 0
   const instanceAttributes = new Set<unknown>()
-  root.traverse(object => {
+  const objects: Object3D[] = []
+  root.traverse(object => objects.push(object))
+  for (let objectIndex = 0; objectIndex < objects.length; objectIndex++) {
+    const object = objects[objectIndex]
     const sourceGeometries = object.userData.mobileSourceGeometries
     if (Array.isArray(sourceGeometries)) for (const geometry of sourceGeometries)
       if (geometry?.isBufferGeometry) releasableSources.add(geometry)
     const mesh = object as Mesh
-    if (!mesh.isMesh) return
+    if (!mesh.isMesh) {
+      if ((objectIndex + 1) % 16 === 0) yield
+      continue
+    }
     const instanced = mesh as Mesh & { isInstancedMesh?: boolean; instanceMatrix?: BufferAttribute; instanceColor?: BufferAttribute | null }
     if (instanced.isInstancedMesh) for (const attribute of [instanced.instanceMatrix, instanced.instanceColor]) {
       if (attribute && !instanceAttributes.has(attribute)) { instanceAttributes.add(attribute); instanceBytes += attribute.array.byteLength }
     }
     let compact = geometries.get(mesh.geometry)
     if (!compact) {
-      compact = mesh.geometry.userData.preserveMobileGeometry ? mesh.geometry : compactGeometry(mesh.geometry)
+      compact = mesh.geometry.userData.preserveMobileGeometry ? mesh.geometry
+        : yield* compactGeometrySteps(mesh.geometry, () => {})
       geometries.set(mesh.geometry, compact)
     }
     meshes.push({ mesh, original: mesh.geometry, compact, cast: mesh.castShadow, receive: mesh.receiveShadow })
@@ -304,7 +367,8 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       if (!names.has(lod)) names.set(lod, mesh.name || mesh.parent?.name || 'その他')
     }
     for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material)
-  })
+    if ((objectIndex + 1) % 16 === 0) yield
+  }
   const recordSourceImage = (texture: Texture) => {
     sourceTextures.add(texture)
     const image = texture.image as { width?: number; height?: number; data?: ArrayBufferView } | null
@@ -314,6 +378,7 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       : (Number(image.width) || 0) * (Number(image.height) || 0) * 4
     sourceImageBytes.set(image, byteLength)
   }
+  let materialIndex = 0
   for (const material of materials) {
     const m = material as Material & Record<string, unknown>
     for (const [key, value] of Object.entries(m)) if ((value as Texture | null)?.isTexture) {
@@ -335,6 +400,7 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       }
       textures.add(texture)
     }
+    if (++materialIndex % 4 === 0) yield
   }
   if (!restoreFullQualityOnDispose) for (const texture of discardedAuxiliaryTextures) {
     if (textures.has(texture) || protectedTextures.has(texture)) continue
@@ -344,7 +410,10 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
   let geometryBytes = 0
   for (const texture of textures) {
     const image = texture.image as { width: number; height: number; data?: Uint8Array }
-    if (!image?.width || !image.height || (texture as Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) continue
+    if (!image?.width || !image.height || (texture as Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) {
+      yield
+      continue
+    }
     // 距離標は70枚の文字をまとめた画像なので、文字が潰れないよう元の解像度を保つ。
     const maxSize = texture.name === 'distance-post-atlas' ? 1024
       : texture.name === 'retaining-wall-surface' ? 256 : MOBILE_TEXTURE_MAX_SIZE
@@ -354,14 +423,7 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       const original = texture.image
       if ((texture as Texture & { isDataTexture?: boolean }).isDataTexture && image.data instanceof Uint8Array
         && image.data.length === image.width * image.height * 4) {
-        const data = new Uint8Array(w * h * 4)
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-          const sum = [0, 0, 0, 0], x0 = Math.floor(x * image.width / w), x1 = Math.max(x0 + 1, Math.floor((x + 1) * image.width / w))
-          const y0 = Math.floor(y * image.height / h), y1 = Math.max(y0 + 1, Math.floor((y + 1) * image.height / h))
-          for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++)
-            for (let c = 0; c < 4; c++) sum[c] += image.data[(sy * image.width + sx) * 4 + c]
-          for (let c = 0; c < 4; c++) data[(y * w + x) * 4 + c] = Math.round(sum[c] / ((x1 - x0) * (y1 - y0)))
-        }
+        const data = yield* resizeRgbaTextureSteps(image as { width: number; height: number; data: Uint8Array }, w, h)
         texture.image = { data, width: w, height: h }
       } else if (typeof document !== 'undefined' && !image.data) {
         const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h
@@ -373,6 +435,7 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       }
       texture.needsUpdate = true
     }
+    yield
   }
   const accountedTextures = new Set([...textures, ...protectedTextures])
   const textureBytes = [...accountedTextures].reduce((total, texture) => total + estimateTextureBytes(texture), 0)
@@ -426,4 +489,16 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       for (const [old, compact] of geometries) if (old !== compact) compact.dispose()
     },
   }
+}
+
+export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesReleased = 0,
+  options: { restoreFullQualityOnDispose?: boolean } = {}) =>
+  finishIncrementalBuild(prepareMobileGraphicsSteps(root, initialSourceCpuBytesReleased, options))
+
+export const prepareMobileGraphicsInSlices = (root: Object3D, initialSourceCpuBytesReleased = 0, options: {
+  restoreFullQualityOnDispose?: boolean; maxSliceMs?: number
+} = {}) => {
+  const { maxSliceMs = 4, restoreFullQualityOnDispose } = options
+  return runIncrementalBuild(prepareMobileGraphicsSteps(root, initialSourceCpuBytesReleased,
+    { restoreFullQualityOnDispose }), { maxSliceMs })
 }
