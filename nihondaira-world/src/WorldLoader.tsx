@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { CanvasTexture, Group, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
+import { CanvasTexture, Group, Mesh, Quaternion, SRGBColorSpace, Vector3, Vector4, type Camera } from 'three'
 import type { LoadedWorldProps, WorldProps } from './World'
 import { createInitialRouteWarmupSamples } from './routeWarmup'
 
@@ -321,6 +321,7 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
   const progressStageStartedAt = useRef(performance.now())
   const progressStageStart = useRef(0)
   const lastTextureUpdateAt = useRef(0)
+  const progressFill = useRef<Mesh>(null)
   const lastDrawnPercent = useRef(-1)
   const lastDrawnStage = useRef<Stage | null>(null)
   const lastDrawnFailure = useRef<LoaderFailure | null>(null)
@@ -346,12 +347,18 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
       ? Math.max(0, 100 - progressStageStart.current) / 0.28 : stageProgress.progressRate
     progress.current = stage === 'error' ? 0
       : Math.min(stageProgress.progressTarget, progressStageStart.current + elapsedSeconds * progressRate)
-    const percent = Math.round(progress.current)
+    const percent = stage === 'ready' && progress.current >= 100 ? 100 : Math.floor(progress.current / 5) * 5
+    const fill = Math.max(0, Math.min(1, progress.current / 100))
+    if (progressFill.current) {
+      const width = 790 * 1.8 / 1024
+      progressFill.current.scale.x = fill
+      progressFill.current.position.x = (48 - 512) * 1.8 / 1024 + width * fill / 2
+    }
     const contentChanged = stage !== lastDrawnStage.current || failure !== lastDrawnFailure.current
       || percent !== lastDrawnPercent.current
-    // CanvasTextureを更新しすぎないよう、進捗表示全体を最大10Hzに抑える。
+    // 数字と背景の転送は4Hzまでに抑え、バー本体は軽い変形で毎フレーム動かす。
     const shouldRedraw = contentChanged
-      && (lastTextureUpdateAt.current === 0 || now - lastTextureUpdateAt.current >= 100)
+      && (lastTextureUpdateAt.current === 0 || now - lastTextureUpdateAt.current >= 250 || stage === 'error')
     if (shouldRedraw) {
       const canvas = texture.image as HTMLCanvasElement
       const ctx = canvas.getContext('2d')
@@ -367,8 +374,6 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
       ctx.fillText(label, 48, 132)
       ctx.fillStyle = '#415854'
       ctx.fillRect(48, 174, 790, 20)
-      ctx.fillStyle = '#a7d6a2'
-      ctx.fillRect(48, 174, 790 * percent / 100, 20)
       ctx.font = 'bold 32px sans-serif'
       ctx.fillStyle = '#dceae0'
       ctx.fillText(`${percent}%`, 860, 196)
@@ -404,6 +409,11 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
       <mesh renderOrder={100000} frustumCulled={false}>
         <planeGeometry args={[1.8, 1.8 * panelHeight / 1024]} />
         <meshBasicMaterial map={texture} depthTest={false} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <mesh ref={progressFill} position={[0, (panelHeight / 2 - 184) * 1.8 / 1024, 0.001]}
+        renderOrder={100001} frustumCulled={false}>
+        <planeGeometry args={[790 * 1.8 / 1024, 20 * 1.8 / 1024]} />
+        <meshBasicMaterial color="#a7d6a2" depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   )
