@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three'
 import { TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
+import { TERRAIN_DETAIL_ROAD_DISTANCE_METERS } from './terrainSimplification'
 import { copyUint32Steps, finishIncrementalBuild } from './incrementalBuild'
 
 // 道路と起伏を保持し、平滑な地表だけを2×2または4×4格子にまとめる。
@@ -25,7 +26,9 @@ export function* createBudgetTerrainGeometrySteps(
       if (spans[(z + j) * cellsX + x + i] !== 1 || !regular(x + i, z + j)) return false
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       const v = vertex(x + i, z + j)
-      if (roadDistances[v] <= (mode === 'canopy' ? 25 : 80)) return false
+      const protectedRoadDistance = mode === 'canopy' ? 25
+        : mode === 'collision' ? 80 : TERRAIN_DETAIL_ROAD_DISTANCE_METERS
+      if (roadDistances[v] <= protectedRoadDistance) return false
       const u = i / n, w = j / n
       const interpolate = (attribute: typeof p, axis: number) => u + w <= 1
         ? attribute.getComponent(a, axis) * (1 - u - w) + attribute.getComponent(b, axis) * u + attribute.getComponent(c, axis) * w
@@ -42,7 +45,7 @@ export function* createBudgetTerrainGeometrySteps(
     }
     return true
   }
-  const mergeSpans = mode === 'collision' ? [16, 8, 4, 2] : [4, 2]
+  const mergeSpans = mode === 'collision' ? [16, 8, 4, 2] : mode === 'terrain' ? [8, 4, 2] : [4, 2]
   for (const n of mergeSpans) {
     for (let z = 0; z + n <= cellsZ; z += n) {
       for (let x = 0; x + n <= cellsX; x += n) {

@@ -9,7 +9,7 @@ const n = 8, positions = [], colors = [], indices = [], starts = [], distances =
 const v = (x, z) => z * (n + 1) + x
 for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
   positions.push(40 + x * 5, x * 0.1 + z * 0.2, 40 + z * 5)
-  colors.push(0.5, 0.6, 0.7); distances.push(100)
+  colors.push(0.5, 0.6, 0.7); distances.push(60)
 }
 for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
   starts.push(indices.length)
@@ -39,7 +39,7 @@ assert.ok(distant.getIndex().count < source.getIndex().count * 0.65)
 assert.deepEqual(boundary(distant.getIndex()), boundary(source.getIndex()))
 assert.ok([...edges(distant.getIndex()).values()].every(count => count <= 2))
 // 道路近傍、急な高低差、色境界は元の格子を保持する。
-distances[v(3, 3)] = 20
+distances[v(3, 3)] = 50
 source.getAttribute('position').setY(v(5, 5), 9)
 source.getAttribute('color').setX(v(5, 3), 1)
 const protectedMesh = simplify()

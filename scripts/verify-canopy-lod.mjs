@@ -13,6 +13,7 @@ const bundle = await build({
   bundle: true, format: 'esm', platform: 'node', write: false,
 })
 const data = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
+assert.equal(data.CANOPY_LOD_DISTANCE_METERS, 50, '樹冠の近距離LODを50mへ切り替える')
 const pairs = [
   [data.createConiferCanopyGeometry(), data.createDistantConiferCanopyGeometry()],
   [data.createBroadleafCanopyGeometry(), data.createDistantBroadleafCanopyGeometry()],
@@ -65,7 +66,8 @@ for (const [near, far] of pairs) {
     lod.update(camera)
     return lod.getCurrentLevel()
   }
-  assert.equal(select(100), 0)
+  assert.equal(select(40), 0)
+  assert.equal(select(100), 1)
   const radius = Math.max(...entries.map(({ matrix }) => new data.Vector3().setFromMatrixPosition(matrix).distanceTo(lod.position)))
   const threshold = data.CANOPY_LOD_DISTANCE_METERS + radius
   assert.equal(lod.levels[1].distance, threshold)

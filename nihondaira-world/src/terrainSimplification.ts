@@ -2,7 +2,8 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { copyUint32Steps, finishIncrementalBuild } from './incrementalBuild'
 
-export const TERRAIN_LOD_DISTANCE_METERS = 100
+export const TERRAIN_LOD_DISTANCE_METERS = 50
+export const TERRAIN_DETAIL_ROAD_DISTANCE_METERS = 50
 const MAX_HEIGHT_ERROR = 0.4
 const MAX_COLOR_ERROR = 0.07
 
@@ -34,7 +35,8 @@ export function* createDistantTerrainGeometrySteps(
       if (x + 2 > cellsX || z + 2 > cellsZ) continue
       if (![0, 1].every(dz => [0, 1].every(dx => regular(x + dx, z + dz)))) continue
       const a = vertex(x, z), b = vertex(x + 2, z), c = vertex(x, z + 2), d = vertex(x + 2, z + 2)
-      if (![0, 1, 2].every(dz => [0, 1, 2].every(dx => roadDistances[vertex(x + dx, z + dz)] > 80))) continue
+      if (![0, 1, 2].every(dz => [0, 1, 2].every(dx =>
+        roadDistances[vertex(x + dx, z + dz)] > TERRAIN_DETAIL_ROAD_DISTANCE_METERS))) continue
       // 別区画との接合部は元の格子のまま残す。
       const cell = (v: number) => Math.floor(v / TERRAIN_RENDER_CELL_SIZE_METERS)
       if (cell(position.getX(a) - 1) !== cell(position.getX(d) + 1)

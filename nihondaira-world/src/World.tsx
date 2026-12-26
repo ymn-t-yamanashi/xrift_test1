@@ -4072,14 +4072,14 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         maxDistance={300} cellSize={64} castShadow={false} />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={mediumBroadleafGeometry}
         farGeometry={treeBillboards.broadleaf.geometry} material={mediumBroadleafMaterial} farMaterial={treeBillboards.broadleaf.material} castShadow={false} receiveShadow={false}
-        anchorHeight={2.6} nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        anchorHeight={2.6} nearDistance={50} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.pine} nearGeometry={mediumPineGeometry}
         detailedGeometry={pineGeometry} farGeometry={treeBillboards.pine.geometry} material={coniferSprayMaterial}
         farMaterial={treeBillboards.pine.material} castShadow={false} receiveShadow={false}
-        nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        nearDistance={50} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.canopyConifer} nearGeometry={woodlandCanopyGeometry}
         farGeometry={treeBillboards.conifer.geometry} material={needleMaterial} farMaterial={treeBillboards.conifer.material} castShadow={false} receiveShadow={false}
-        anchorHeight={2.6} nearDistance={65} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
+        anchorHeight={2.6} nearDistance={50} maxDistance={DISTANT_WOODLAND_DRAW_DISTANCE} cellSize={FOREST_RENDER_CELL_METERS} individualDistance />
       <CanopyInstances instances={nearInfillInstances.broadleaf} nearGeometry={broadleafWoodGeometry}
         detailedGeometry={detailedBroadleafWoodGeometry}
         farGeometry={distantBroadleafWoodGeometry} material={barkMaterial} nearDistance={40}

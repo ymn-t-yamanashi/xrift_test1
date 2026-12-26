@@ -3,7 +3,7 @@ import type { SpatialInstance } from './spatialInstances'
 import { cacheStaticLodTransforms } from './staticLodTransforms'
 
 export const CANOPY_CELL_SIZE_METERS = 160
-export const CANOPY_LOD_DISTANCE_METERS = 90
+export const CANOPY_LOD_DISTANCE_METERS = 50
 export const CANOPY_LOD_HYSTERESIS = 0.12
 export const CANOPY_DETAIL_CELL_SIZE_METERS = 64
 export const CANOPY_DETAIL_DISTANCE_METERS = 18
