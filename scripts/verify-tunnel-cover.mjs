@@ -51,10 +51,6 @@ for (let i = 0; i < roof.roof.positions.length / 3; i++) {
   const station = start + (end - start) * Math.floor(i / rowWidth) / (roof.roof.positions.length / 3 / rowWidth - 1)
   assert.ok(roof.roof.positions[i * 3 + 1] >= d.point(station).y + 4.7, '覆工上部に土被りがありません')
 }
-const lights = d.getTunnelLightStations(start, end)
-assert.equal(lights.length, 8)
-assert.ok(lights.every((p, i) => p.distance > start && p.distance < end
-  && Math.abs(p.lateral) < d.TUNNEL_INNER_HALF_WIDTH && (!i || p.distance > lights[i - 1].distance)))
 assert.ok(d.getTunnelLiningTone(0, 0.4) < d.getTunnelLiningTone(0.5, 0.4), '打継ぎがありません')
 assert.ok(Math.abs(d.getTunnelLiningTone(0.2, 0.4) - d.getTunnelLiningTone(1.2, 1.4)) < 1e-8)
-console.log('隧道検証成功: 75m内空・土被り・坑口・路肩・照明8基・覆工素材')
+console.log('隧道検証成功: 75m内空・土被り・坑口・路肩・覆工素材')

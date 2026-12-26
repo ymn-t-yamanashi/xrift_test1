@@ -7,7 +7,7 @@ import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
-import type { ArrayCamera, Camera, InstancedMesh, Material, PointLight, Scene, Texture, WebGLRenderer } from 'three'
+import type { ArrayCamera, Camera, InstancedMesh, Material, Scene, Texture, WebGLRenderer } from 'three'
 import type { Group } from 'three'
 import { BudgetTerrainBatches } from './components/BudgetTerrainBatches'
 import { addSceneBeforeRender, isSceneBeforeRenderActive } from './sceneBeforeRender'
@@ -28,7 +28,7 @@ import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
 import { createRoadGeometry, createRoadGeometryInSlices, ORANGE_CENTER_LINE_WIDTH_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { createDistancePostAtlas, createDistancePostLabelGeometry, createDistancePostPlacements } from './distancePosts'
-import { createTunnelLiningPixels, getTunnelLightStations } from './tunnelSurface'
+import { createTunnelLiningPixels } from './tunnelSurface'
 import { createTunnelCoverData, createTunnelWalkwayData } from './tunnelCover'
 import { createTunnelLiningGeometry } from './tunnelLining'
 import { getShizuokaGroundHeight, getShizuokaRoadsideGroundHeight } from './shizuokaTerrain'
@@ -2438,49 +2438,6 @@ const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
     map.needsUpdate = true
     return map
   }, [])
-  const fixtures = useMemo(() => getTunnelLightStations(TUNNEL.fromMeters, TUNNEL.toMeters).map(station => {
-    const frame = getRouteFrame(points, station.distance)
-    const position = new Vector3(frame.point.x + frame.normal.x * station.lateral,
-      frame.point.y + station.height, frame.point.z + frame.normal.z * station.lateral)
-    return { position, heading: frame.heading }
-  }), [points])
-  const housing = useRef<InstancedMesh>(null), panels = useRef<InstancedMesh>(null)
-  const lightGroup = useRef<Group>(null), lights = useRef<Array<PointLight | null>>([])
-  const cameraPosition = useMemo(() => new Vector3(), [])
-  const center = useMemo(() => fixtures[Math.floor(fixtures.length / 2)].position, [fixtures])
-  useLayoutEffect(() => {
-    if (!housing.current || !panels.current) return
-    const matrix = new Matrix4(), rotation = new Quaternion(), scale = new Vector3(1, 1, 1)
-    const position = new Vector3(), axis = new Vector3(0, 1, 0)
-    fixtures.forEach((fixture, index) => {
-      rotation.setFromAxisAngle(axis, fixture.heading)
-      matrix.compose(fixture.position, rotation, scale)
-      housing.current!.setMatrixAt(index, matrix)
-      position.copy(fixture.position).y -= 0.085
-      matrix.compose(position, rotation, scale)
-      panels.current!.setMatrixAt(index, matrix)
-    })
-    housing.current.instanceMatrix.needsUpdate = true
-    panels.current.instanceMatrix.needsUpdate = true
-    housing.current.computeBoundingSphere()
-    panels.current.computeBoundingSphere()
-  }, [fixtures])
-  useFrame(({ camera }) => {
-    if (!lightGroup.current) return
-    camera.getWorldPosition(cameraPosition)
-    lightGroup.current.worldToLocal(cameraPosition)
-    const active = cameraPosition.distanceToSquared(center) < 110 ** 2
-    lightGroup.current.visible = active
-    if (!active) return
-    const nearest = fixtures.map(fixture => ({ fixture, distance: fixture.position.distanceToSquared(cameraPosition) }))
-      .sort((a, b) => a.distance - b.distance)
-    lights.current.forEach((light, index) => {
-      if (light && nearest[index]) {
-        light.position.copy(nearest[index].fixture.position)
-        light.position.y -= 0.18
-      }
-    })
-  })
   useEffect(() => () => {
     geometry.dispose(); texture.dispose(); cover.roof.dispose(); cover.portals.dispose(); cover.walkway.dispose()
     earthMaterial.dispose(); earthTexture.dispose()
@@ -2504,18 +2461,6 @@ const Tunnel = ({ points }: { points: readonly RoadPoint[] }) => {
       <mesh geometry={cover.walkway} receiveShadow dispose={null}>
         <meshStandardMaterial map={texture} roughness={0.95} side={DoubleSide} />
       </mesh>
-      <instancedMesh ref={housing} args={[undefined, undefined, fixtures.length]}>
-        <boxGeometry args={[0.36, 0.14, 1.1]} />
-        <meshStandardMaterial color="#555952" roughness={0.72} metalness={0.25} />
-      </instancedMesh>
-      <instancedMesh ref={panels} args={[undefined, undefined, fixtures.length]}>
-        <boxGeometry args={[0.27, 0.03, 0.91]} />
-        <meshBasicMaterial color="#fff1d9" toneMapped={false} />
-      </instancedMesh>
-      <group ref={lightGroup} visible={false}>
-        {[0, 1, 2].map(index => <pointLight key={index} ref={light => { lights.current[index] = light }}
-          color="#fff1d9" intensity={72} distance={16} decay={2} />)}
-      </group>
     </>
   )
 }

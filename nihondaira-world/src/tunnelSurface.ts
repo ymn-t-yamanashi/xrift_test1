@@ -1,7 +1,6 @@
 // 覆工の打継ぎ、骨材、薄い水染みを周期的な素材として生成する。
 export const TUNNEL_LINING_LENGTH_METERS = 8
 export const TUNNEL_LINING_PERIMETER_METERS = 16
-export const TUNNEL_LIGHT_SPACING_METERS = 9
 
 const hash = (x: number, y: number, seed: number) => {
   let n = Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x27d4eb2d) ^ seed
@@ -40,14 +39,4 @@ export const createTunnelLiningPixels = () => {
     pixels[i + 3] = 255
   }
   return pixels
-}
-
-export const getTunnelLightStations = (from: number, to: number) => {
-  const count = Math.max(1, Math.floor((to - from) / TUNNEL_LIGHT_SPACING_METERS))
-  const spacing = (to - from) / count
-  return Array.from({ length: count }, (_, i) => ({
-    distance: from + (i + 0.5) * spacing,
-    lateral: (i % 2 ? -1 : 1) * 3.25,
-    height: 4.85,
-  }))
 }
