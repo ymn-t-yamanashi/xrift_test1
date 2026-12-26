@@ -81,8 +81,7 @@ import { createBuildingGlassMaterial } from './buildingGlass'
 import { createForestContactGeometry, createForestContactTexture, FOREST_CONTACT_CELL_METERS, FOREST_CONTACT_CULL_STEP_METERS, isForestContactCellVisible, isForestContactCellVisibleFromEyes, type ForestContactTree } from './forestContactShadows'
 import { createFernGeometry, createForestGrassGeometry, createForestGrassPatches, createForestUnderstory, createUnderstoryLodHierarchy, UNDERSTORY_CELL_METERS } from './forestUnderstory'
 import { createWoodlandTrees } from './woodland'
-import { createUtilityLayout, createUtilityWireGeometry, isTreeClearOfUtilityLines, UTILITY_POLE_HEIGHT } from './utilityLines'
-import { createUtilityPoleGeometry, createUtilityPoleTexture, createUtilityCrossarmGeometry, createUtilityInsulatorGeometry } from './utilityAppearance'
+import { retainAndEnlargeSpatialTrees, retainAndEnlargeTreePopulation, TREE_SIZE_MULTIPLIER } from './treeDensity'
 import { MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS, partitionIndexedGeometry, partitionIndexedGeometryInSlices,
   RENDER_CELL_SIZE_METERS, TERRAIN_RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { createGeometryVisibility } from './geometryVisibility'
@@ -1902,51 +1901,6 @@ const HillsideStoneWall = ({ points }: { points: readonly RoadPoint[] }) => {
   )
 }
 
-const UtilityPoles = ({ points }: { points: readonly RoadPoint[] }) => {
-  const poleTexture = useMemo(createUtilityPoleTexture, [])
-  const layout = useMemo(() => createWindowedUtilityLayout(points), [points])
-  const wireGeometry = useMemo(() => createUtilityWireGeometry(layout.spans), [layout])
-  const wireCells = useMemo(() => partitionIndexedGeometry(wireGeometry), [wireGeometry])
-  const wireMaterial = useMemo(() => new MeshStandardMaterial({ color: '#303735', roughness: 0.85 }), [])
-  const parts = useMemo(() => {
-    const poles: BoxInstance[] = [], arms: BoxInstance[] = [], insulators: BoxInstance[] = []
-    for (const pole of layout.poles) {
-      const [x, y, z] = pole.base
-      poles.push({ position: [x, y + pole.height / 2, z], scale: [1, pole.height / UTILITY_POLE_HEIGHT, 1] })
-      arms.push({ position: [x, y + pole.height - 0.5, z], yaw: pole.heading })
-      for (const top of [pole.leftTop, pole.rightTop]) {
-        insulators.push({ position: [top[0], y + pole.height - 0.26, top[2]] })
-      }
-    }
-    return { poles, arms, insulators }
-  }, [layout])
-  useEffect(() => () => {
-    wireCells.forEach(({ geometry }) => geometry.dispose())
-    wireGeometry.dispose()
-    wireMaterial.dispose()
-    poleTexture.dispose()
-  }, [wireCells, wireGeometry, wireMaterial, poleTexture])
-  return (
-    <group>
-      <InstancedBoxes instances={parts.poles} dimensions={[0.2, UTILITY_POLE_HEIGHT, 0.2]}
-        color="#ffffff" roughness={0.94} map={poleTexture} createGeometry={createUtilityPoleGeometry} />
-      <InstancedBoxes instances={parts.arms} dimensions={[1.65, 0.12, 0.12]} color="#777b76"
-        roughness={0.76} metalness={0.45} createGeometry={createUtilityCrossarmGeometry} />
-      <InstancedBoxes instances={parts.insulators} dimensions={[0.17, 0.32, 0.17]} color="#b5a588"
-        roughness={0.38} metalness={0.06} createGeometry={createUtilityInsulatorGeometry} />
-      {wireCells.map(({ key, geometry }) => <mesh key={key} geometry={geometry} material={wireMaterial} dispose={null} />)}
-    </group>
-  )
-}
-
-const createWindowedUtilityLayout = (windowPoints: readonly RoadPoint[]) => {
-  const routeIndex = getRouteSegmentIndex(ROAD_RENDER_POINTS)
-  const first = windowPoints[0]?.distanceMeters ?? 0
-  const last = windowPoints[windowPoints.length - 1]?.distanceMeters ?? first
-  return createUtilityLayout(ROAD_RENDER_POINTS,
-    (x, z) => getTerrainHeight(x, z, ROAD_RENDER_POINTS, routeIndex).height, [first, last])
-}
-
 const createEmptyRoadSurfaceGeometry = () => {
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute([], 3))
@@ -3040,6 +2994,7 @@ const CanopyInstances = ({ instances, nearGeometry, farGeometry, material, detai
 
 // 道路から離れた林内も、飛行で近づいた樹木だけ枝と樹冠を詳しく表示する。
 const WoodlandInstances = ({ instances, material }: { instances: readonly SpatialInstance[]; material: Material }) => {
+  const selectedInstances = useMemo(() => retainAndEnlargeSpatialTrees(instances, 31), [instances])
   const billboardCamera = useMemo(() => new Vector3(), [])
   useFrame(({ camera }) => { camera.getWorldPosition(billboardCamera) }, -11)
   const near = useMemo(() => createHorizonWoodlandGeometry(true), [])
@@ -3053,10 +3008,10 @@ const WoodlandInstances = ({ instances, material }: { instances: readonly Spatia
     near.dispose(); far.dispose(); nearMaterial.dispose()
     billboard.geometry.dispose(); billboard.texture.dispose(); billboard.material.dispose()
   }, [near, far, nearMaterial, billboard])
-  const trunks = useMemo(() => instances.map(({ matrix }): TreeTrunkInstance => ({ matrix, kind: 'woodland' })), [instances])
+  const trunks = useMemo(() => selectedInstances.map(({ matrix }): TreeTrunkInstance => ({ matrix, kind: 'woodland' })), [selectedInstances])
   return <>
     <TreeTrunkColliders trees={trunks} />
-    <CanopyInstances instances={instances} detailedGeometry={near} nearGeometry={far} farGeometry={billboard.geometry}
+    <CanopyInstances instances={selectedInstances} detailedGeometry={near} nearGeometry={far} farGeometry={billboard.geometry}
       detailedMaterial={nearMaterial} material={material} farMaterial={billboard.material}
       castShadow={false} detailDistance={45} nearDistance={110} maxDistance={HORIZON_WOODLAND_DRAW_DISTANCE} cellSize={240} individualDistance />
   </>
@@ -3320,10 +3275,12 @@ const createMobileForestTreeInstancesInSlices = async (points: readonly RoadPoin
   }
   const route = createTreeClearanceRouteIndex(points), parking = getSummitParkingLayout(points)
   const stationRange = [points[0]?.distanceMeters ?? 0, points[points.length - 1]?.distanceMeters ?? Infinity] as const
-  const utilities = createWindowedUtilityLayout(points)
   const canPlace = (x: number, z: number, scale: number) =>
-    shouldKeepForestTree(x, z, scale, points, route, parking) && !isNearMappedBuilding(x, z, scale * 1.2)
-  const candidates = [...createAerialCanopyTrees(canPlace, stationRange), ...createOuterCanopyTrees(canPlace, stationRange)]
+    shouldKeepForestTree(x, z, scale * TREE_SIZE_MULTIPLIER, points, route, parking)
+    && !isNearMappedBuilding(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2)
+  const candidates = retainAndEnlargeTreePopulation(
+    [...createAerialCanopyTrees(canPlace, stationRange), ...createOuterCanopyTrees(canPlace, stationRange)],
+    tree => ({ x: tree.x, z: tree.z }), (tree, multiplier) => ({ ...tree, scale: tree.scale * multiplier }), 11)
   const broadleaf: SpatialInstance[] = [], conifer: SpatialInstance[] = [], trunks: TreeTrunkInstance[] = []
   const positions: Array<{ x: number; z: number }> = []
   for (const tree of candidates) {
@@ -3331,8 +3288,6 @@ const createMobileForestTreeInstancesInSlices = async (points: readonly RoadPoin
     const ground = getTerrainHeight(tree.x, tree.z, points, route)
     const y = getTerrainPlacementHeight(tree.x, tree.z, points, route, ground)
     const vertical = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm, tree.heightConfidence)
-    if (!isTreeClearOfUtilityLines(tree.x, y, tree.z, tree.scale, utilities,
-      tree.scale * Math.max(1, tree.crownWidthFactor), vertical)) continue
     const scale = new Vector3(...getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.9, vertical / tree.scale))
     const matrix = new Matrix4().compose(new Vector3(tree.x, y, tree.z),
       getTreeGrowthRotation(tree.x, tree.z, tree.foliageHue * Math.PI * 2, tree.species,
@@ -3341,8 +3296,11 @@ const createMobileForestTreeInstancesInSlices = async (points: readonly RoadPoin
     ;(tree.species === 'broadleaf' ? broadleaf : conifer).push(entry)
     trunks.push({ matrix, kind: 'tree' }); positions.push({ x: tree.x, z: tree.z })
   }
-  const infill = await createForestInfillInSlices(points, route, positions, (x, y, z, scale) =>
-    canPlace(x, z, scale) && isTreeClearOfUtilityLines(x, y, z, scale, utilities), { maxSliceMs: 2, signal })
+  const rawInfill = await createForestInfillInSlices(points, route, positions,
+    (x, _y, z, scale) => canPlace(x, z, scale), { maxSliceMs: 2, signal })
+  const infill = retainAndEnlargeTreePopulation(rawInfill, tree => ({ x: tree.x, z: tree.z }), (tree, multiplier) => ({
+    ...tree, scale: tree.scale.map(value => value * multiplier) as [number, number, number],
+  }), 12)
   sliceStartedAt = performance.now()
   for (const tree of infill) {
     await pauseIfNeeded()
@@ -3354,8 +3312,9 @@ const createMobileForestTreeInstancesInSlices = async (points: readonly RoadPoin
     trunks.push({ matrix, kind: tree.near ? 'tree' : 'distant' })
     positions.push(tree)
   }
-  const woodland = await createTerrainWoodlandInSlices(points, route, positions, (x, y, z, radius) =>
-    canPlace(x, z, radius) && isTreeClearOfUtilityLines(x, y, z, radius, utilities), { maxSliceMs: 2, signal })
+  const rawWoodland = await createTerrainWoodlandInSlices(points, route, positions,
+    (x, _y, z, radius) => canPlace(x, z, radius), { maxSliceMs: 2, signal })
+  const woodland = retainAndEnlargeSpatialTrees(rawWoodland, 13)
   sliceStartedAt = performance.now()
   for (const tree of woodland) {
     await pauseIfNeeded()
@@ -3526,7 +3485,6 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
   useFrame(({ camera }) => { camera.getWorldPosition(billboardCamera) }, -11)
   const forestPlacements = useMemo(() => {
     const routeSegmentIndex = createTreeClearanceRouteIndex(points)
-    const utilityLayout = createWindowedUtilityLayout(points)
     const parkingLayout = getSummitParkingLayout(points)
     const museumSign = OBSERVED_THEATRE_MUSEUM_SIGN
     const museumFrame = getRouteFrame(points, museumSign.distanceMeters)
@@ -3567,12 +3525,12 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
             : 2.1 + variation(point.distanceMeters, side, row, 3) * 1.2
           const mapped = getVegetationKind(x, z)
           // 茶畑・竹林・果樹園・市街地は専用の表現または地表を使用する。
-          if (isNearNonForestVegetation(x, z, scale * 0.6)) continue
+          if (isNearNonForestVegetation(x, z, scale * TREE_SIZE_MULTIPLIER * 0.6)) continue
           // 道路までの樹冠余裕を確保し、山頂駐車場の舗装範囲からも樹木を除く。
-          if (shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
-            && !isNearMappedBuilding(x, z, scale * 1.2)
-            && isClearOfMuseumSign(x, z, scale * 1.2)
-            && isTreeClearOfUtilityLines(x, ground.height, z, scale, utilityLayout)) {
+          const placementScale = scale * TREE_SIZE_MULTIPLIER
+          if (shouldKeepForestTree(x, z, placementScale, points, routeSegmentIndex, parkingLayout)
+            && !isNearMappedBuilding(x, z, placementScale * 1.2)
+            && isClearOfMuseumSign(x, z, placementScale * 1.2)) {
             trees.push({
               position: [x, getTerrainPlacementHeight(x, z, points, routeSegmentIndex, ground), z],
               scale,
@@ -3608,29 +3566,26 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
     })
 
     const aerialTrees = createAerialCanopyTrees((x, z, scale) =>
-      shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout, true)
-      && !isNearMappedBuilding(x, z, scale * 1.2) && isClearOfMuseumSign(x, z, scale * 1.2))
+      shouldKeepForestTree(x, z, scale * TREE_SIZE_MULTIPLIER, points, routeSegmentIndex, parkingLayout, true)
+      && !isNearMappedBuilding(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2)
+      && isClearOfMuseumSign(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2))
     for (const tree of aerialTrees) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
-      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout,
-        tree.scale * Math.max(1, tree.crownWidthFactor), getCanopyTreeHeightScale(tree.scale * 1.23, tree.species, tree.heightDm, tree.heightConfidence),
-        getCanopyTreeHeightScale(tree.scale * 0.82, tree.species, tree.heightDm, tree.heightConfidence))) continue
       trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, crownWidthFactor: tree.crownWidthFactor, species: tree.species,
         heightDm: tree.heightDm, heightConfidence: tree.heightConfidence, canopyTint: tree.canopyTint,
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
 
     const outerTrees = createOuterCanopyTrees((x, z, scale) =>
-      shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
-      && !isNearMappedBuilding(x, z, scale * 1.2) && isClearOfMuseumSign(x, z, scale * 1.2))
+      shouldKeepForestTree(x, z, scale * TREE_SIZE_MULTIPLIER, points, routeSegmentIndex, parkingLayout)
+      && !isNearMappedBuilding(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2)
+      && isClearOfMuseumSign(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2))
     const outerInfill: ForestInfillTree[] = []
     for (const tree of outerTrees) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
       const verticalScale = getCanopyTreeHeightScale(tree.scale, tree.species, tree.heightDm, tree.heightConfidence)
-      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout,
-        tree.scale * Math.max(1, tree.crownWidthFactor), verticalScale)) continue
       outerInfill.push({ x: tree.x, y: height, z: tree.z, species: tree.species,
         scale: getCanopyTreeScale(tree.scale, tree.crownWidthFactor, 1, 0.83 + tree.foliageHue * 0.17, verticalScale / tree.scale),
         yaw: tree.foliageHue * Math.PI * 2, shade: 0.8 + tree.foliageLightness * 0.2, near: true, canopyTint: tree.canopyTint })
@@ -3638,28 +3593,36 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
 
     const woodland = createWoodlandTrees(points, routeSegmentIndex,
       [...trees.map(({ position }) => ({ x: position[0], z: position[2] })), ...outerInfill],
-      (x, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
-        && !isNearMappedBuilding(x, z, scale * 1.2)
-        && isClearOfMuseumSign(x, z, scale * 1.2))
+      (x, z, scale) => shouldKeepForestTree(x, z, scale * TREE_SIZE_MULTIPLIER, points, routeSegmentIndex, parkingLayout)
+        && !isNearMappedBuilding(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2)
+        && isClearOfMuseumSign(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2))
     for (const tree of woodland) {
       const ground = getTerrainHeight(tree.x, tree.z, points, routeSegmentIndex)
       const height = getTerrainPlacementHeight(tree.x, tree.z, points, routeSegmentIndex, ground)
-      if (!isTreeClearOfUtilityLines(tree.x, height, tree.z, tree.scale, utilityLayout)) continue
       trees.push({ position: [tree.x, height, tree.z], scale: tree.scale, species: tree.species, woodland: true,
         foliageHue: tree.foliageHue, foliageLightness: tree.foliageLightness })
     }
-    const treePositions = [...trees.map(({ position }) => ({ x: position[0], z: position[2] })),
-      ...outerInfill.map(({ x, z }) => ({ x, z }))]
-    const infill = createForestInfill(points, routeSegmentIndex, treePositions,
-      (x, y, z, scale) => shouldKeepForestTree(x, z, scale, points, routeSegmentIndex, parkingLayout)
-        && !isNearMappedBuilding(x, z, scale * 1.2)
-        && isTreeClearOfUtilityLines(x, y, z, scale, utilityLayout))
+    const retainedTrees = retainAndEnlargeTreePopulation(trees,
+      tree => ({ x: tree.position[0], z: tree.position[2] }), (tree, multiplier) => ({ ...tree, scale: tree.scale * multiplier }), 21)
+    const retainedOuterInfill = retainAndEnlargeTreePopulation(outerInfill,
+      tree => ({ x: tree.x, z: tree.z }), (tree, multiplier) => ({
+        ...tree, scale: tree.scale.map(value => value * multiplier) as [number, number, number],
+      }), 22)
+    const treePositions = [...retainedTrees.map(({ position }) => ({ x: position[0], z: position[2] })),
+      ...retainedOuterInfill.map(({ x, z }) => ({ x, z }))]
+    const rawInfill = createForestInfill(points, routeSegmentIndex, treePositions,
+      (x, _y, z, scale) => shouldKeepForestTree(x, z, scale * TREE_SIZE_MULTIPLIER, points, routeSegmentIndex, parkingLayout)
+        && !isNearMappedBuilding(x, z, scale * TREE_SIZE_MULTIPLIER * 1.2))
+    const infill = retainAndEnlargeTreePopulation(rawInfill, tree => ({ x: tree.x, z: tree.z }),
+      (tree, multiplier) => ({ ...tree,
+        scale: tree.scale.map(value => value * multiplier) as [number, number, number],
+      }), 23)
     const distantTrees = infill.filter((tree) => !tree.near)
-    const terrainWoodland = createTerrainWoodland(points, routeSegmentIndex, [...treePositions, ...distantTrees], (x, y, z, radius) =>
-      shouldKeepForestTree(x, z, radius, points, routeSegmentIndex, parkingLayout)
-      && !isNearMappedBuilding(x, z, radius) && isClearOfMuseumSign(x, z, radius)
-      && isTreeClearOfUtilityLines(x, y, z, radius, utilityLayout))
-    const nearTrees = [...outerInfill, ...infill.filter((tree) => tree.near)]
+    const terrainWoodland = createTerrainWoodland(points, routeSegmentIndex, [...treePositions, ...distantTrees], (x, _y, z, radius) =>
+      shouldKeepForestTree(x, z, radius * TREE_SIZE_MULTIPLIER, points, routeSegmentIndex, parkingLayout)
+      && !isNearMappedBuilding(x, z, radius * TREE_SIZE_MULTIPLIER)
+      && isClearOfMuseumSign(x, z, radius * TREE_SIZE_MULTIPLIER))
+    const nearTrees = [...retainedOuterInfill, ...infill.filter((tree) => tree.near)]
     for (const tree of infill) {
       if (!tree.near) continue
       treePositions.push({ x: tree.x, z: tree.z })
@@ -3686,7 +3649,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       (x, z) => !isNearNonForestVegetation(x, z, 0.5))
     // 徒歩・フライ視点から見える道路周辺の広葉樹を優先する。
     const leafTrees = [
-      ...trees.filter(t => t.species === 'broadleaf').map(t => ({ x: t.position[0], z: t.position[2] })),
+      ...retainedTrees.filter(t => t.species === 'broadleaf').map(t => ({ x: t.position[0], z: t.position[2] })),
       ...nearTrees.filter(t => t.species === 'broadleaf'),
     ].filter(t => getNearestRouteProjection(t.x, t.z, points, routeSegmentIndex).nearestDistance < 45)
     const forestLeaves = createForestLeafPatches(leafTrees, getUnderstoryGround)
@@ -3696,20 +3659,19 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
       const entries = treeCells.get(key) ?? []
       entries.push(tree); treeCells.set(key, entries)
     }
-    const cultivated = createCultivatedPlants(points, routeSegmentIndex, (x, y, z, radius) => {
+    const cultivated = createCultivatedPlants(points, routeSegmentIndex, (x, _y, z, radius) => {
       if (!shouldKeepForestTree(x, z, radius, points, routeSegmentIndex, parkingLayout)
-        || isNearMappedBuilding(x, z, radius) || !isClearOfMuseumSign(x, z, radius)
-        || !isTreeClearOfUtilityLines(x, y, z, radius, utilityLayout)) return false
+        || isNearMappedBuilding(x, z, radius) || !isClearOfMuseumSign(x, z, radius)) return false
       const cx = Math.floor(x / 8), cz = Math.floor(z / 8)
       for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
         if ((treeCells.get(`${i}:${j}`) ?? []).some(t => Math.hypot(t.x - x, t.z - z) < radius + 0.6)) return false
       }
       return true
     })
-    const contactTrees = [...trees, ...nearTrees.map((tree) => ({
+    const contactTrees = [...retainedTrees, ...nearTrees.map((tree) => ({
       position: [tree.x, tree.y, tree.z] as [number, number, number], scale: tree.scale[0],
     }))]
-    return { trees, nearTrees, distantTrees, terrainWoodland, contactTrees, shrubs, roadsideGrass, understory, forestGrass, hillsideGrass, forestLeaves, cultivated }
+    return { trees: retainedTrees, nearTrees, distantTrees, terrainWoodland, contactTrees, shrubs, roadsideGrass, understory, forestGrass, hillsideGrass, forestLeaves, cultivated }
   }, [points])
   const barkTexture = useMemo(createBarkTexture, [])
   const broadleafSprayTexture = useMemo(createBroadleafSprayTexture, [])
@@ -3922,7 +3884,7 @@ const Forest = ({ points, terrainWoodlandMaterial, shrubSurface }: { points: rea
         teaSprigs.push({ ...entry, matrix: reverse ? matrix.clone().multiply(reverseSprigs) : matrix })
       }
     }
-    return { tea, teaSprigs, bamboo, shrub, orchard }
+    return { tea, teaSprigs, bamboo, shrub, orchard: retainAndEnlargeSpatialTrees(orchard, 41) }
   }, [forestPlacements])
   const shrubInstances = useMemo(() => forestPlacements.shrubs.map(({ position, scale }) => {
     const yaw = Math.sin(position[0] * 0.73 + position[2] * 0.37) * Math.PI
@@ -4731,7 +4693,6 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
               && <ObservedTheatreMuseumSign points={routePoints} />}
             {inWindow(OBSERVED_ROADSIDE_DOUBLE_BEND_WARNING_SIGN.distanceMeters, 12)
               && <ObservedRoadsideDoubleBendWarningSign points={routePoints} />}
-            <UtilityPoles points={routePoints} />
           </>}
           {mountStage >= 6 && budgetGraphics && <MobileRoadsideGrass points={routePoints}
             onPrepared={onStreamingTask ? error => onStreamingTask('roadside-grass', error) : undefined} />}

@@ -231,7 +231,8 @@ if (!worldSource.includes("map: roadTexture") || !worldSource.includes("map: bar
 }
 const vegetationChecks = [
   ["curve warning signs", worldSource.includes("<CurveWarningSigns points={ROAD_RENDER_POINTS} />")],
-  ["utility poles", worldSource.includes("<UtilityPoles points={ROAD_RENDER_POINTS} />")],
+  ["utility poles and wires removed", !worldSource.includes("UtilityPoles") && !worldSource.includes("createUtilityLayout") && !worldSource.includes("createUtilityWireGeometry")],
+  ["tree density reduction", worldSource.includes("retainAndEnlargeTreePopulation") && worldSource.includes("retainAndEnlargeSpatialTrees")],
   ["forest component", worldSource.includes("const Forest")],
   ["roadside tree rows", worldSource.includes("const lateral = (row === 0 ? 8 : 16) + variation(point.distanceMeters, side, row, 2) * (row === 0 ? 4 : 8)")],
   ["near tree scale", worldSource.includes("1.6 + variation(point.distanceMeters, side, row, 3) * 0.9")],
@@ -429,6 +430,7 @@ node "${repo_root}/scripts/verify-woodland.mjs"
 node "${repo_root}/scripts/verify-maff-farmland.mjs"
 node "${repo_root}/scripts/verify-tea-parcels.mjs"
 node "${repo_root}/scripts/verify-utility-lines.mjs"
+node "${repo_root}/scripts/verify-tree-density.mjs"
 node "${repo_root}/scripts/verify-digital-tower.mjs"
 node "${repo_root}/scripts/verify-canopy-lod.mjs"
 node "${repo_root}/scripts/verify-canopy-fade.mjs"
