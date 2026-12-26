@@ -4317,7 +4317,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
 
   return (
     <>
-      <group ref={qualityRoot} visible={sceneVisible}>
+      <group ref={qualityRoot} visible={mountStage >= 1}>
       <Skybox radius={3000} />
       <group ref={worldRootRef} position={position} scale={scale}>
         <AmbientSound root={worldRootRef} />
