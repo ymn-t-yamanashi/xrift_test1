@@ -20,8 +20,14 @@ export const getBuildingWindowRecess = (left: number, right: number, low: number
 }
 const WINDOW_TERRAIN_CELL = 8
 // 建物の近くにある描画三角形だけを索引化する。地形の簡略化後の面も含める。
+type WindowTerrainIndex = {
+  bins: Map<number, number[]>
+  key: (x: number, z: number) => number
+  trianglePositions: Float32Array
+}
+
 export const createWindowTerrainIndex = (surfaces: readonly BufferGeometry[], bounds: readonly Bounds[]) => {
-  if (!bounds.length) return { bins: new Map<number, Array<{ geometry: BufferGeometry; offset: number }>>(), key: () => -1 }
+  if (!bounds.length) return { bins: new Map<number, number[]>(), key: () => -1, trianglePositions: new Float32Array() }
   const minX = Math.floor((Math.min(...bounds.map(b => b.minX)) - 1) / WINDOW_TERRAIN_CELL)
   const maxX = Math.floor((Math.max(...bounds.map(b => b.maxX)) + 1) / WINDOW_TERRAIN_CELL)
   const minZ = Math.floor((Math.min(...bounds.map(b => b.minZ)) - 1) / WINDOW_TERRAIN_CELL)
@@ -29,7 +35,7 @@ export const createWindowTerrainIndex = (surfaces: readonly BufferGeometry[], bo
   const columns = maxX - minX + 1
   const key = (x: number, z: number) => x < minX || x > maxX || z < minZ || z > maxZ
     ? -1 : (z - minZ) * columns + x - minX
-  const wanted = new Set<number>(), bins = new Map<number, Array<{ geometry: BufferGeometry; offset: number }>>()
+  const wanted = new Set<number>(), bins = new Map<number, number[]>(), trianglePositions: number[] = []
   for (const b of bounds) for (let z = Math.floor((b.minZ - 1) / WINDOW_TERRAIN_CELL); z <= Math.floor((b.maxZ + 1) / WINDOW_TERRAIN_CELL); z++)
     for (let x = Math.floor((b.minX - 1) / WINDOW_TERRAIN_CELL); x <= Math.floor((b.maxX + 1) / WINDOW_TERRAIN_CELL); x++)
       wanted.add(key(x, z))
@@ -42,35 +48,44 @@ export const createWindowTerrainIndex = (surfaces: readonly BufferGeometry[], bo
       const x1 = Math.min(maxX, Math.floor(Math.max(p.getX(a), p.getX(b), p.getX(c)) / WINDOW_TERRAIN_CELL))
       const z0 = Math.max(minZ, Math.floor(Math.min(p.getZ(a), p.getZ(b), p.getZ(c)) / WINDOW_TERRAIN_CELL))
       const z1 = Math.min(maxZ, Math.floor(Math.max(p.getZ(a), p.getZ(b), p.getZ(c)) / WINDOW_TERRAIN_CELL))
-      let entry: { geometry: BufferGeometry; offset: number } | undefined
+      let entry: number | undefined
       for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
         const k = key(x, z)
         if (!wanted.has(k)) continue
-        entry ??= { geometry, offset: i }
+        if (entry === undefined) {
+          entry = trianglePositions.length
+          for (const vertex of [a, b, c]) {
+            trianglePositions.push(p.getX(vertex), p.getY(vertex), p.getZ(vertex))
+          }
+        }
         const bucket = bins.get(k)
         if (bucket) bucket.push(entry)
         else bins.set(k, [entry])
       }
     }
   }
-  return { bins, key }
+  // モバイル描画の軽量化で元ジオメトリのindex/attributeを解放しても、窓判定を続けられるように値を保持する。
+  return { bins, key, trianglePositions: new Float32Array(trianglePositions) }
 }
 
 export const getRenderedWindowTerrainMaximum = (
-  terrain: ReturnType<typeof createWindowTerrainIndex>, left: Point, right: Point, outward: Point,
+  terrain: WindowTerrainIndex, left: Point, right: Point, outward: Point,
 ) => {
   const depth = 0.12
   const xs = [left[0], right[0], left[0] + outward[0] * depth, right[0] + outward[0] * depth]
   const zs = [left[1], right[1], left[1] + outward[1] * depth, right[1] + outward[1] * depth]
   let maximum = -Infinity
-  const seen = new Set<{ geometry: BufferGeometry; offset: number }>()
+  const seen = new Set<number>()
   for (let z = Math.floor(Math.min(...zs) / WINDOW_TERRAIN_CELL); z <= Math.floor(Math.max(...zs) / WINDOW_TERRAIN_CELL); z++)
     for (let x = Math.floor(Math.min(...xs) / WINDOW_TERRAIN_CELL); x <= Math.floor(Math.max(...xs) / WINDOW_TERRAIN_CELL); x++)
       for (const entry of terrain.bins.get(terrain.key(x, z)) ?? []) {
         if (seen.has(entry)) continue
         seen.add(entry)
-        const p = entry.geometry.getAttribute('position'), index = entry.geometry.getIndex()!
-        const point = (i: number) => { const v = index.getX(entry.offset + i); return { x: p.getX(v), y: p.getY(v), z: p.getZ(v) } }
+        const point = (i: number) => {
+          const vertex = entry + i * 3
+          return { x: terrain.trianglePositions[vertex], y: terrain.trianglePositions[vertex + 1],
+            z: terrain.trianglePositions[vertex + 2] }
+        }
         maximum = Math.max(maximum, getWindowTriangleMaximum([point(0), point(1), point(2)], left, right, outward, depth))
       }
   return maximum === -Infinity ? Infinity : maximum

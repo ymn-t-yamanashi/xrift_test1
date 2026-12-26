@@ -16,6 +16,27 @@ const stages: Record<Stage, { percent: number; label: string }> = {
   error: { percent: 0, label: 'ワールドを読み込めませんでした' },
 }
 
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) {
+  const characters = Array.from(text)
+  const lines: string[] = []
+  let line = ''
+  for (const character of characters) {
+    if (line && ctx.measureText(line + character).width > maxWidth) {
+      lines.push(line)
+      line = character
+    } else {
+      line += character
+    }
+  }
+  if (line) lines.push(line)
+  if (lines.length <= maxLines) return lines
+  const visible = lines.slice(0, maxLines)
+  let last = visible[maxLines - 1]
+  while (last && ctx.measureText(`${last}…`).width > maxWidth) last = last.slice(0, -1)
+  visible[maxLines - 1] = `${last}…`
+  return visible
+}
+
 type RouteWarmupSample = { position: Vector3; target: Vector3 }
 
 function RouteWarmup({ root, position = DEFAULT_WORLD_POSITION, scale = 1, initialFocusDistanceMeters, onComplete, onError }: {
@@ -289,10 +310,11 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
   const scratch = useMemo(() => ({
     position: new Vector3(), rotation: new Quaternion(), offset: new Vector3(),
   }), [])
+  const panelHeight = stage === 'error' ? 420 : 300
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 1024
-    canvas.height = 300
+    canvas.height = panelHeight
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('読み込み画面を作成できません')
     const { percent, label } = stages[stage]
@@ -314,14 +336,18 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
     ctx.fillStyle = '#a9bdb4'
     ctx.fillText('読み込み段階の目安', 48, 252)
     if (stage === 'error' && failure) {
-      ctx.font = '16px sans-serif'
+      ctx.font = 'bold 20px sans-serif'
       ctx.fillStyle = '#ffd0c2'
-      ctx.fillText(`${failure.source}: ${failure.message}`, 48, 282, 920)
+      ctx.fillText(`失敗箇所: ${failure.source} (${failure.stage})`, 48, 294, 920)
+      ctx.font = '18px sans-serif'
+      wrapCanvasText(ctx, failure.message, 920, 4).forEach((line, index) => {
+        ctx.fillText(line, 48, 326 + index * 22, 920)
+      })
     }
     const result = new CanvasTexture(canvas)
     result.colorSpace = SRGBColorSpace
     return result
-  }, [failure, stage])
+  }, [failure, panelHeight, stage])
   useEffect(() => () => texture.dispose(), [texture])
   useFrame(({ camera }) => {
     if (!panel.current) return
@@ -336,7 +362,7 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
   return (
     <group ref={panel}>
       <mesh renderOrder={100000} frustumCulled={false}>
-        <planeGeometry args={[1.8, 1.8 * 300 / 1024]} />
+        <planeGeometry args={[1.8, 1.8 * panelHeight / 1024]} />
         <meshBasicMaterial map={texture} depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
