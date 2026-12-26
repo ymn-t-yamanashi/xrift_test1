@@ -4143,6 +4143,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     })
     return () => controller.abort()
   }, [budgetGraphics, initialLoadingMode, initialLoadingSliceMs, parking, scene, windowRequest])
+  // R3F の通常描画より前に配信判定を行う。正の優先度は通常描画を停止させる。
   useFrame(({ camera }) => {
     const now = performance.now()
     if (now < nextStreamCheckAt.current) return
@@ -4181,7 +4182,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     if (nextCenter === preparedTerrain.centerDistanceMeters) return
     requestedFocus.current = nextCenter
     setWindowRequest(previous => ({ centerDistanceMeters: nextCenter, revision: previous.revision + 1 }))
-  }, 10)
+  }, -9)
   const roadOcclusion = preparedTerrain?.roadOcclusion
   const summitCollision = preparedTerrain?.summitCollision ?? null
   useEffect(() => {
