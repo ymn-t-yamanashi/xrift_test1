@@ -25,7 +25,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
-import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './roadMesh'
+import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { createDistancePostAtlas, createDistancePostLabelGeometry, createDistancePostPlacements } from './distancePosts'
 import { createTunnelLiningPixels, getTunnelLightStations } from './tunnelSurface'
@@ -3974,24 +3974,13 @@ const ReadySpawnPoint = ({ position, yaw }: { position: [number, number, number]
   const anchor = useRef<Group>(null)
   const readyRef = useRef(false)
   const stableSteps = useRef(0)
-  const surfaceSteps = useRef(0)
   const [ready, setReady] = useState(false)
-  const scratch = useMemo(() => ({ position: new Vector3(), scale: new Vector3() }), [])
-  const { world, rapier } = useRapier()
+  const { world } = useRapier()
   useAfterPhysicsStep(() => {
     if (readyRef.current || !anchor.current) return
-    anchor.current.getWorldPosition(scratch.position)
-    anchor.current.getWorldScale(scratch.scale)
-    const p = scratch.position, scaleY = scratch.scale.y
-    const originY = p.y + scaleY
-    const hit = world.castRay(new rapier.Ray({ x: p.x, y: originY, z: p.z }, { x: 0, y: -1, z: 0 }),
-      4 * scaleY, true, undefined, undefined, undefined, undefined, (collider) => collider.parent()?.isFixed() ?? false)
-    const expectedY = p.y + (ROAD_SURFACE_Y_OFFSET_METERS - SPAWN_CLEARANCE_METERS) * scaleY
-    const surfaceReady = hit && Math.abs(originY - hit.timeOfImpact - expectedY) < 0.15 * scaleY
-    surfaceSteps.current = surfaceReady ? surfaceSteps.current + 1 : 0
-    // 大きな初期ロードの物理刻みを避ける。低フレームレートでも待機を続けない。
-    stableSteps.current = surfaceReady && world.timestep <= 1 / 30 ? stableSteps.current + 1 : 0
-    if (stableSteps.current >= 12 || surfaceSteps.current >= 60) {
+    // 物理ステップ中にRapierへRaycastを再入させず、安定した刻みを待つ。
+    stableSteps.current = world.timestep <= 1 / 30 ? stableSteps.current + 1 : 0
+    if (stableSteps.current >= 12) {
       readyRef.current = true
       setReady(true)
     }
