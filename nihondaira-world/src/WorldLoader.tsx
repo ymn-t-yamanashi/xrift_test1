@@ -319,7 +319,7 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
     if (!ctx) throw new Error('読み込み画面を作成できません')
     const { percent, label } = stages[stage]
     ctx.fillStyle = '#172b29'
-    ctx.fillRect(0, 0, 1024, 300)
+    ctx.fillRect(0, 0, 1024, panelHeight)
     ctx.fillStyle = '#dceae0'
     ctx.font = 'bold 42px sans-serif'
     ctx.fillText('日本平パークウェイ', 48, 66)
@@ -435,6 +435,8 @@ export function World(props: WorldProps) {
     const details: LoaderFailure = { stage: stageRef.current, source, message, occurredAt: Date.now() }
     r3fScene.userData.xriftWorldLoaderFailure = details
     console.error('XRiftワールドの読み込みに失敗しました', details)
+    // ルートのウォームアップ失敗時も、すでに読み込んだワールドを表示して黒画面を避ける。
+    if (worldRoot.current) worldRoot.current.visible = true
     setFailure(details)
     setStage('error')
   }, [r3fScene])
