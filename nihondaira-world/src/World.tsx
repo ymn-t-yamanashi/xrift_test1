@@ -3201,6 +3201,8 @@ type MobileForestResource = MobileForestTemplate & {
 }
 
 const EMPTY_MOBILE_FOREST_TREES: MobileForestTreeInstances = { broadleaf: [], conifer: [], trunks: [] }
+const EMPTY_MOBILE_FOREST_RESOURCES: MobileForestResource[] = []
+const MOBILE_FOREST_GPU_CELLS_PER_FRAME = 4
 
 const disposeMobileForestResources = (resources: readonly MobileForestResource[]) => {
   for (const resource of resources) {
@@ -3358,7 +3360,11 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
     return () => controller.abort()
   }, [templates, trees, cellSize])
   const resources = resourceBuild?.templates === templates && resourceBuild.trees === trees
-    && resourceBuild.cellSize === cellSize ? resourceBuild.resources : []
+    && resourceBuild.cellSize === cellSize ? resourceBuild.resources : EMPTY_MOBILE_FOREST_RESOURCES
+  const activeResources = useRef<readonly MobileForestResource[]>(EMPTY_MOBILE_FOREST_RESOURCES)
+  const readyCells = useRef(new Set<ReturnType<typeof createBudgetTreeCell>>())
+  const pendingCells = useRef<ReturnType<typeof createBudgetTreeCell>[]>([])
+  const nextPendingCell = useRef(0)
   const lastCamera = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [])
   const lastXr = useRef(false)
   useFrame(({ camera, gl }) => {
@@ -3377,23 +3383,52 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
       localCamera.multiplyScalar(1 / eyeCount)
     } else root.current.worldToLocal(localCamera.copy(cameraPosition))
     const local = localCamera
-    if (lastCamera.distanceToSquared(local) < 25 && lastXr.current === xr) return
-    lastXr.current = xr
-    lastCamera.copy(local)
-    for (const { batches } of resources) for (const batch of batches) {
-      batch.group.visible = batch.bounds.distanceToPoint(local) <= 385
-      if (!batch.group.visible) {
-        for (const cell of batch.cells) cell.releaseGpu()
-        continue
+    if (activeResources.current !== resources) {
+      activeResources.current = resources
+      readyCells.current.clear()
+      pendingCells.current = []
+      nextPendingCell.current = 0
+      lastCamera.set(Infinity, Infinity, Infinity)
+    }
+    if (lastCamera.distanceToSquared(local) >= 25 || lastXr.current !== xr) {
+      lastXr.current = xr
+      lastCamera.copy(local)
+      const candidates: Array<{ cell: ReturnType<typeof createBudgetTreeCell>; distance: number }> = []
+      for (const { batches } of resources) for (const batch of batches) {
+        batch.group.visible = batch.bounds.distanceToPoint(local) <= 385
+        for (const cell of batch.cells) {
+          if (!batch.group.visible) {
+            cell.group.visible = false
+            cell.releaseGpu()
+            readyCells.current.delete(cell)
+            continue
+          }
+          cell.update(local)
+          if (cell.group.visible && (xr
+            ? isOccludedFromAllViews(localEyePositions, cell.bounds, roadOcclusion, eyeCount)
+            : roadOcclusion(local, cell.bounds))) cell.group.visible = false
+          if (cell.group.visible && readyCells.current.has(cell)) continue
+          if (cell.group.visible) candidates.push({ cell, distance: cell.bounds.distanceToPoint(local) })
+          cell.group.visible = false
+          cell.releaseGpu()
+          readyCells.current.delete(cell)
+        }
       }
-      for (const cell of batch.cells) {
-        cell.update(local)
-        if (cell.group.visible && (xr
-          ? isOccludedFromAllViews(localEyePositions, cell.bounds, roadOcclusion, eyeCount)
-          : roadOcclusion(local, cell.bounds))) cell.group.visible = false
-        if (cell.group.visible) cell.markGpuUsed()
-        else cell.releaseGpu()
-      }
+      candidates.sort((a, b) => a.distance - b.distance)
+      pendingCells.current = candidates.map(({ cell }) => cell)
+      nextPendingCell.current = 0
+    }
+    // 1区画単位で描画を始め、1フレーム4区画までに抑えてGPU転送の山を分散する。
+    for (let loaded = 0; loaded < MOBILE_FOREST_GPU_CELLS_PER_FRAME
+      && nextPendingCell.current < pendingCells.current.length; loaded++) {
+      const cell = pendingCells.current[nextPendingCell.current++]
+      cell.markGpuUsed()
+      cell.group.visible = true
+      readyCells.current.add(cell)
+    }
+    if (nextPendingCell.current >= pendingCells.current.length) {
+      pendingCells.current = []
+      nextPendingCell.current = 0
     }
   }, -1)
   useEffect(() => () => {
