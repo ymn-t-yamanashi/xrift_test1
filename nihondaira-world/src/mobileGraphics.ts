@@ -6,8 +6,29 @@ import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 export const MOBILE_WORLD_GPU_BUDGET_BYTES = 60_000_000
 export const ROAD_OCCLUSION_MAX_DISTANCE_METERS = 700
 export const MOBILE_TEXTURE_MAX_SIZE = 96
-let mobileGraphicsEstimate: { geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number; sourceCpuBytesReleased: number; sourceTextureCpuBytesRetainedEstimate: number; sourceTextureCpuBytesReleasedEstimate: number; geometryBreakdown: Record<string, number> } | undefined
-export const getMobileGraphicsEstimate = () => mobileGraphicsEstimate
+type MobileGraphicsEstimate = {
+  geometryBytes: number; instanceBytes: number; textureBytes: number; totalBytes: number
+  sourceCpuBytesReleased: number; sourceTextureCpuBytesRetainedEstimate: number
+  sourceTextureCpuBytesReleasedEstimate: number; geometryBreakdown: Record<string, number>
+}
+const mobileGraphicsEstimates = new Map<Object3D, MobileGraphicsEstimate>()
+export const getMobileGraphicsEstimate = () => {
+  if (!mobileGraphicsEstimates.size) return undefined
+  const estimates = [...mobileGraphicsEstimates.values()]
+  const geometryBreakdown: Record<string, number> = {}
+  for (const estimate of estimates) for (const [name, bytes] of Object.entries(estimate.geometryBreakdown))
+    geometryBreakdown[name] = (geometryBreakdown[name] ?? 0) + bytes
+  const geometryBytes = estimates.reduce((total, estimate) => total + estimate.geometryBytes, 0)
+  const instanceBytes = estimates.reduce((total, estimate) => total + estimate.instanceBytes, 0)
+  const textureBytes = estimates.reduce((total, estimate) => total + estimate.textureBytes, 0)
+  return {
+    geometryBytes, instanceBytes, textureBytes, totalBytes: geometryBytes + instanceBytes + textureBytes,
+    sourceCpuBytesReleased: estimates.reduce((total, estimate) => total + estimate.sourceCpuBytesReleased, 0),
+    sourceTextureCpuBytesRetainedEstimate: estimates.reduce((total, estimate) => total + estimate.sourceTextureCpuBytesRetainedEstimate, 0),
+    sourceTextureCpuBytesReleasedEstimate: estimates.reduce((total, estimate) => total + estimate.sourceTextureCpuBytesReleasedEstimate, 0),
+    geometryBreakdown,
+  }
+}
 const releasedMobileCpuBuffers = new WeakSet<object>()
 
 const releaseSourceBuffers = (sources: readonly BufferGeometry[], retainedBuffers: ReadonlySet<object>) => {
@@ -384,13 +405,13 @@ export const prepareMobileGraphics = (root: Object3D, initialSourceCpuBytesRelea
       }
     }
   }
-  const estimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), sourceCpuBytesReleased,
+  const estimate: MobileGraphicsEstimate = { geometryBytes, instanceBytes, textureBytes: Math.ceil(textureBytes), totalBytes: Math.ceil(textureBytes + geometryBytes + instanceBytes), sourceCpuBytesReleased,
     sourceTextureCpuBytesRetainedEstimate, sourceTextureCpuBytesReleasedEstimate, geometryBreakdown }
-  mobileGraphicsEstimate = estimate
+  mobileGraphicsEstimates.set(root, estimate)
   return {
     estimatedStaticBytes: estimate.totalBytes,
     dispose: () => {
-      if (mobileGraphicsEstimate === estimate) mobileGraphicsEstimate = undefined
+      if (mobileGraphicsEstimates.get(root) === estimate) mobileGraphicsEstimates.delete(root)
       for (const { mesh, original, compact, cast, receive } of meshes) {
         if (!releasableSources.has(original)
           && (mesh.geometry === compact || mesh.geometry === mesh.userData.mobileLodGeometry)) mesh.geometry = original

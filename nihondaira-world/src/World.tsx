@@ -4008,6 +4008,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const [farLandscapeStage, setFarLandscapeStage] = useState(0)
   const [farLandscapeCompiledStage, setFarLandscapeCompiledStage] = useState(0)
   const farLandscapeRoots = useRef<Array<Group | null>>([null, null, null])
+  const farLandscapeMobilePrepared = useRef<Array<ReturnType<typeof prepareMobileGraphics> | null>>([null, null, null])
   const mountedWindowCenter = useRef<number | null>(null)
   const pendingMountStageStart = useRef<number | null>(null)
   const defaultFocus = Math.min(ROUTE_LENGTH_METERS, Math.max(0,
@@ -4262,6 +4263,25 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     }
     return () => prepared.dispose()
   }, [budgetGraphics, mountStage, preparedTerrain, scene, terrain])
+  useLayoutEffect(() => {
+    if (!budgetGraphics || farLandscapeStage <= 0) return
+    for (let index = 0; index < farLandscapeStage; index++) {
+      const root = farLandscapeRoots.current[index]
+      if (!root || farLandscapeMobilePrepared.current[index]) continue
+      const startedAt = performance.now()
+      farLandscapeMobilePrepared.current[index] = prepareMobileGraphics(root, 0, { restoreFullQualityOnDispose: false })
+      const streamingMetrics = scene.userData.xriftStreamingLoading as {
+        centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
+      } | undefined
+      const metrics = (streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters
+        ? streamingMetrics : scene.userData.xriftWorldLoading) as { phases?: Array<{ name: string; durationMs: number }> } | undefined
+      metrics?.phases?.push({ name: `mobile-far-${index + 1}`, durationMs: performance.now() - startedAt })
+    }
+  }, [budgetGraphics, farLandscapeStage, preparedTerrain, scene])
+  useEffect(() => () => {
+    for (const prepared of farLandscapeMobilePrepared.current) prepared?.dispose()
+    farLandscapeMobilePrepared.current = [null, null, null]
+  }, [])
   useLayoutEffect(() => {
     if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain || !sceneVisible) return
     const metrics = scene.userData.xriftStreamingLoading as {
