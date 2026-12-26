@@ -8,6 +8,7 @@ import { getRoadWeatheringTint } from './roadSurface'
 import { SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO } from './summitRoadRange'
 import { appendSummitRoadSurface } from './summitRoadSurface'
 import type { RoadPoint } from './route'
+import { finishIncrementalBuild, runIncrementalBuild } from './incrementalBuild'
 
 export { ORANGE_CENTER_LINE_WIDTH_METERS, ROAD_SURFACE_Y_OFFSET_METERS } from './constants'
 
@@ -16,14 +17,15 @@ const appendRoadQuadIndices = (indices: number[], leftCurrent: number, leftNext:
   if (leftNext !== rightNext) indices.push(rightCurrent, leftNext, rightNext)
 }
 
-export const createRoadGeometry = (points: readonly RoadPoint[], samples = points.map((_, index) => index)) => {
+export function* createRoadGeometrySteps(points: readonly RoadPoint[], samples = points.map((_, index) => index)) {
   const vertices: number[] = [], uvs: number[] = [], colors: number[] = []
   const asphaltIndices: number[] = [], orangeCenterLineIndices: number[] = []
   const hasSummitSurface = [SUMMIT_ROAD_FROM, SUMMIT_ROAD_TO].every(distance =>
     samples.some(i => Math.abs(points[i].distanceMeters - distance) < 1e-7))
 
   const rows: number[][] = []
-  samples.forEach((pointIndex) => {
+  for (let sampleIndex = 0; sampleIndex < samples.length; sampleIndex++) {
+    const pointIndex = samples[sampleIndex]
     const point = points[pointIndex]
     const normal = getRoadCorridorNormal(points, pointIndex)
     const halfWidth = getRoadSurfaceWidthAtDistance(point.distanceMeters) / 2
@@ -49,7 +51,8 @@ export const createRoadGeometry = (points: readonly RoadPoint[], samples = point
       uvs.push(u, point.distanceMeters / 12)
     }
     rows.push(row)
-  })
+    if ((sampleIndex + 1) % 16 === 0) yield
+  }
 
   for (let index = 0; index < samples.length - 1; index += 1) {
     const current = rows[index], next = rows[index + 1]
@@ -60,6 +63,7 @@ export const createRoadGeometry = (points: readonly RoadPoint[], samples = point
       const target = isPaint && hasOrangeCenterLineAt(midpoint) ? orangeCenterLineIndices : asphaltIndices
       appendRoadQuadIndices(target, current[column], next[column], current[column + 1], next[column + 1])
     }
+    if ((index + 1) % 32 === 0) yield
   }
   if (hasSummitSurface) {
     appendSummitRoadSurface(points, ROAD_SURFACE_Y_OFFSET_METERS, vertices, uvs, colors, asphaltIndices, orangeCenterLineIndices)
@@ -75,3 +79,11 @@ export const createRoadGeometry = (points: readonly RoadPoint[], samples = point
   geometry.computeVertexNormals()
   return geometry
 }
+
+export const createRoadGeometry = (points: readonly RoadPoint[], samples = points.map((_, index) => index)) =>
+  finishIncrementalBuild(createRoadGeometrySteps(points, samples))
+
+export const createRoadGeometryInSlices = (points: readonly RoadPoint[], samples = points.map((_, index) => index),
+  options: { maxSliceMs?: number; signal?: AbortSignal; onSliceComplete?: (durationMs: number) => void;
+    onStepComplete?: (durationMs: number, stepIndex: number) => void } = {}) =>
+  runIncrementalBuild(createRoadGeometrySteps(points, samples), options)

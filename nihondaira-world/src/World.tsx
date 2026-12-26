@@ -5,7 +5,7 @@ import { pruneSceneryInteractionRaycasts } from './sceneryRaycast'
 import { createDistanceLodHierarchy, disposeDistanceLodHierarchy } from './spatialLodHierarchy'
 import { createAmbientAudio } from './ambientAudio'
 import { createAmbientHabitat } from './ambientHabitat'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DataTexture, DoubleSide, Euler, Float32BufferAttribute, FrontSide, IcosahedronGeometry, LinearFilter, LinearMipMapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3 } from 'three'
 import type { ArrayCamera, Camera, InstancedMesh, Material, PointLight, Scene, Texture, WebGLRenderer } from 'three'
 import type { Group } from 'three'
@@ -25,7 +25,7 @@ import { getTerrainHeight } from './terrainHeight'
 import { getTerrainPlacementHeight } from './terrainPlacement'
 import { createDigitalTowerGeometry, createDigitalTowerGround, DIGITAL_TOWER_POSITION, getDigitalTowerBaseHeight, isInsideDigitalTowerSite } from './digitalTower'
 import { getTerrainSlopeTint, getTerrainTint } from './terrainTint'
-import { createRoadGeometry, ORANGE_CENTER_LINE_WIDTH_METERS } from './roadMesh'
+import { createRoadGeometry, createRoadGeometryInSlices, ORANGE_CENTER_LINE_WIDTH_METERS } from './roadMesh'
 import { getRoadCrossfallHeight } from './roadCrossfall'
 import { createDistancePostAtlas, createDistancePostLabelGeometry, createDistancePostPlacements } from './distancePosts'
 import { createTunnelLiningPixels, getTunnelLightStations } from './tunnelSurface'
@@ -118,7 +118,7 @@ import { drawCurveWarningSign, type CurveWarningKind } from './warningSignAppear
 import { createSpeedSignMountGeometry, SPEED_SIGN_ASSEMBLY } from './speedSignAssembly'
 import { createTreeClearanceRouteIndex, getSummitParkingLayout, isInsideSummitParkingFootprint, shouldKeepForestTree } from './summitFacilities'
 import { createSummitParkingSurface } from './summitParkingSurface'
-import { createRoadParkingCollision, splitSummitTerrainCollision, splitSummitTerrainCollisionInSlices, type CollisionMesh, type SummitTerrainCollisionSplit } from './roadParkingCollision'
+import { createRoadParkingCollision, createRoadParkingCollisionInSlices, splitSummitTerrainCollision, splitSummitTerrainCollisionInSlices, type CollisionMesh, type SummitTerrainCollisionSplit } from './roadParkingCollision'
 import { createBarkTexture, createBroadleafSprayTexture, createConiferSprayTexture, createDrainageConcreteTexture, createGalvanizedGuardrailTexture, createGuardrailPostTexture, createNeedleTexture, createRoadNormalTexture, createRoadPaintTexture, createRoadRoughnessTexture, createRoadTexture, createRetainingWallTexture, createStoneWallTexture, createTerrainNormalTexture, createTerrainTexture, createWeatheredGuardrailTexture } from './textures'
 import { createThicketSurfaceTexture } from './broadleafSurface'
 import { createAerialRoadChevronGeometry } from './aerialRoadMarkings'
@@ -148,9 +148,16 @@ type PreparedTerrainScene = {
   summitCollision: SummitTerrainCollisionSplit
   points: readonly RoadPoint[]
   centerDistanceMeters: number
+  streamedGeometry?: {
+    terrainCells: ReturnType<typeof partitionIndexedGeometry>
+    distantCells: ReturnType<typeof partitionIndexedGeometry>
+    roadGeometry: BufferGeometry
+    roadCells: ReturnType<typeof partitionIndexedGeometry>
+    roadCollider: CollisionMesh
+  }
 }
 
-const ROUTE_WINDOW_RADIUS_METERS = 150
+const ROUTE_WINDOW_RADIUS_METERS = ROUTE_LENGTH_METERS
 const ROUTE_WINDOW_PREFETCH_METERS = 25
 const ROUTE_WINDOW_CENTER_STEP_METERS = 125
 const getNextRouteWindowCenter = (distance: number, direction: number) => {
@@ -1997,9 +2004,9 @@ const compileSceneShadersWithoutBlocking = (renderer: WebGLRenderer, scene: Scen
   }
 }
 
-const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile, stage }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture; mobile: boolean; stage: number }) => {
+const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile, stage, streamedGeometry, onStreamingTask }: { points: readonly RoadPoint[]; parking: ReturnType<typeof createSummitParkingSurface>; terrainPatch: CollisionMesh; normalTexture: CanvasTexture; whitePaint: CanvasTexture; mobile: boolean; stage: number; streamedGeometry?: PreparedTerrainScene['streamedGeometry']; onStreamingTask?: (task: string, error?: unknown) => void }) => {
   const samples = useMemo(() => getRoadMeshSampleIndices(points), [points])
-  const renderGeometry = useMemo(() => createRoadGeometry(points, samples), [points, samples])
+  const renderGeometry = useMemo(() => streamedGeometry?.roadGeometry ?? createRoadGeometry(points, samples), [points, samples, streamedGeometry])
   const junctionGeometry = useMemo(() => routeWindowOverlapsRange(points, JUNCTION_GAP.from - 40, JUNCTION_GAP.to + 40)
     ? createJunctionGeometry(points, getRouteSegmentIndex(points)) : createEmptyRoadSurfaceGeometry(), [points])
   const junctionCollider = useMemo(() => [junctionGeometry.getAttribute('position').array, junctionGeometry.getIndex()!.array] as [ArrayLike<number>, ArrayLike<number>], [junctionGeometry])
@@ -2023,8 +2030,8 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile
     upperCells.forEach(({ geometry }) => geometry.dispose())
     upperGeometry.dispose()
   }, [junctionGeometry, intersectionGeometry, intersectionCells, upperGeometry, upperCells])
-  const roadCells = useMemo(() => partitionIndexedGeometry(renderGeometry), [renderGeometry])
-  const roadCollider = useMemo(() => createRoadParkingCollision(renderGeometry, parking, terrainPatch), [renderGeometry, parking, terrainPatch])
+  const roadCells = useMemo(() => streamedGeometry?.roadCells ?? partitionIndexedGeometry(renderGeometry), [renderGeometry, streamedGeometry])
+  const roadCollider = useMemo(() => streamedGeometry?.roadCollider ?? createRoadParkingCollision(renderGeometry, parking, terrainPatch), [renderGeometry, parking, terrainPatch, streamedGeometry])
   const roadTexture = useMemo(createRoadTexture, [])
   const roadRoughnessTexture = useMemo(createRoadRoughnessTexture, [])
   const roadMaterial = useMemo(() => new MeshStandardMaterial({ map: roadTexture, normalMap: normalTexture, roughnessMap: roadRoughnessTexture, vertexColors: true, color: '#ffffff', roughness: 0.95, metalness: 0.05 }), [roadTexture, normalTexture, roadRoughnessTexture])
@@ -2062,7 +2069,8 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile
           material={[roadMaterial, orangeCenterLineMaterial]} receiveShadow castShadow dispose={null} />)}
       </RigidBody>
       {stage >= 2 && <RoadRepairSurface key={renderGeometry.uuid} roadGeometry={renderGeometry}
-        normalTexture={normalTexture} roadTexture={roadTexture} roadRoughnessTexture={roadRoughnessTexture} />}
+        normalTexture={normalTexture} roadTexture={roadTexture} roadRoughnessTexture={roadRoughnessTexture}
+        onPrepared={onStreamingTask ? error => onStreamingTask('road-repair', error) : undefined} />}
       {stage >= 3 && <RoadMarkingLayers points={points} samples={samples} paint={whitePaint} />}
       {stage >= 4 && <ObservedRoadSurfaceDetails points={points} roadGeometry={renderGeometry} />}
       {stage >= 5 && <RoadsideDetails points={points} mobile={mobile} />}
@@ -2070,13 +2078,15 @@ const Road = ({ points, parking, terrainPatch, normalTexture, whitePaint, mobile
   )
 }
 
-const RoadRepairSurface = ({ roadGeometry, normalTexture, roadTexture, roadRoughnessTexture }: {
+const RoadRepairSurface = ({ roadGeometry, normalTexture, roadTexture, roadRoughnessTexture, onPrepared }: {
   roadGeometry: BufferGeometry; normalTexture: CanvasTexture; roadTexture: CanvasTexture; roadRoughnessTexture: CanvasTexture
+  onPrepared?: (error?: unknown) => void
 }) => {
   const material = useMemo(() => createRoadRepairMaterial(roadTexture, normalTexture, roadRoughnessTexture),
     [roadTexture, normalTexture, roadRoughnessTexture])
   const [repairGeometry, setRepairGeometry] = useState<BufferGeometry | null>(null)
   const [repairError, setRepairError] = useState<Error | null>(null)
+  const reportedGeometry = useRef<BufferGeometry | null>(null)
   useEffect(() => {
     const controller = new AbortController()
     void createRoadRepairGeometryInSlices(roadGeometry, { maxSliceMs: 2, signal: controller.signal })
@@ -2085,10 +2095,19 @@ const RoadRepairSurface = ({ roadGeometry, normalTexture, roadTexture, roadRough
         else setRepairGeometry(geometry)
       })
       .catch(error => {
-        if (!controller.signal.aborted) setRepairError(error instanceof Error ? error : new Error(String(error)))
+        if (!controller.signal.aborted) {
+          const failure = error instanceof Error ? error : new Error(String(error))
+          onPrepared?.(failure)
+          setRepairError(failure)
+        }
       })
     return () => controller.abort()
   }, [roadGeometry])
+  useEffect(() => {
+    if (!repairGeometry || reportedGeometry.current === roadGeometry) return
+    reportedGeometry.current = roadGeometry
+    onPrepared?.()
+  }, [onPrepared, repairGeometry, roadGeometry])
   useEffect(() => () => repairGeometry?.dispose(), [repairGeometry])
   useEffect(() => () => material.dispose(), [material])
   if (repairError) throw repairError
@@ -2546,12 +2565,16 @@ const HistoricTollMarkers = ({ points }: { points: readonly RoadPoint[] }) => {
 }
 
 // OSMの建物外形を地形へ接地させ、壁と屋上に衝突を付ける。
-const MappedBuildings = ({ points, terrain, mobile }: {
-  points: readonly RoadPoint[]; terrain: TerrainGeometryResult; mobile: boolean
+const MappedBuildings = ({ points, terrain, mobile, onPrepared }: {
+  points: readonly RoadPoint[]; terrain: TerrainGeometryResult; mobile: boolean; onPrepared?: (error?: unknown) => void
 }) => {
   const [built, setBuilt] = useState<{ points: readonly RoadPoint[]; terrain: TerrainGeometryResult;
-    geometry: ReturnType<typeof createMappedBuildingGeometry> } | null>(null)
+    geometry: ReturnType<typeof createMappedBuildingGeometry>; bodyCells: ReturnType<typeof partitionIndexedGeometry>;
+    glassCells: ReturnType<typeof partitionIndexedGeometry> } | null>(null)
   const [failure, setFailure] = useState<{ points: readonly RoadPoint[]; terrain: TerrainGeometryResult; error: Error } | null>(null)
+  const reportedGeometry = useRef<ReturnType<typeof createMappedBuildingGeometry> | null>(null)
+  const onPreparedRef = useRef(onPrepared)
+  onPreparedRef.current = onPrepared
   const bounds = useMemo<MappedBuildingBounds>(() => {
     const grid = getTerrainPlacementGrid(points)
     return { minX: grid.minX, maxX: grid.minX + grid.cellsX * grid.stepX,
@@ -2566,24 +2589,46 @@ const MappedBuildings = ({ points, terrain, mobile }: {
         geometry.body.dispose(); geometry.glass.dispose()
         return
       }
-      setBuilt({ points, terrain, geometry})
+      return Promise.all([
+        partitionIndexedGeometryInSlices(geometry.body, RENDER_CELL_SIZE_METERS, { maxSliceMs: 2, signal: controller.signal }),
+        partitionIndexedGeometryInSlices(geometry.glass, RENDER_CELL_SIZE_METERS, { maxSliceMs: 2, signal: controller.signal }),
+      ]).then(([bodyCells, glassCells]) => {
+        if (controller.signal.aborted) {
+          bodyCells.forEach(({ geometry: cell }) => cell.dispose())
+          glassCells.forEach(({ geometry: cell }) => cell.dispose())
+          geometry.body.dispose(); geometry.glass.dispose()
+          return
+        }
+        setBuilt({ points, terrain, geometry, bodyCells, glassCells })
+      }).catch(error => {
+        geometry.body.dispose(); geometry.glass.dispose()
+        throw error
+      })
     }).catch(error => {
-      if (!controller.signal.aborted) setFailure({ points, terrain,
-        error: error instanceof Error ? error : new Error(String(error)) })
+      if (!controller.signal.aborted) {
+        const buildError = error instanceof Error ? error : new Error(String(error))
+        onPreparedRef.current?.(buildError)
+        setFailure({ points, terrain, error: buildError })
+      }
     })
     return () => controller.abort()
   }, [points, terrain, bounds])
   const buildError = failure?.points === points && failure.terrain === terrain ? failure.error : null
   if (buildError) throw buildError
   const geometry = built?.points === points && built.terrain === terrain ? built.geometry : null
-  const compactCells = (source: BufferGeometry) => partitionIndexedGeometry(source, RENDER_CELL_SIZE_METERS).map(cell => {
+  const compactCells = (cells: ReturnType<typeof partitionIndexedGeometry>) => cells.map(cell => {
     if (!mobile) return cell
     const compact = compactGeometry(cell.geometry)
     if (compact !== cell.geometry) cell.geometry.dispose()
     return { ...cell, geometry: compact }
   })
-  const bodyCells = useMemo(() => geometry ? compactCells(geometry.body) : [], [geometry, mobile])
-  const glassCells = useMemo(() => geometry ? compactCells(geometry.glass) : [], [geometry, mobile])
+  const bodyCells = useMemo(() => geometry && built ? compactCells(built.bodyCells) : [], [built, geometry, mobile])
+  const glassCells = useMemo(() => geometry && built ? compactCells(built.glassCells) : [], [built, geometry, mobile])
+  useEffect(() => {
+    if (!geometry || !built || reportedGeometry.current === geometry) return
+    reportedGeometry.current = geometry
+    onPrepared?.()
+  }, [built, geometry, onPrepared])
   const surface = useMemo(createBuildingSurfaceTexture, [])
   const facade = useMemo(createBuildingFacadeSurfaceTexture, [])
   const material = useMemo(() => new MeshStandardMaterial({ map: surface, vertexColors: true, roughness: 0.93, side: DoubleSide }), [surface])
@@ -2678,22 +2723,28 @@ const HorizonWoodland = ({ material }: { material: Material }) => {
   return <WoodlandInstances instances={instances} material={material} />
 }
 
-const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion, batchSize = 384 }: {
+const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobile = false, roadOcclusion, batchSize = 384, preparedTerrainCells, preparedDistantCells, onPrepared }: {
   points: readonly RoadPoint[]
   woodlandMaterial: Material; geometries: TerrainGeometryResult; terrainCollision: CollisionMesh; mobile?: boolean
   roadOcclusion?: RoadOcclusion; batchSize?: 384 | 480
+  preparedTerrainCells?: ReturnType<typeof partitionIndexedGeometry>
+  preparedDistantCells?: ReturnType<typeof partitionIndexedGeometry>
+  onPrepared?: (error?: unknown) => void
 }) => {
   const scene = useThree((state) => state.scene)
+  const onPreparedRef = useRef(onPrepared)
+  onPreparedRef.current = onPrepared
   const renderCells = useRef<Group>(null)
   const terrainCells = useMemo(() => {
-    const cells = partitionIndexedGeometry(
+    const cells = preparedTerrainCells ?? partitionIndexedGeometry(
       mobile ? geometries.distant ?? geometries.terrain : geometries.terrain,
       mobile ? MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS : TERRAIN_RENDER_CELL_SIZE_METERS)
     // 省メモリ版の地形UVはシェーダーで位置から算出する。
     if (mobile) for (const { geometry } of cells) geometry.deleteAttribute('uv')
     return cells
-  }, [geometries, mobile])
-  const distantCells = useMemo(() => !mobile && geometries.distant ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : [], [geometries, mobile])
+  }, [geometries, mobile, preparedTerrainCells])
+  const distantCells = useMemo(() => preparedDistantCells ?? (!mobile && geometries.distant
+    ? partitionIndexedGeometry(geometries.distant, TERRAIN_RENDER_CELL_SIZE_METERS) : []), [geometries, mobile, preparedDistantCells])
   const visibility = useMemo(() => {
     const distant = new Map(distantCells.map(({ key, geometry }) => [key, geometry]))
     return createGeometryVisibility(new Map(terrainCells.flatMap(({ key, geometry }) => {
@@ -2738,7 +2789,10 @@ const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobil
         else setDistantTerrainBuild({ points, horizon, surroundings, horizonCells, surroundingCells })
       } catch (error) {
         dispose()
-        if (!controller.signal.aborted) console.error('遠景地形の分割生成に失敗しました', error)
+        if (!controller.signal.aborted) {
+          console.error('遠景地形の分割生成に失敗しました', error)
+          onPreparedRef.current?.(error)
+        }
       }
     }
     void build()
@@ -2758,11 +2812,13 @@ const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobil
   const [forestCanopyBuild, setForestCanopyBuild] = useState<{
     points: readonly RoadPoint[]; geometries: TerrainGeometryResult; horizon: BufferGeometry
     surroundings: BufferGeometry; mobile: boolean; surfaces: BufferGeometry[]
+    cells: Array<{ key: string; geometry: BufferGeometry; layer: number }>
   } | null>(null)
   useEffect(() => {
     setForestCanopyBuild(null)
     const controller = new AbortController()
     const surfaces: BufferGeometry[] = []
+    const cells: Array<{ key: string; geometry: BufferGeometry; layer: number }> = []
     const source = (mobile
       ? [geometries.canopySurface ?? geometries.distant ?? geometries.terrain, horizon, surroundings]
       : [geometries.terrain, horizon, surroundings]).filter(surface =>
@@ -2771,29 +2827,52 @@ const Terrain = ({ points, woodlandMaterial, geometries, terrainCollision, mobil
       try {
         for (let index = 0; index < source.length; index++) {
           const surface = source[index]
-          surfaces.push(await createDistantForestCanopyInSlices(surface, points,
+          const canopy = await createDistantForestCanopyInSlices(surface, points,
             mobile || index === 0 ? 1 : 4, !mobile && index > 0, index === 0 && mobile ? 25 : 300,
-            { maxSliceMs: 2, signal: controller.signal }))
+            { maxSliceMs: 2, signal: controller.signal })
+          surfaces.push(canopy)
+          if (mobile) canopy.deleteAttribute('uv')
+          const layerCells = (canopy.getAttribute('position')?.count ?? 0) >= 3 && (canopy.getIndex()?.count ?? 0) >= 3
+            ? await partitionIndexedGeometryInSlices(canopy, mobile ? 224 : 480,
+              { maxSliceMs: 2, signal: controller.signal }) : []
+          cells.push(...layerCells.map(cell => ({ ...cell, layer: index })))
         }
-        if (!controller.signal.aborted) setForestCanopyBuild({ points, geometries, horizon, surroundings, mobile, surfaces })
-        else surfaces.forEach(surface => surface.dispose())
+        if (!controller.signal.aborted) setForestCanopyBuild({ points, geometries, horizon, surroundings, mobile, surfaces, cells })
+        else {
+          cells.forEach(({ geometry }) => geometry.dispose())
+          surfaces.forEach(surface => surface.dispose())
+        }
       } catch (error) {
+        cells.forEach(({ geometry }) => geometry.dispose())
         surfaces.forEach(surface => surface.dispose())
-        if (!controller.signal.aborted) console.error('遠景林冠の分割生成に失敗しました', error)
+        if (!controller.signal.aborted) {
+          console.error('遠景林冠の分割生成に失敗しました', error)
+          onPreparedRef.current?.(error)
+        }
       }
     }
     void build()
     return () => controller.abort()
   }, [geometries, horizon, surroundings, mobile, points])
-  useEffect(() => () => forestCanopyBuild?.surfaces.forEach(surface => surface.dispose()), [forestCanopyBuild])
+  useEffect(() => () => {
+    forestCanopyBuild?.surfaces.forEach(surface => surface.dispose())
+  }, [forestCanopyBuild])
   const forestCanopies = forestCanopyBuild?.points === points && forestCanopyBuild.geometries === geometries
     && forestCanopyBuild.horizon === horizon && forestCanopyBuild.surroundings === surroundings
     && forestCanopyBuild.mobile === mobile ? forestCanopyBuild.surfaces : []
-  const forestCanopyCells = useMemo(() => forestCanopies.flatMap((surface, layer) => {
-    if ((surface.getIndex()?.count ?? 0) < 3) return []
-    if (mobile) surface.deleteAttribute('uv')
-    return partitionIndexedGeometry(surface, mobile ? 224 : 480).map(cell => ({ ...cell, layer }))
-  }), [forestCanopies, mobile])
+  const forestCanopyCells = forestCanopyBuild?.points === points && forestCanopyBuild.geometries === geometries
+    && forestCanopyBuild.horizon === horizon && forestCanopyBuild.surroundings === surroundings
+    && forestCanopyBuild.mobile === mobile ? forestCanopyBuild.cells : []
+  const terrainDetailsReady = distantTerrainBuild?.points === points
+    && forestCanopyBuild?.points === points && forestCanopyBuild.geometries === geometries
+    && forestCanopyBuild.horizon === horizon && forestCanopyBuild.surroundings === surroundings
+    && forestCanopyBuild.mobile === mobile
+  const reportedPoints = useRef<readonly RoadPoint[] | null>(null)
+  useEffect(() => {
+    if (!terrainDetailsReady || !onPrepared || reportedPoints.current === points) return
+    reportedPoints.current = points
+    onPrepared()
+  }, [onPrepared, points, terrainDetailsReady])
   const forestCanopyTexture = useMemo(createDistantWoodlandTexture, [])
   const forestCanopyMaterial = useMemo(() => {
     const material = new MeshStandardMaterial({
@@ -3038,19 +3117,30 @@ const WoodlandInstances = ({ instances, material }: { instances: readonly Spatia
   </>
 }
 
-const TreeTrunkColliders = ({ trees, cellSize = 128 }: { trees: readonly TreeTrunkInstance[]; cellSize?: number }) => {
+const TreeTrunkColliders = ({ trees, cellSize = 128, onPrepared }: { trees: readonly TreeTrunkInstance[]; cellSize?: number; onPrepared?: (error?: unknown) => void }) => {
   const [build, setBuild] = useState<{ trees: readonly TreeTrunkInstance[]; cellSize: number;
     cells: ReturnType<typeof createTreeTrunkColliders> } | null>(null)
+  const onPreparedRef = useRef(onPrepared)
+  onPreparedRef.current = onPrepared
+  const reportedCells = useRef<ReturnType<typeof createTreeTrunkColliders> | null>(null)
   useEffect(() => {
     const controller = new AbortController()
     void createTreeTrunkCollidersInSlices(trees, cellSize, { maxSliceMs: 2, signal: controller.signal }).then(cells => {
       if (!controller.signal.aborted) setBuild({ trees, cellSize, cells })
     }).catch(error => {
-      if (!controller.signal.aborted) console.error('幹の衝突形状の分割生成に失敗しました', error)
+      if (!controller.signal.aborted) {
+        console.error('幹の衝突形状の分割生成に失敗しました', error)
+        onPreparedRef.current?.(error)
+      }
     })
     return () => controller.abort()
   }, [trees, cellSize])
   const cells = build?.trees === trees && build.cellSize === cellSize ? build.cells : []
+  useEffect(() => {
+    if (reportedCells.current === cells || build?.trees !== trees || build.cellSize !== cellSize) return
+    reportedCells.current = cells
+    onPrepared?.()
+  }, [build, cellSize, cells, onPrepared, trees])
   return <RigidBody type="fixed" colliders={false} friction={1} restitution={0}>
     {cells.map(({ key, args }) => <TrimeshCollider key={key} args={args} />)}
   </RigidBody>
@@ -3136,8 +3226,11 @@ const ForestContactShadows = ({ trees, points }: { trees: readonly ForestContact
 }
 
 // 省メモリ版でも道路脇の草を表示する。遠方の小区画は描画しない。
-const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
+const MobileRoadsideGrass = ({ points, onPrepared }: { points: readonly RoadPoint[]; onPrepared?: (error?: unknown) => void }) => {
   const root = useRef<Group>(null)
+  const onPreparedRef = useRef(onPrepared)
+  onPreparedRef.current = onPrepared
+  const reportedResources = useRef<unknown>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const previous = useMemo(() => new Vector3(Infinity, Infinity, Infinity), [points])
   const [grassBuild, setGrassBuild] = useState<{ points: readonly RoadPoint[]; resources: ReturnType<typeof createMobileRoadsideGrassCellsInSlices> extends Promise<infer T> ? T : never } | null>(null)
@@ -3163,7 +3256,10 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
           resources.base.dispose()
         } else setGrassBuild({ points, resources })
       } catch (error) {
-        if (!controller.signal.aborted) console.error('路肩草の分割生成に失敗しました', error)
+        if (!controller.signal.aborted) {
+          console.error('路肩草の分割生成に失敗しました', error)
+          onPreparedRef.current?.(error)
+        }
       }
     }
     void build()
@@ -3176,6 +3272,11 @@ const MobileRoadsideGrass = ({ points }: { points: readonly RoadPoint[] }) => {
   const resources = grassBuild?.points === points ? grassBuild.resources : null
   const material = useMemo(createMobileRoadsideGrassMaterial, [])
   const batches = useMemo(() => resources ? createMobileRoadsideGrassBatches(resources.cells, material) : [], [resources, material])
+  useEffect(() => {
+    if (!resources || reportedResources.current === resources) return
+    reportedResources.current = resources
+    onPrepared?.()
+  }, [onPrepared, resources])
   useFrame(({ camera }) => {
     if (!root.current) return
     camera.getWorldPosition(cameraPosition)
@@ -3321,21 +3422,29 @@ const createMobileForestTreeInstancesInSlices = async (points: readonly RoadPoin
 }
 
 // 道路周辺と林内の樹木を共有バッファで描く。
-const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
-  points: readonly RoadPoint[]; roadOcclusion: RoadOcclusion; cellSize?: 64 | 96
+const MobileForest = ({ points, roadOcclusion, cellSize = 96, onPrepared }: {
+  points: readonly RoadPoint[]; roadOcclusion: RoadOcclusion; cellSize?: 64 | 96; onPrepared?: (error?: unknown) => void
 }) => {
   const root = useRef<Group>(null)
   const cameraPosition = useMemo(() => new Vector3(), [])
   const localCamera = useMemo(() => new Vector3(), [])
   const localEyePositions = useMemo(() => [new Vector3(), new Vector3()], [])
   const surfaceTexture = useMemo(createNearWoodlandTexture, [])
+  const onPreparedRef = useRef(onPrepared)
+  onPreparedRef.current = onPrepared
   const [treeBuild, setTreeBuild] = useState<{ points: readonly RoadPoint[]; trees: MobileForestTreeInstances } | null>(null)
+  const trunkReadyFor = useRef<MobileForestTreeInstances | null>(null)
+  const forestReadyFor = useRef<MobileForestResource[] | null>(null)
+  const reportedResources = useRef<MobileForestResource[] | null>(null)
   useEffect(() => {
     const controller = new AbortController()
     void createMobileForestTreeInstancesInSlices(points, controller.signal).then(trees => {
       if (!controller.signal.aborted) setTreeBuild({ points, trees })
     }).catch(error => {
-      if (!controller.signal.aborted) console.error('森林の分割生成に失敗しました', error)
+      if (!controller.signal.aborted) {
+        console.error('森林の分割生成に失敗しました', error)
+        onPreparedRef.current?.(error)
+      }
     })
     return () => controller.abort()
   }, [points])
@@ -3362,12 +3471,17 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
       if (controller.signal.aborted) disposeMobileForestResources(resources)
       else setResourceBuild({ templates, trees, cellSize, resources })
     }).catch(error => {
-      if (!controller.signal.aborted) console.error('樹木描画区画の分割生成に失敗しました', error)
+      if (!controller.signal.aborted) {
+        console.error('樹木描画区画の分割生成に失敗しました', error)
+        onPreparedRef.current?.(error)
+      }
     })
     return () => controller.abort()
   }, [templates, trees, cellSize])
   const resources = resourceBuild?.templates === templates && resourceBuild.trees === trees
     && resourceBuild.cellSize === cellSize ? resourceBuild.resources : EMPTY_MOBILE_FOREST_RESOURCES
+  const resourcesReady = treeBuild?.points === points && resourceBuild?.templates === templates
+    && resourceBuild.trees === trees && resourceBuild.cellSize === cellSize
   const activeResources = useRef<readonly MobileForestResource[]>(EMPTY_MOBILE_FOREST_RESOURCES)
   const readyCells = useRef(new Set<ReturnType<typeof createBudgetTreeCell>>())
   const pendingCells = useRef<ReturnType<typeof createBudgetTreeCell>[]>([])
@@ -3395,6 +3509,7 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
       readyCells.current.clear()
       pendingCells.current = []
       nextPendingCell.current = 0
+      forestReadyFor.current = null
       lastCamera.set(Infinity, Infinity, Infinity)
     }
     if (lastCamera.distanceToSquared(local) >= 25 || lastXr.current !== xr) {
@@ -3437,6 +3552,13 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
       pendingCells.current = []
       nextPendingCell.current = 0
     }
+    if (resourcesReady && pendingCells.current.length === 0 && nextPendingCell.current === 0) {
+      forestReadyFor.current = resources
+      if (trunkReadyFor.current === trees && reportedResources.current !== resources) {
+        reportedResources.current = resources
+        onPreparedRef.current?.()
+      }
+    }
   }, -1)
   useEffect(() => () => {
     if (resourceBuild) disposeMobileForestResources(resourceBuild.resources)
@@ -3449,7 +3571,7 @@ const MobileForest = ({ points, roadOcclusion, cellSize = 96 }: {
   }, [templates])
   useEffect(() => () => { surfaceTexture.dispose() }, [surfaceTexture])
   return <group ref={root}>
-    <TreeTrunkColliders trees={trees.trunks} cellSize={512} />
+    <TreeTrunkColliders trees={trees.trunks} cellSize={512} onPrepared={() => { trunkReadyFor.current = trees }} />
     {resources.flatMap((r, species) => r.batches.map(({ group }, i) => <primitive key={species + ':' + i} object={group} />))}
   </group>
 }
@@ -4048,6 +4170,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const [terrainError, setTerrainError] = useState<Error | null>(null)
   const [mountStage, setMountStage] = useState(0)
   const [sceneVisible, setSceneVisible] = useState(false)
+  const [initialTaskRevision, setInitialTaskRevision] = useState(0)
   const [farLandscapeStage, setFarLandscapeStage] = useState(0)
   const [farLandscapeCompiledStage, setFarLandscapeCompiledStage] = useState(0)
   const mobileGraphicsBuild = useRef<Promise<Awaited<ReturnType<typeof prepareMobileGraphicsInSlices>> | null> | null>(null)
@@ -4074,6 +4197,78 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
   const routePoints = preparedTerrain?.points ?? []
   const mobileGraphicsReady = !budgetGraphics
     || mobileGraphicsPreparedCenter === preparedTerrain?.centerDistanceMeters
+  const reportStreamingTask = useCallback((centerDistanceMeters: number, task: string, error?: unknown) => {
+    const metrics = scene.userData.xriftStreamingLoading as {
+      centerDistanceMeters?: number; status?: string; progress?: number; phase?: string
+      requiredTasks?: string[]; completedTasks?: string[]; coreReady?: boolean
+      startedAt?: number; completedAt?: number; totalMs?: number; error?: string
+    } | undefined
+    if (!metrics || metrics.centerDistanceMeters !== centerDistanceMeters
+      || metrics.status === 'ready' || metrics.status === 'error') return
+    if (error !== undefined) {
+      metrics.status = 'error'
+      metrics.error = `${task}: ${error instanceof Error ? error.message : String(error)}`
+      metrics.phase = '区間アセットの準備に失敗しました'
+      return
+    }
+    const completed = new Set(metrics.completedTasks ?? [])
+    completed.add(task)
+    metrics.completedTasks = [...completed]
+    const required = metrics.requiredTasks ?? []
+    if (metrics.coreReady) {
+      metrics.progress = Math.max(metrics.progress ?? 0, 95 + 5 * completed.size / Math.max(1, required.length))
+      metrics.phase = `区間アセット ${completed.size}/${required.length}`
+    }
+    if (!metrics.coreReady || !required.every(name => completed.has(name))) return
+    const completedAt = performance.now()
+    metrics.status = 'ready'
+    metrics.progress = 100
+    metrics.phase = '追加区間の準備ができました'
+    metrics.completedAt = completedAt
+    metrics.totalMs = completedAt - (metrics.startedAt ?? completedAt)
+    const history = scene.userData.xriftStreamingHistory as Array<{
+      centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
+    }> | undefined
+    const entry = history?.slice().reverse().find(item => item.centerDistanceMeters === centerDistanceMeters)
+    if (entry) {
+      entry.totalMs = metrics.totalMs
+      entry.phases = [...((metrics as { phases?: Array<{ name: string; durationMs: number }> }).phases ?? [])]
+    }
+  }, [scene])
+  const reportWorldLoadingTask = useCallback((task: string, error?: unknown) => {
+    const metrics = scene.userData.xriftWorldLoading as {
+      status?: string; progress?: number; phase?: string; requiredTasks?: string[]
+      completedTasks?: string[]; coreReady?: boolean; startedAt?: number; completedAt?: number
+      totalMs?: number; error?: string
+    } | undefined
+    if (!metrics || metrics.status === 'ready' || metrics.status === 'error') return
+    if (error !== undefined) {
+      metrics.status = 'error'
+      metrics.error = `${task}: ${error instanceof Error ? error.message : String(error)}`
+      metrics.phase = '全区間アセットの準備に失敗しました'
+      setTerrainError(error instanceof Error ? error : new Error(String(error)))
+      setInitialTaskRevision(revision => revision + 1)
+      return
+    }
+    const completed = new Set(metrics.completedTasks ?? [])
+    if (completed.has(task)) return
+    completed.add(task)
+    metrics.completedTasks = [...completed]
+    const required = metrics.requiredTasks ?? []
+    if (metrics.coreReady) {
+      metrics.progress = Math.max(metrics.progress ?? 0, 95 + 5 * completed.size / Math.max(1, required.length))
+      metrics.phase = `全区間アセット ${completed.size}/${required.length}`
+    }
+    if (metrics.coreReady && required.every(name => completed.has(name))) {
+      const completedAt = performance.now()
+      metrics.status = 'ready'
+      metrics.progress = 100
+      metrics.phase = '全区間の準備ができました'
+      metrics.completedAt = completedAt
+      metrics.totalMs = completedAt - (metrics.startedAt ?? completedAt)
+    }
+    setInitialTaskRevision(revision => revision + 1)
+  }, [scene])
   activeFocus.current = preparedTerrain?.centerDistanceMeters ?? null
   useEffect(() => {
     const developmentBuild = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true
@@ -4106,12 +4301,22 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     if (mountStage <= 0 || pendingMountStageStart.current === null) return
     const streamingMetrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
+      status?: string; progress?: number; phase?: string; error?: string
     } | undefined
     const streaming = streamingMetrics?.centerDistanceMeters === preparedTerrain?.centerDistanceMeters
     const metrics = (streaming ? streamingMetrics : scene.userData.xriftWorldLoading) as {
-      phases?: Array<{ name: string; durationMs: number }>
+      phases?: Array<{ name: string; durationMs: number }>; progress?: number; phase?: string; status?: string
     } | undefined
     metrics?.phases?.push({ name: `scene-stage-${mountStage}`, durationMs: performance.now() - pendingMountStageStart.current })
+    if (streaming && streamingMetrics) {
+      streamingMetrics.status = 'mounting'
+      streamingMetrics.progress = Math.max(streamingMetrics.progress ?? 0, 83 + mountStage * 1.4)
+      streamingMetrics.phase = `区間シーン ${mountStage}/${ROUTE_MOUNT_FINAL_STAGE}`
+    } else if (metrics) {
+      metrics.status = 'mounting'
+      metrics.progress = Math.max(metrics.progress ?? 0, 70 + mountStage * 2.9)
+      metrics.phase = `全区間シーン ${mountStage}/${ROUTE_MOUNT_FINAL_STAGE}`
+    }
     pendingMountStageStart.current = null
   }, [mountStage, preparedTerrain, scene])
   const parking = useMemo(() => createSummitParkingSurface(ROAD_RENDER_POINTS), [])
@@ -4125,6 +4330,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       centerDistanceMeters: number; startDistanceMeters: number; endDistanceMeters: number
       requestedAtDistanceMeters: number; previousCenterDistanceMeters: number
       phases: Array<{ name: string; durationMs: number }>; status: string
+      progress?: number; phase?: string; requiredTasks?: string[]; completedTasks?: string[]; coreReady?: boolean
       completedAt?: number; totalMs?: number; error?: string
     } = {
       mode: initialLoadingMode,
@@ -4137,13 +4343,35 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       previousCenterDistanceMeters: windowRequest.previousCenterDistanceMeters,
       phases: [] as Array<{ name: string; durationMs: number }>,
       status: 'preparing',
+      progress: 0,
+      phase: initial ? '全区間を準備しています' : '地形を準備しています',
+      requiredTasks: initial ? ['terrain-details', 'road-repair', 'mapped-buildings',
+        ...(budgetGraphics ? ['roadside-grass', 'forest'] : ['forest'])] : [],
+      completedTasks: [],
+      coreReady: false,
     }
     if (initial) scene.userData.xriftWorldLoading = metrics
     else scene.userData.xriftStreamingLoading = metrics
     const measure = async <T,>(name: string, work: () => T | Promise<T>): Promise<T> => {
       const startedAt = performance.now()
-      try { return await work() }
-      finally { metrics.phases.push({ name, durationMs: performance.now() - startedAt }) }
+      try {
+        const result = await work()
+        const progress: Record<string, number> = {
+          terrain: 14, 'road-occlusion': 24, 'summit-collision': 34,
+          'road-geometry': 49, 'road-partition': 61, 'road-collision': 70,
+          'terrain-partition': 80, 'terrain-distant-partition': 83,
+        }
+        const stageProgress = initial ? Math.round((progress[name] ?? 0) * 0.82) : progress[name] ?? 0
+        metrics.progress = Math.max(metrics.progress ?? 0, stageProgress)
+        metrics.phase = ({
+          terrain: '地形を準備しています', 'road-occlusion': '道路周辺を準備しています',
+          'summit-collision': '衝突形状を準備しています', 'road-geometry': '道路形状を分割しています',
+          'road-partition': '道路区画を準備しています', 'road-collision': '道路の衝突形状を準備しています',
+          'terrain-partition': '地形区画を準備しています',
+          'terrain-distant-partition': '遠景地形を準備しています',
+        } as Record<string, string>)[name] ?? name
+        return result
+      } finally { metrics.phases.push({ name, durationMs: performance.now() - startedAt }) }
     }
     const prepare = async () => {
       const sliceMs = Math.min(8, Math.max(1, initialLoadingSliceMs))
@@ -4165,7 +4393,37 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       // Collision arrays now own their compact copy; release the temporary, much larger index.
       if (budgetGraphics && terrain.collisionSurface) terrain.collisionSurface.setIndex(null)
       if (!controller.signal.aborted) {
+        let streamedGeometry: PreparedTerrainScene['streamedGeometry']
+        if (!initial) {
+          const samples = getRoadMeshSampleIndices(points)
+          const roadGeometry = await measure('road-geometry', () => createRoadGeometryInSlices(points, samples,
+            { maxSliceMs: 2, signal: controller.signal }))
+          const roadCells = await measure('road-partition', () => partitionIndexedGeometryInSlices(roadGeometry,
+            undefined, { maxSliceMs: 2, signal: controller.signal }))
+          const roadCollider = await measure('road-collision', () => createRoadParkingCollisionInSlices(roadGeometry,
+            parking, summitCollision.patch, { maxSliceMs: 2, signal: controller.signal }))
+          const renderTerrain = budgetGraphics ? terrain.distant ?? terrain.terrain : terrain.terrain
+          const terrainCells = await measure('terrain-partition', () => partitionIndexedGeometryInSlices(renderTerrain,
+            budgetGraphics ? MOBILE_TERRAIN_RENDER_CELL_SIZE_METERS : TERRAIN_RENDER_CELL_SIZE_METERS,
+            { maxSliceMs: 2, signal: controller.signal }))
+          const distantCells = !budgetGraphics && terrain.distant
+            ? await measure('terrain-distant-partition', () => partitionIndexedGeometryInSlices(terrain.distant!,
+              TERRAIN_RENDER_CELL_SIZE_METERS, { maxSliceMs: 2, signal: controller.signal })) : []
+          streamedGeometry = { terrainCells, distantCells, roadGeometry, roadCells, roadCollider }
+          metrics.requiredTasks = ['terrain-details', 'road-repair', 'mapped-buildings', 'forest',
+            ...(budgetGraphics ? ['roadside-grass'] : [])]
+          metrics.completedTasks = []
+          metrics.coreReady = false
+        }
+        if (controller.signal.aborted) return
         metrics.status = 'geometry-prepared'
+        if (!initial) {
+          metrics.progress = Math.max(metrics.progress ?? 0, 85)
+          metrics.phase = '次区間の基礎データができました'
+        } else {
+          metrics.progress = Math.max(metrics.progress ?? 0, 70)
+          metrics.phase = '全区間の基礎データができました'
+        }
         metrics.completedAt = performance.now()
         metrics.totalMs = metrics.completedAt - metrics.startedAt
         if (!initial) {
@@ -4182,10 +4440,15 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
           if (history.length > 128) history.shift()
         }
         initialLoadComplete.current = true
-        setPreparedTerrain({ terrain, roadOcclusion, summitCollision, points, centerDistanceMeters: windowRequest.centerDistanceMeters })
+        setPreparedTerrain({ terrain, roadOcclusion, summitCollision, points,
+          centerDistanceMeters: windowRequest.centerDistanceMeters, streamedGeometry })
         if (!initial) {
           pendingMountStageStart.current = performance.now()
+          setMobileGraphicsPreparedCenter(null)
+          setSceneVisible(false)
           setMountStage(1)
+          metrics.status = 'mounting'
+          metrics.phase = '道路と景観を配置しています'
         }
       }
     }
@@ -4219,6 +4482,13 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       projectedDistanceMeters: distance, lateralMeters: projection.nearestDistance,
       currentWindowCenterDistanceMeters: preparedTerrain.centerDistanceMeters,
       nextWindowCenterDistanceMeters: getNextRouteWindowCenter(distance, streamDirection.current) }
+    if (preparedTerrain.points[0]?.distanceMeters === 0
+      && preparedTerrain.points[preparedTerrain.points.length - 1]?.distanceMeters === ROUTE_LENGTH_METERS) {
+      scene.userData.xriftStreamingCamera = { initialized: true, fullRouteLoaded: true,
+        distanceMeters: distance, lateralMeters: projection.nearestDistance,
+        initialFocusDistanceMeters: preparedTerrain.centerDistanceMeters }
+      return
+    }
     if (!streamCameraInitialized.current) {
       const initialFocus = activeFocus.current ?? preparedTerrain.centerDistanceMeters
       if (projection.nearestDistance > ROUTE_WINDOW_RADIUS_METERS) {
@@ -4310,6 +4580,7 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     const centerDistanceMeters = preparedTerrain.centerDistanceMeters
     const streamingMetrics = scene.userData.xriftStreamingLoading as {
       centerDistanceMeters?: number; phases?: Array<{ name: string; durationMs: number }>
+      status?: string; progress?: number; phase?: string; error?: string
     } | undefined
     const metrics = (streamingMetrics?.centerDistanceMeters === centerDistanceMeters
       ? streamingMetrics : scene.userData.xriftWorldLoading) as { phases?: Array<{ name: string; durationMs: number }> } | undefined
@@ -4328,6 +4599,10 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
       if (!active) { result.dispose(); return }
       prepared = result
       metrics?.phases?.push({ name: 'mobile-graphics', durationMs: performance.now() - startedAt })
+      if (streamingMetrics?.centerDistanceMeters === centerDistanceMeters) {
+        streamingMetrics.progress = Math.max(streamingMetrics.progress ?? 0, 95)
+        streamingMetrics.phase = 'モバイル描画の準備ができました'
+      }
       if (streamingMetrics?.centerDistanceMeters === centerDistanceMeters && metrics?.phases) {
         const history = scene.userData.xriftStreamingHistory as Array<{
           centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
@@ -4339,6 +4614,12 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     }).catch(error => {
       if (!active) return
       console.error('モバイル描画の分割準備に失敗しました。同期準備へ切り替えます。', error)
+      if (streamingMetrics?.centerDistanceMeters === centerDistanceMeters) {
+        streamingMetrics.status = 'error'
+        streamingMetrics.error = `モバイル描画: ${error instanceof Error ? error.message : String(error)}`
+        streamingMetrics.phase = '追加区間の描画準備に失敗しました'
+        return
+      }
       try {
         prepared = prepareMobileGraphics(root, 0, { restoreFullQualityOnDispose: false })
         metrics?.phases?.push({ name: 'mobile-graphics-fallback', durationMs: performance.now() - startedAt })
@@ -4370,44 +4651,66 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     for (const prepared of farLandscapeMobilePrepared.current) prepared?.dispose()
     farLandscapeMobilePrepared.current = [null, null, null]
   }, [])
-  useLayoutEffect(() => {
-    if (mountStage < ROUTE_MOUNT_FINAL_STAGE || !preparedTerrain || !sceneVisible || !mobileGraphicsReady) return
-    const metrics = scene.userData.xriftStreamingLoading as {
-      centerDistanceMeters?: number; startedAt?: number; completedAt?: number; totalMs?: number
-      status?: string; phases?: Array<{ name: string; durationMs: number }>
-    } | undefined
-    if (metrics?.centerDistanceMeters !== preparedTerrain.centerDistanceMeters || metrics.status !== 'geometry-prepared') return
-    const completedAt = performance.now()
-    metrics.phases?.push({ name: 'scene-commit', durationMs: completedAt - (metrics.completedAt ?? completedAt) })
-    metrics.status = 'ready'
-    metrics.completedAt = completedAt
-    metrics.totalMs = completedAt - (metrics.startedAt ?? completedAt)
-    const history = scene.userData.xriftStreamingHistory as Array<{
-      centerDistanceMeters: number; totalMs: number; phases: Array<{ name: string; durationMs: number }>
-    }> | undefined
-    const entry = history?.slice().reverse().find(item => item.centerDistanceMeters === preparedTerrain.centerDistanceMeters)
-    if (entry) {
-      entry.totalMs = metrics.totalMs
-      entry.phases = [...(metrics.phases ?? [])]
-    }
-  }, [mobileGraphicsReady, mountStage, preparedTerrain, scene, sceneVisible])
   useEffect(() => () => { scene.userData.xriftWorldReady = false }, [scene])
   useEffect(() => {
     if (!terrain || !summitCollision || mountStage < ROUTE_MOUNT_FINAL_STAGE || !sceneVisible || !mobileGraphicsReady) return
+    const streamMetrics = scene.userData.xriftStreamingLoading as {
+      centerDistanceMeters?: number; status?: string; progress?: number; phase?: string
+      requiredTasks?: string[]; completedTasks?: string[]; coreReady?: boolean
+      startedAt?: number; completedAt?: number; phases?: Array<{ name: string; durationMs: number }>
+    } | undefined
+    let streamActive = false
+    if (streamMetrics && preparedTerrain && streamMetrics.centerDistanceMeters === preparedTerrain.centerDistanceMeters
+      && streamMetrics.status !== 'error') {
+      streamActive = true
+      if (!streamMetrics.coreReady) {
+        const completedAt = performance.now()
+        streamMetrics.phases?.push({ name: 'scene-commit', durationMs: completedAt - (streamMetrics.completedAt ?? completedAt) })
+      }
+      streamMetrics.coreReady = true
+      streamMetrics.status = 'loading-assets'
+      streamMetrics.progress = Math.max(streamMetrics.progress ?? 0, 95)
+      streamMetrics.phase = '沿道アセットを仕上げています'
+      const previousTask = streamMetrics.completedTasks?.[0] ?? streamMetrics.requiredTasks?.[0]
+      if (previousTask) reportStreamingTask(preparedTerrain.centerDistanceMeters, previousTask)
+      scene.userData.xriftWorldReady = true
+    }
+    const worldMetrics = scene.userData.xriftWorldLoading as {
+      status?: string; progress?: number; phase?: string; requiredTasks?: string[]
+      completedTasks?: string[]; coreReady?: boolean; startedAt?: number; completedAt?: number; totalMs?: number
+    } | undefined
+    if (!streamActive && worldMetrics && worldMetrics.status !== 'error') {
+      worldMetrics.coreReady = true
+      const required = worldMetrics.requiredTasks ?? []
+      const completed = new Set(worldMetrics.completedTasks ?? [])
+      worldMetrics.progress = Math.max(worldMetrics.progress ?? 0,
+        95 + 5 * completed.size / Math.max(1, required.length))
+      worldMetrics.phase = `全区間アセット ${completed.size}/${required.length}`
+      if (!required.every(name => completed.has(name))) {
+        worldMetrics.status = 'loading-assets'
+        return
+      }
+      worldMetrics.status = 'ready'
+      worldMetrics.progress = 100
+      worldMetrics.phase = '全区間の準備ができました'
+      worldMetrics.completedAt = performance.now()
+      worldMetrics.totalMs = worldMetrics.completedAt - (worldMetrics.startedAt ?? worldMetrics.completedAt)
+    }
+    if (streamActive && streamMetrics?.status !== 'ready') return
+    if (!streamActive && worldMetrics?.status !== 'ready') return
     scene.userData.xriftWorldReady = true
     if (!loaderPrepared.current) {
-      const metrics = scene.userData.xriftWorldLoading as {
-        status?: string; startedAt?: number; completedAt?: number; totalMs?: number
-      } | undefined
-      if (metrics) {
-        metrics.status = 'ready'
-        metrics.completedAt = performance.now()
-        metrics.totalMs = metrics.completedAt - (metrics.startedAt ?? metrics.completedAt)
-      }
       loaderPrepared.current = true
       onPrepared?.()
     }
-  }, [mobileGraphicsReady, mountStage, onPrepared, scene, sceneVisible, summitCollision, terrain])
+  }, [initialTaskRevision, mobileGraphicsReady, mountStage, onPrepared, preparedTerrain, reportStreamingTask, scene, sceneVisible, summitCollision, terrain])
+  useLayoutEffect(() => {
+    if (budgetGraphics || mountStage < 7 || !preparedTerrain) return
+    const streamingMetrics = scene.userData.xriftStreamingLoading as { centerDistanceMeters?: number } | undefined
+    if (preparedTerrain.streamedGeometry && streamingMetrics?.centerDistanceMeters === preparedTerrain.centerDistanceMeters)
+      reportStreamingTask(preparedTerrain.centerDistanceMeters, 'forest')
+    else reportWorldLoadingTask('forest')
+  }, [budgetGraphics, mountStage, preparedTerrain, reportStreamingTask, reportWorldLoadingTask, scene])
   const spawnFrame = useMemo(() => getRouteFrame(ROAD_RENDER_POINTS, SPAWN_DISTANCE_METERS), [])
   const spawnPosition: [number, number, number] = [
     spawnFrame.point.x,
@@ -4419,6 +4722,12 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
     routeWindowContainsDistance(routePoints, distanceMeters, paddingMeters)
   const digitalTowerDistance = useMemo(() => getNearestRouteProjection(DIGITAL_TOWER_POSITION.x, DIGITAL_TOWER_POSITION.z,
     ROAD_RENDER_POINTS, routeIndex).nearestDistanceMeters, [routeIndex])
+  const streamingMetrics = scene.userData.xriftStreamingLoading as { centerDistanceMeters?: number } | undefined
+  const streamingCenter = preparedTerrain?.streamedGeometry
+    && streamingMetrics?.centerDistanceMeters === preparedTerrain.centerDistanceMeters
+    ? preparedTerrain.centerDistanceMeters : null
+  const onStreamingTask = streamingCenter === null ? reportWorldLoadingTask
+    : (task: string, error?: unknown) => reportStreamingTask(streamingCenter, task, error)
 
   if (terrainError) throw terrainError
   if (!terrain || !summitCollision) return null
@@ -4435,11 +4744,15 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
 
         <group ref={sceneryRef} name="non-interactive-scenery">
           <Terrain points={routePoints} woodlandMaterial={woodlandMaterial} geometries={terrain} terrainCollision={summitCollision.outside}
-            mobile={budgetGraphics} roadOcclusion={roadOcclusion} batchSize={benchmarkTerrainBatchSize} />
+            mobile={budgetGraphics} roadOcclusion={roadOcclusion} batchSize={benchmarkTerrainBatchSize}
+            preparedTerrainCells={preparedTerrain?.streamedGeometry?.terrainCells}
+            preparedDistantCells={preparedTerrain?.streamedGeometry?.distantCells}
+            onPrepared={error => onStreamingTask('terrain-details', error)} />
           {mountStage >= 1 && <>
             {!budgetGraphics && <HorizonWoodland material={woodlandMaterial} />}
             <Road points={routePoints} parking={parking} terrainPatch={summitCollision.patch} normalTexture={roadNormalTexture}
-              whitePaint={whitePaint} mobile={budgetGraphics} stage={mountStage} />
+              whitePaint={whitePaint} mobile={budgetGraphics} stage={mountStage}
+              streamedGeometry={preparedTerrain?.streamedGeometry} onStreamingTask={onStreamingTask} />
             {routeWindowOverlapsRange(routePoints, ROUTE_LENGTH_METERS - 120, ROUTE_LENGTH_METERS)
               && <SummitParking parking={parking} normalTexture={roadNormalTexture} whitePaint={whitePaint} />}
           </>}
@@ -4455,7 +4768,8 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
             {routeWindowOverlapsRange(routePoints, ROADSIDE_PULLOUT.from - 80, ROADSIDE_PULLOUT.to + 80)
               && <RoadsidePullout points={routePoints} normalTexture={roadNormalTexture} />}
             {inWindow(digitalTowerDistance, 80) && <DigitalTower points={routePoints} />}
-            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} mobile={budgetGraphics} />
+            <MappedBuildings key="mapped-buildings" points={routePoints} terrain={terrain} mobile={budgetGraphics}
+              onPrepared={onStreamingTask ? error => onStreamingTask('mapped-buildings', error) : undefined} />
           </>}
           {mountStage >= 5 && <>
             <CurveWarningSigns points={routePoints} />
@@ -4474,9 +4788,11 @@ const WorldScene: React.FC<LoadedWorldProps> = ({ position = [0, 0, 0], scale = 
               && <ObservedRoadsideDoubleBendWarningSign points={routePoints} />}
             <UtilityPoles points={routePoints} />
           </>}
-          {mountStage >= 6 && budgetGraphics && <MobileRoadsideGrass points={routePoints} />}
+          {mountStage >= 6 && budgetGraphics && <MobileRoadsideGrass points={routePoints}
+            onPrepared={onStreamingTask ? error => onStreamingTask('roadside-grass', error) : undefined} />}
           {mountStage >= 7 && (budgetGraphics
-            ? <MobileForest key="mobile-forest" points={routePoints} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize} />
+            ? <MobileForest key="mobile-forest" points={routePoints} roadOcclusion={roadOcclusion!} cellSize={benchmarkForestCellSize}
+              onPrepared={onStreamingTask ? error => onStreamingTask('forest', error) : undefined} />
             : <Forest points={routePoints} terrainWoodlandMaterial={woodlandMaterial} shrubSurface={woodlandSurface} />)}
           {mountStage >= ROUTE_MOUNT_FINAL_STAGE && <>
             {!budgetGraphics && <RoadLeafLitter points={routePoints} />}

@@ -71,9 +71,9 @@ export const splitSummitTerrainCollisionInSlices = (
 ) => runIncrementalBuild(splitSummitTerrainCollisionSteps(terrain, parking, margin), options)
 
 // 道路と駐車場を同じ衝突形状にして、入口で接地判定が途切れるのを防ぐ。
-export const createRoadParkingCollision = (
+export function* createRoadParkingCollisionSteps(
   road: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, terrainPatch?: CollisionMesh,
-) => {
+): Generator<void, CollisionMesh, undefined> {
   const roadPositions = road.getAttribute('position'), roadIndices = road.getIndex()!
   const parkingPositions = parking.surface.getAttribute('position'), parkingIndices = parking.surface.getIndex()!
   const terrainOffset = roadPositions.count + parkingPositions.count
@@ -83,6 +83,7 @@ export const createRoadParkingCollision = (
     positions[i * 3] = roadPositions.getX(i)
     positions[i * 3 + 1] = roadPositions.getY(i)
     positions[i * 3 + 2] = roadPositions.getZ(i)
+    if ((i + 1) % 1024 === 0) yield
   }
   const { centerX, centerY, centerZ, heading } = parking.layout
   const cos = Math.cos(heading), sin = Math.sin(heading)
@@ -91,12 +92,32 @@ export const createRoadParkingCollision = (
     positions[offset] = centerX + x * cos + z * sin
     positions[offset + 1] = centerY + parkingPositions.getY(i)
     positions[offset + 2] = centerZ - x * sin + z * cos
+    if ((i + 1) % 1024 === 0) yield
   }
-  for (let i = 0; i < roadIndices.count; i++) indices[i] = roadIndices.getX(i)
-  for (let i = 0; i < parkingIndices.count; i++) indices[roadIndices.count + i] = roadPositions.count + parkingIndices.getX(i)
+  for (let i = 0; i < roadIndices.count; i++) {
+    indices[i] = roadIndices.getX(i)
+    if ((i + 1) % 4096 === 0) yield
+  }
+  for (let i = 0; i < parkingIndices.count; i++) {
+    indices[roadIndices.count + i] = roadPositions.count + parkingIndices.getX(i)
+    if ((i + 1) % 4096 === 0) yield
+  }
   if (terrainPatch) {
     positions.set(terrainPatch[0], terrainOffset * 3)
-    for (let i = 0; i < terrainPatch[1].length; i++) indices[roadIndices.count + parkingIndices.count + i] = terrainOffset + terrainPatch[1][i]
+    for (let i = 0; i < terrainPatch[1].length; i++) {
+      indices[roadIndices.count + parkingIndices.count + i] = terrainOffset + terrainPatch[1][i]
+      if ((i + 1) % 4096 === 0) yield
+    }
   }
-  return [positions, indices] as CollisionMesh
+  return [positions, indices]
 }
+
+export const createRoadParkingCollision = (
+  road: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, terrainPatch?: CollisionMesh,
+) => finishIncrementalBuild(createRoadParkingCollisionSteps(road, parking, terrainPatch))
+
+export const createRoadParkingCollisionInSlices = (
+  road: BufferGeometry, parking: ReturnType<typeof createSummitParkingSurface>, terrainPatch?: CollisionMesh,
+  options: { maxSliceMs?: number; signal?: AbortSignal; onSliceComplete?: (durationMs: number) => void;
+    onStepComplete?: (durationMs: number, stepIndex: number) => void } = {},
+) => runIncrementalBuild(createRoadParkingCollisionSteps(road, parking, terrainPatch), options)

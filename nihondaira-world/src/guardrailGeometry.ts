@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Float32BufferAttribute, Sphere, Vector3 } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Float32BufferAttribute, Sphere, Vector3 } from 'three'
 import { RENDER_CELL_SIZE_METERS } from './spatialGeometry'
 import { getRoadSurfaceWidthAtDistance, WORLD_CONFIG } from './constants'
 import { getRoadCorridorNormal } from './roadGeometry'
@@ -10,6 +10,7 @@ import { getRouteSegmentIndex } from './routeSpatialIndex'
 import type { RoadPoint, RouteWorldPoint } from './route'
 import { GUARDRAIL_SURFACE_PERIOD_METERS } from './guardrailSurface'
 import { getGuardrailOffsetFromCenterline, GUARDRAIL_BEAM_PROFILE, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS, GUARDRAIL_GEOMETRY, GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS, hasGuardrailAt, hasVirtualGuardrailAt, isWeatheredGuardrailAt, OBSERVED_GUARDRAIL_GAPS, OBSERVED_LOW_RETAINING_WALLS, OBSERVED_WEATHERED_GUARDRAIL, VIRTUAL_GUARDRAIL_ROAD_EDGE_CLEARANCE_METERS } from './roadFixtures'
+import { copyFloat32Steps, copyUint32Steps, finishIncrementalBuild, runIncrementalBuild, type IncrementalSteps } from './incrementalBuild'
 
 // 低い擁壁の背面を通り、両端の手前から通常の柵位置へ滑らかにつなぐ。
 export const getPhysicalGuardrailClearance = (station: number, side: number) => {
@@ -292,8 +293,38 @@ export const createWeatheredGuardrailLapGeometry = () => createGuardrailLapGeome
 
 export const GUARDRAIL_LOD_DISTANCE_METERS = 120
 
-export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCells = false) => {
-  const geometry = new BufferGeometry()
+export type GuardrailGeometry = {
+  standard: BufferGeometry
+  weathered: BufferGeometry
+  cells: Array<{ key: string; geometry: BufferGeometry; distant: BufferGeometry }>
+}
+
+function* computeGuardrailNormalsSteps(vertices: ArrayLike<number>, ...indexSets: readonly (readonly number[])[]): IncrementalSteps<Float32Array> {
+  const normals = new Float32Array(vertices.length)
+  const point = (index: number, axis: number) => vertices[index * 3 + axis]
+  let triangleCount = 0
+  for (const indices of indexSets) {
+    for (let offset = 0; offset < indices.length; offset += 3) {
+      const a = indices[offset], b = indices[offset + 1], c = indices[offset + 2]
+      const cbx = point(c, 0) - point(b, 0), cby = point(c, 1) - point(b, 1), cbz = point(c, 2) - point(b, 2)
+      const abx = point(a, 0) - point(b, 0), aby = point(a, 1) - point(b, 1), abz = point(a, 2) - point(b, 2)
+      const nx = cby * abz - cbz * aby, ny = cbz * abx - cbx * abz, nz = cbx * aby - cby * abx
+      for (let vertex = 0; vertex < 3; vertex += 1) {
+        const normal = indices[offset + vertex] * 3
+        normals[normal] += nx; normals[normal + 1] += ny; normals[normal + 2] += nz
+      }
+      if ((++triangleCount) % 4096 === 0) yield
+    }
+  }
+  for (let index = 0; index < normals.length; index += 3) {
+    const length = Math.hypot(normals[index], normals[index + 1], normals[index + 2]) || 1
+    normals[index] /= length; normals[index + 1] /= length; normals[index + 2] /= length
+    if ((index / 3 + 1) % 8192 === 0) yield
+  }
+  return normals
+}
+
+export function* createGuardrailGeometrySteps(points: readonly RoadPoint[], buildLodCells = false): IncrementalSteps<GuardrailGeometry> {
   const vertices: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
@@ -304,7 +335,8 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
   for (const side of [-1, 1]) {
     const sampleIndices = getGuardrailSampleIndices(points, side, GUARDRAIL_BEAM_SAMPLE_SPACING_METERS)
     const sideStart = vertices.length / 3
-    sampleIndices.forEach((pointIndex) => {
+    for (let sampleIndex = 0; sampleIndex < sampleIndices.length; sampleIndex += 1) {
+      const pointIndex = sampleIndices[sampleIndex]
       const point = points[pointIndex]
       const ringStart = vertices.length / 3
       const miter = getRoadCorridorNormal(points, pointIndex)
@@ -347,7 +379,8 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
         const weatheredUv = weatheredUvs.get(original)
         if (weatheredUv) weatheredUvs.set(duplicate, weatheredUv)
       }
-    })
+      if ((sampleIndex + 1) % 8 === 0) yield
+    }
 
     const segmentEnabled = sampleIndices.slice(0, -1).map((pointIndex, sampleIndex) => {
       const nextPoint = points[sampleIndices[sampleIndex + 1]]
@@ -372,8 +405,9 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
       }
     }
 
-    segmentEnabled.forEach((enabled, sampleIndex) => {
-      if (!enabled) return
+    for (let sampleIndex = 0; sampleIndex < segmentEnabled.length; sampleIndex += 1) {
+      const enabled = segmentEnabled[sampleIndex]
+      if (!enabled) continue
       const startPoint = points[sampleIndices[sampleIndex]], endPoint = points[sampleIndices[sampleIndex + 1]]
       const midpoint = (startPoint.distanceMeters + endPoint.distanceMeters) / 2
       const weathered = isWeatheredGuardrailAt(midpoint, side)
@@ -437,22 +471,21 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
         }
         cell.far.push(...indices.slice(capStart))
       }
-    })
+      if ((sampleIndex + 1) % 8 === 0) yield
+    }
   }
 
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
-  // 材質の境界でも側面の法線が連続するよう、全ての面から先に計算する。
-  geometry.setIndex([...indices, ...weatheredIndices])
-  geometry.computeVertexNormals()
-  geometry.setIndex(indices)
+  // 材質境界をまたぐ法線を維持しつつ、頂点法線もフレーム単位に分けて作る。
+  const positionArray = yield* copyFloat32Steps(vertices)
+  const normals = yield* computeGuardrailNormalsSteps(positionArray, indices, weatheredIndices)
 
   // 全線の頂点にUVを持たせず、斑点を付ける短区間だけを別の形状にまとめる。
   const compactPositions: number[] = []
   const compactUvs: number[] = []
   const compactIndices: number[] = []
   const compactIndexByVertex = new Map<number, number>()
-  for (const vertexIndex of weatheredIndices) {
+  for (let weatheredIndex = 0; weatheredIndex < weatheredIndices.length; weatheredIndex += 1) {
+    const vertexIndex = weatheredIndices[weatheredIndex]
     let compactIndex = compactIndexByVertex.get(vertexIndex)
     if (compactIndex === undefined) {
       const uv = weatheredUvs.get(vertexIndex)
@@ -463,21 +496,46 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
       compactUvs.push(...uv)
     }
     compactIndices.push(compactIndex)
+    if ((weatheredIndex + 1) % 8192 === 0) yield
   }
-  const weathered = new BufferGeometry()
-  weathered.setAttribute('position', new Float32BufferAttribute(compactPositions, 3))
-  weathered.setAttribute('uv', new Float32BufferAttribute(compactUvs, 2))
-  weathered.setIndex(compactIndices)
-  const normals = geometry.getAttribute('normal')
   const compactNormals: number[] = []
+  let compactNormalCount = 0
   for (const [vertexIndex] of compactIndexByVertex) {
-    compactNormals.push(normals.getX(vertexIndex), normals.getY(vertexIndex), normals.getZ(vertexIndex))
+    compactNormals.push(normals[vertexIndex * 3], normals[vertexIndex * 3 + 1], normals[vertexIndex * 3 + 2])
+    if ((++compactNormalCount) % 8192 === 0) yield
   }
-  weathered.setAttribute('normal', new Float32BufferAttribute(compactNormals, 3))
-  const position = geometry.getAttribute('position'), vertex = new Vector3()
-  const cells = [...cellIndices].map(([key, indices]) => {
+  const cellBounds = new Map<string, Box3>()
+  let boundsIndexCount = 0
+  const vertex = new Vector3()
+  for (const [key, cell] of cellIndices) {
     const bounds = new Box3()
-    for (const i of indices.near) bounds.expandByPoint(vertex.fromBufferAttribute(position, i))
+    for (const index of cell.near) {
+      vertex.set(positionArray[index * 3], positionArray[index * 3 + 1], positionArray[index * 3 + 2])
+      bounds.expandByPoint(vertex)
+      if ((++boundsIndexCount) % 8192 === 0) yield
+    }
+    cellBounds.set(key, bounds)
+  }
+
+  const [uvArray, normalArray, standardIndexArray, weatheredPositionArray, weatheredUvArray,
+    weatheredNormalArray, weatheredIndexArray] = [
+    yield* copyFloat32Steps(uvs), normals, yield* copyUint32Steps(indices),
+    yield* copyFloat32Steps(compactPositions), yield* copyFloat32Steps(compactUvs), yield* copyFloat32Steps(compactNormals),
+    yield* copyUint32Steps(compactIndices),
+  ]
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positionArray, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvArray, 2))
+  geometry.setAttribute('normal', new Float32BufferAttribute(normalArray, 3))
+  geometry.setIndex(new BufferAttribute(standardIndexArray, 1))
+  const weathered = new BufferGeometry()
+  weathered.setAttribute('position', new Float32BufferAttribute(weatheredPositionArray, 3))
+  weathered.setAttribute('uv', new Float32BufferAttribute(weatheredUvArray, 2))
+  weathered.setAttribute('normal', new Float32BufferAttribute(weatheredNormalArray, 3))
+  weathered.setIndex(new BufferAttribute(weatheredIndexArray, 1))
+  const cells: GuardrailGeometry['cells'] = []
+  for (const [key, cellEntry] of cellIndices) {
+    const bounds = cellBounds.get(key) ?? new Box3()
     const makeGeometry = (entries: number[]) => {
       const cell = new BufferGeometry()
       for (const [name, attribute] of Object.entries(geometry.attributes)) cell.setAttribute(name, attribute)
@@ -486,7 +544,14 @@ export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCe
       cell.boundingSphere = bounds.getBoundingSphere(new Sphere())
       return cell
     }
-    return { key, geometry: makeGeometry(indices.near), distant: makeGeometry(indices.far) }
-  })
+    cells.push({ key, geometry: makeGeometry(cellEntry.near), distant: makeGeometry(cellEntry.far) })
+  }
   return { standard: geometry, weathered, cells }
 }
+
+export const createGuardrailGeometry = (points: readonly RoadPoint[], buildLodCells = false) =>
+  finishIncrementalBuild(createGuardrailGeometrySteps(points, buildLodCells))
+
+export const createGuardrailGeometryInSlices = (points: readonly RoadPoint[], buildLodCells = false,
+  options: { maxSliceMs?: number; signal?: AbortSignal } = {}) =>
+  runIncrementalBuild(createGuardrailGeometrySteps(points, buildLodCells), options)

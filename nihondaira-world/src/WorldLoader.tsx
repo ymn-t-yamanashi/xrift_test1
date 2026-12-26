@@ -419,6 +419,110 @@ function LoadingDisplay({ stage, failure }: { stage: Stage; failure: LoaderFailu
   )
 }
 
+type StreamingLoadingState = {
+  status?: string
+  progress?: number
+  phase?: string
+  startedAt?: number
+  completedAt?: number
+  error?: string
+}
+
+// 追加区間の準備状況だけを小さく表示し、初期ローダーとは独立させる。
+function StreamingLoadingDisplay() {
+  const panel = useRef<Group>(null)
+  const fill = useRef<Mesh>(null)
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 112
+    const result = new CanvasTexture(canvas)
+    result.colorSpace = SRGBColorSpace
+    return result
+  }, [])
+  const lastDrawAt = useRef(0)
+  const lastKey = useRef('')
+  const scratch = useMemo(() => ({ position: new Vector3(), rotation: new Quaternion(), offset: new Vector3() }), [])
+  useEffect(() => () => texture.dispose(), [texture])
+
+  useFrame(({ camera, scene }) => {
+    const now = performance.now()
+    const metrics = (scene.userData.xriftStreamingLoading ?? scene.userData.xriftWorldLoading) as StreamingLoadingState | undefined
+    const status = metrics?.status ?? ''
+    const error = metrics?.error ?? ''
+    const completedAt = metrics?.completedAt
+    const pending = ['preparing', 'geometry-prepared', 'mounting', 'loading-assets'].includes(status)
+    const failed = status === 'error' || !!error
+    const readyVisible = status === 'ready' && typeof completedAt === 'number'
+      && Number.isFinite(completedAt) && now - completedAt < 1200
+    const isVisible = pending || failed || readyVisible
+    const rawProgress = Number(metrics?.progress)
+    const initialPreparingProgress = status === 'preparing' && !scene.userData.xriftStreamingLoading
+      ? Math.min(10, 1 + Math.max(0, now - (metrics?.startedAt ?? now)) / 1300) : 0
+    const progress = failed ? 0 : readyVisible ? 100 : Number.isFinite(rawProgress)
+      ? Math.max(0, Math.min(99, Math.round(Math.max(rawProgress, initialPreparingProgress))))
+      : status === 'preparing' ? 8 : status === 'geometry-prepared' ? 55
+        : status === 'mounting' ? 72 : status === 'loading-assets' ? 88 : 0
+    const phase = metrics?.phase ?? (status === 'geometry-prepared' ? '地形・道路の準備完了' : '')
+    if (isVisible) {
+      const key = `${failed ? 'error' : status}|${progress}|${phase}|${error}`
+      if (key !== lastKey.current && (lastDrawAt.current === 0 || now - lastDrawAt.current >= 250 || failed)) {
+        const canvas = texture.image as HTMLCanvasElement
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
+          ctx.fillStyle = failed ? '#402522' : '#172b29'
+          ctx.fillRect(0, 0, canvas.width, canvas.height)
+          ctx.fillStyle = failed ? '#ffd0c2' : '#dceae0'
+          ctx.font = 'bold 30px sans-serif'
+          const title = failed ? 'ワールド読み込みエラー' : `ローディング ${progress}%`
+          ctx.fillText(title, 18, 40, 476)
+          ctx.fillStyle = failed ? '#f0b6a8' : '#a9bdb4'
+          ctx.font = '18px sans-serif'
+          const detail = failed ? error : phase
+          if (detail) ctx.fillText(detail, 18, 76, 476)
+          ctx.fillStyle = '#415854'
+          ctx.fillRect(18, 88, 476, 8)
+          texture.needsUpdate = true
+          lastKey.current = key
+          lastDrawAt.current = now
+        }
+      }
+    }
+
+    if (!panel.current) return
+    panel.current.visible = isVisible
+    if (!isVisible) return
+    camera.getWorldPosition(scratch.position)
+    camera.getWorldQuaternion(scratch.rotation)
+    const viewWidth = 4 / camera.projectionMatrix.elements[0]
+    const viewHeight = 4 / camera.projectionMatrix.elements[5]
+    scratch.offset.set(-viewWidth * 0.34, viewHeight * 0.40, -2).applyQuaternion(scratch.rotation)
+    panel.current.position.copy(scratch.position).add(scratch.offset)
+    panel.current.quaternion.copy(scratch.rotation)
+    const width = Math.min(1.35, viewWidth * 0.34)
+    panel.current.scale.setScalar(width / 1.35)
+    if (fill.current) {
+      const unit = 1.35 / 512
+      fill.current.scale.x = progress / 100
+      fill.current.position.set((18 + 238 * progress / 100 - 256) * unit, (56 - 92) * unit, 0.001)
+    }
+  })
+
+  return (
+    <group ref={panel} visible={false}>
+      <mesh renderOrder={100000} frustumCulled={false}>
+        <planeGeometry args={[1.35, 1.35 * 112 / 512]} />
+        <meshBasicMaterial map={texture} depthTest={false} depthWrite={false} toneMapped={false} transparent />
+      </mesh>
+      <mesh ref={fill} position={[-0.627, -0.095, 0.001]} renderOrder={100001} frustumCulled={false}>
+        <planeGeometry args={[476 * 1.35 / 512, 8 * 1.35 / 512]} />
+        <meshBasicMaterial color="#a7d6a2" depthTest={false} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  )
+}
+
 class WorldLoadBoundary extends Component<{ children: ReactNode; onError: (source: string, error?: unknown) => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
@@ -523,6 +627,7 @@ export function World(props: WorldProps) {
         <WorldLoadBoundary onError={fail}><MountedWorld world={scene} onReady={ready} {...props} /></WorldLoadBoundary>
       </group>}
       {!dismissed && <LoadingDisplay stage={stage} failure={failure} />}
+      <StreamingLoadingDisplay />
       {scene && stage === 'prewarming' && <RouteWarmup root={worldRoot} position={props.position} scale={props.scale}
         initialFocusDistanceMeters={props.initialLoadingFocusDistanceMeters}
         onComplete={() => setStage('ready')} />}
